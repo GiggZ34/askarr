@@ -111,10 +111,17 @@ Conséquences :
   programme d'agent ;
 - le modèle ne choisit jamais la discussion : c'est le jeton qui la fixe.
 
-**[À vérifier]** essai n° 1 : forme exacte d'une entrée MCP en HTTP avec en-tête
-d'autorisation dans la configuration de Claude Code. Solution de repli : un serveur MCP
-sur entrée/sortie standard, fourni par une sous-commande du binaire d'Askarr
-(`askarr mcp-tools`), qui relaie vers le serveur.
+**[Vérifié]** par l'essai n° 1 ([10-essais.md](10-essais.md)) : Claude Code se connecte
+à ce serveur, n'expose au modèle que ses outils, et le serveur refuse tout appel sans
+jeton. Forme du fichier de configuration :
+
+```json
+{ "mcpServers": { "askarr": {
+    "type": "http",
+    "url": "http://127.0.0.1:<port>/mcp",
+    "headers": { "Authorization": "Bearer <jeton de tour>" }
+} } }
+```
 
 ### 3.2 Claude
 
@@ -135,13 +142,27 @@ documentation de la ligne de commande :
 
 Le mode `--bare` n'est pas utilisé : il n'emploie pas la connexion par abonnement.
 
-**[À vérifier]** essai n° 1 :
+Deux options de plus, **[Vérifié]** par l'essai n° 1 : `--setting-sources ""` et
+`--disable-slash-commands`. Avec elles, Claude Code n'hérite d'aucun réglage, compétence,
+commande, extension ni crochet présents sur la machine.
 
-- la valeur de `--setting-sources` qui écarte tout réglage, consigne ou extension
-  présents sur la machine ; à défaut, le programme tourne dans un dossier vide, sous un
-  utilisateur dont le dossier personnel ne contient que sa connexion ;
-- le passage de la clé d'API par la variable `ANTHROPIC_API_KEY` du sous-processus ;
-- le format exact des événements émis.
+Événements lus par le serveur **[Vérifié]** ; tous les autres sont ignorés :
+
+| Événement | Usage |
+|---|---|
+| `system` / `init` | Contrôle : la liste des outils doit être exactement celle d'Askarr, sinon le tour est abandonné |
+| `stream_event` avec un `text_delta` | Texte au fil de l'eau |
+| `stream_event` / `content_block_start` de type `tool_use` | Début d'un appel d'outil |
+| `user` contenant un `tool_result` | Fin d'un appel d'outil |
+| `rate_limit_event` | État des limites du forfait |
+| `result` | Fin du tour : réussite ou erreur, nombre de tours, durée, jetons |
+
+Le programme est toujours lancé dans le même dossier vide,
+`/data/providers/claude/work` : Claude Code range ses sessions par dossier de travail, et
+une discussion ne se reprend que depuis le dossier où elle a commencé.
+
+**[À vérifier]**, reste de l'essai n° 1 : le passage de la clé d'API par la variable
+`ANTHROPIC_API_KEY` du sous-processus, et l'exécution dans le conteneur.
 
 Le message de l'utilisateur est passé sur l'entrée standard, jamais en argument : il
 n'apparaît pas dans la liste des processus.
@@ -269,9 +290,9 @@ Ce texte est une première version. Il se règle sur les scénarios de la sectio
 - Si la session ne peut pas être reprise (fichier purgé, fournisseur ou modèle changé),
   l'agent démarre une nouvelle session et place en tête un rappel construit depuis la
   trace d'Askarr : les derniers échanges et les propositions déjà faites.
-- Les sessions du programme sont rangées dans le volume de données. La purge des
-  discussions d'Askarr supprime aussi la session correspondante **[À vérifier]** :
-  emplacement exact des fichiers de session.
+- Les sessions du programme sont rangées dans le volume de données, un fichier par
+  session : `<dossier de configuration>/projects/<dossier de travail>/<id>.jsonl`
+  **[Vérifié]** pour Claude Code. La purge des discussions d'Askarr supprime ce fichier.
 
 ## 8. Limites et erreurs
 

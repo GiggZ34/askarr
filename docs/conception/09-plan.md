@@ -6,8 +6,17 @@ la conception.
 
 ## 1. Essais préalables
 
-Petits programmes jetables, hors du dépôt principal. Chacun répond à une question par
-oui ou non.
+Petits programmes jetables, hors du dépôt. Chacun répond à une question par oui
+ou non.
+
+**État au 2026-12-03** — résultats dans [10-essais.md](10-essais.md) :
+
+| Essai | État |
+|---|---|
+| n° 1 | Réussi sur le poste de développement. Restent le conteneur (avec le propriétaire, pour la connexion) et le mode clé d'API |
+| n° 2 | À faire à l'étape OpenAI |
+| n° 3 | Réussi |
+| n° 4 | À faire avec les deux téléphones |
 
 ### Essai n° 1 — Claude Code piloté depuis Rust, dans un conteneur
 
@@ -225,10 +234,8 @@ publication sur les magasins plus tard.
 | Point | Où |
 |---|---|
 | Dossiers de connexion des programmes d'agent (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) | Essais n° 1 et n° 2 |
-| Installation de Claude Code sans Node ; forme de la configuration MCP ; format des événements ; réglages hérités de la machine | Essai n° 1 |
-| Emplacement et suppression des sessions | Essais n° 1 et n° 2 |
+| Installation de Claude Code sans Node dans le conteneur ; mode clé d'API | Reste de l'essai n° 1 |
+| Emplacement et suppression des sessions de Codex | Essai n° 2 |
 | Retrait du terminal de Codex ; moyen de lui donner des outils | Essai n° 2 |
-| Corps des ajouts Radarr et Sonarr | Essai n° 3 |
 | HTTP simple et réseau local sur iOS et Android ; lecture du flux par Expo | Essai n° 4 |
-| Appels TMDB | Étape 2 |
 | Identifiants et épisodes vus d'une série dans Jellyfin | Étape 4 |

@@ -21,8 +21,15 @@ Aucun ajout n'a été envoyé pendant ces vérifications.
 ## 2. TMDB
 
 Base : `https://api.themoviedb.org/3`. Authentification par jeton de lecture
-(`Authorization: Bearer …`). **[À vérifier]** à l'étape 2 avec la clé du propriétaire :
-aucun appel TMDB n'a été fait pendant la conception.
+(`Authorization: Bearer …`). **[Vérifié]** le 2026-12-03 avec le jeton du propriétaire :
+tous les appels du tableau répondent.
+
+Deux précautions tirées de cette vérification ([10-essais.md](10-essais.md)) :
+
+- le filtre de durée de la découverte (`with_runtime.lte`) laisse passer des films trop
+  longs : la durée est recontrôlée sur le détail avant de proposer ;
+- `/similar` rend des titres sans rapport : pour « dans l'esprit de », Askarr utilise
+  `/recommendations`.
 
 | Besoin | Appel |
 |---|---|
@@ -58,7 +65,9 @@ En-tête `X-Api-Key`. Base : `{url}/api/v3`.
 | Profils de qualité | `GET /qualityprofile` → `id`, `name` (6 profils sur l'installation de test) | **[Vérifié]** |
 | Dossiers racine | `GET /rootfolder` → `path`, `freeSpace`, `accessible` | **[Vérifié]** |
 | File de téléchargement | `GET /queue?page=&pageSize=` → `records`, `totalRecords` ; `GET /queue/details` | **[Vérifié]** |
-| Ajout | `POST /movie` | **[À vérifier]** essai n° 3 |
+| Ajout | `POST /movie` → `201` | **[Vérifié]** essai n° 3 |
+| Ajout en double | `400`, `errorCode: "MovieExistsValidator"` | **[Vérifié]** essai n° 3 |
+| Profil inexistant | `400`, `errorCode: "QualityProfileExistsValidator"` | **[Vérifié]** essai n° 3 |
 
 Corps de l'ajout : l'objet rendu par `lookup`, complété par
 
@@ -84,7 +93,8 @@ En-tête `X-Api-Key`. Base : `{url}/api/v3`. Sonarr identifie les séries par **
 | Présence d'une série | `GET /series?tvdbId={id}` → `[]` si absente | **[Vérifié]** |
 | Toute la bibliothèque | `GET /series` | **[Vérifié]** (liste vide sur l'installation de test) |
 | Profils, dossiers, file | `GET /qualityprofile`, `/rootfolder`, `/queue` | **[Vérifié]** |
-| Ajout | `POST /series` | **[À vérifier]** essai n° 3 |
+| Ajout | `POST /series` → `201` | **[Vérifié]** essai n° 3 |
+| Ajout en double | `400`, `errorCode: "SeriesExistsValidator"` | **[Vérifié]** essai n° 3 |
 
 Constats utiles :
 
@@ -106,12 +116,21 @@ Corps de l'ajout : l'objet rendu par `lookup`, complété par
   "monitored": true,
   "seasonFolder": true,
   "seriesType": "anime",
+  "monitorNewItems": "none",
   "addOptions": { "monitor": "firstSeason", "searchForMissingEpisodes": true }
 }
 ```
 
 `seriesType` vaut `anime` ou `standard`. Pour un anime, le profil et le dossier réservés
 aux animes sont utilisés s'ils sont réglés.
+
+Constats de l'essai n° 3 :
+
+- `monitor: "firstSeason"` fonctionne : sur une série à 5 saisons, seule la saison 1 est
+  surveillée. Sonarr l'applique quelques secondes **après** avoir répondu : la réponse de
+  l'ajout montre encore toutes les saisons surveillées et ne doit pas être affichée.
+- `monitorNewItems` vaut `"all"` par défaut : sans `"none"`, une saison annoncée plus
+  tard serait surveillée d'office.
 
 ## 5. État d'un titre en bibliothèque
 

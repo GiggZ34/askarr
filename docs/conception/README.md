@@ -21,6 +21,7 @@ lecture restent l'affaire de la pile existante (client torrent, Jellyfin).
 | [07-securite.md](07-securite.md) | Menaces, accès, secrets, règles des fournisseurs sur les abonnements |
 | [08-exploitation.md](08-exploitation.md) | Installation, configuration, sauvegarde, tests, intégration continue |
 | [09-plan.md](09-plan.md) | Essais préalables, étapes de construction, risques, points restants |
+| [10-essais.md](10-essais.md) | Résultats des essais déjà menés |
 
 ## Marquage
 
