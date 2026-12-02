@@ -1,0 +1,234 @@
+# Plan de construction
+
+Chaque étape livre quelque chose d'utilisable et de testable avant la suivante. Les
+essais de la section 1 passent d'abord : ils lèvent les inconnues qui pourraient changer
+la conception.
+
+## 1. Essais préalables
+
+Petits programmes jetables, hors du dépôt principal. Chacun répond à une question par
+oui ou non.
+
+### Essai n° 1 — Claude Code piloté depuis Rust, dans un conteneur
+
+Un petit programme Rust lance `claude -p` et lit sa sortie. Questions :
+
+1. Claude Code s'installe-t-il dans un conteneur sans Node, et fonctionne-t-il avec une
+   connexion par abonnement faite par `claude auth login` et rangée dans un volume ?
+2. Avec `--tools ""`, `--strict-mcp-config` et `--permission-prompts none`, le modèle
+   n'a-t-il réellement que les outils d'Askarr ? On lui demande de lire un fichier et de
+   lancer une commande : il doit en être incapable.
+3. Un outil servi par un serveur MCP local écrit avec `rmcp` reçoit-il bien ses
+   arguments et rend-il son résultat ? Quelle est la forme d'une entrée MCP en HTTP avec
+   en-tête d'autorisation ?
+4. Les événements `stream-json` donnent-ils le texte au fil de l'eau, le début et la fin
+   de chaque appel d'outil, et la consommation ? La discussion reprend-elle avec
+   `--resume` ?
+5. Le mode clé d'API fonctionne-t-il en passant `ANTHROPIC_API_KEY` au sous-processus ?
+6. Où sont rangés les fichiers de session, et peut-on les supprimer un par un ?
+7. Le programme peut-il tourner sous un utilisateur qui ne lit pas la base d'Askarr, et
+   sans hériter d'aucun réglage de la machine ?
+8. Un tour interrompu arrête-t-il proprement le sous-processus ?
+
+Si la réponse à 1 ou 2 est non, le mode abonnement de Claude est abandonné et Claude
+passe par une clé d'API avec une boucle d'appels classique.
+
+### Essai n° 2 — Codex piloté dans un conteneur
+
+Questions :
+
+1. `codex app-server` fonctionne-t-il dans un conteneur après `codex login` ?
+2. Peut-on lui retirer son outil de terminal, ou au moins le rendre inoffensif
+   (lecture seule, aucun accord donné) ?
+3. Par quel moyen lui donner les outils d'Askarr : serveur MCP local ou `dynamicTools` ?
+4. Les consignes d'Askarr remplacent-elles bien celles d'un agent de programmation ?
+
+Si la réponse à 2 est non et que le terminal reste utilisable, OpenAI sort de la première
+version en mode abonnement ; une clé d'API avec une boucle classique reste possible.
+
+### Essai n° 3 — Ajout réel dans Radarr et Sonarr
+
+Sur l'installation de test, avec l'accord du propriétaire : ajouter un film et une série
+avec les corps décrits dans [06-connecteurs.md](06-connecteurs.md), sans lancer la
+recherche de téléchargement, contrôler le résultat (profil, dossier, première saison
+seule surveillée, type `anime`), puis supprimer les deux. Les réponses sont enregistrées
+pour les faux services.
+
+### Essai n° 4 — Liaison entre le téléphone et le serveur
+
+Une application Expo minimale et un serveur minimal. Questions :
+
+1. Un iPhone et un Android réels joignent-ils le serveur en HTTP simple, sur le Wi-Fi
+   puis par Tailscale ? Quelles déclarations l'application doit-elle faire (exception au
+   blocage du HTTP, accès au réseau local) ?
+2. Le `fetch` d'Expo lit-il un flux d'événements au fil de l'eau, sur les deux systèmes,
+   avec un `POST` et un en-tête d'autorisation ?
+3. Que devient le flux quand l'application passe en arrière-plan puis revient ?
+4. Le jeton survit-il à un redémarrage du téléphone dans le coffre du système ?
+
+Si la réponse à 2 est non, le flux passe par une bibliothèque dédiée ou par WebSocket ;
+le reste de l'API ne change pas.
+
+## 2. Étapes
+
+### Étape 1 — Socle
+
+Contenu : dépôt ; serveur Rust avec la couche d'accès aux données pour SQLite,
+PostgreSQL et MySQL, migrations, appairage, appareils, réglages chiffrés, description
+OpenAPI et types générés pour l'application, connexions TMDB, Radarr, Sonarr et Jellyfin avec leur test ; application avec
+appairage, assistant de connexion, écran des réglages, écran « Serveur » (état et
+options), français et anglais ; image
+Docker ; intégration continue ; versions de développement de l'application sur un iPhone
+et un Android.
+
+Terminé quand :
+
+- un téléphone s'appaire avec un code, un second aussi, et un appareil retiré est
+  refusé aussitôt ;
+- une installation neuve se règle entièrement depuis le téléphone ;
+- chaque connexion se teste et affiche la version du service ou une erreur claire ;
+- les secrets sont chiffrés en base et jamais rendus par l'API ;
+- les mêmes tests passent sur SQLite, PostgreSQL et MySQL ;
+- le serveur de développement et tous les tests tournent sans aucun compte tiers.
+
+### Étape 2 — Parcours à la main
+
+Contenu : recherche TMDB, reconnaissance des animes, état en bibliothèque, détail d'un
+titre, ajout avec confirmation (première saison, profil par défaut, contrôle de l'espace
+libre), journal des ajouts.
+
+Terminé quand :
+
+- on cherche un film et une série, on voit leur état, on les ajoute, et l'état passe à
+  « attendu » puis « en cours » ;
+- un titre déjà présent n'a pas de bouton d'ajout ;
+- l'ajout est refusé sous le seuil d'espace libre ;
+- un double appui n'ajoute qu'une fois ;
+- hors de portée du serveur, l'application le dit au lieu de tourner dans le vide.
+
+### Étape 3 — Agent avec Claude
+
+Contenu : connexion du fournisseur (abonnement ou clé), discussions, outils
+`search_titles`, `get_title`, `check_library`, `propose_titles`, flux au fil de l'eau,
+cartes de proposition, confirmation, plafond du jour, purge.
+
+Terminé quand :
+
+- les scénarios 1, 2, 5, 6, 7 et 9 de [03-agent.md](03-agent.md) donnent un résultat
+  correct avec un vrai fournisseur ;
+- les tests de sécurité 1 à 5 et 9 de [07-securite.md](07-securite.md) passent ;
+- une discussion se poursuit sur plusieurs messages et se retrouve après un redémarrage
+  du serveur comme de l'application ;
+- une réponse commencée avant un passage en arrière-plan est complète au retour.
+
+### Étape 4 — Fiches et goûts
+
+Contenu : import Jellyfin, onglet des fiches, note et avis, profil de goûts, outils
+`get_taste_profile` et `get_watch_history`, écran « ce que l'agent sait de moi ».
+
+Terminé quand :
+
+- l'import crée les fiches attendues et ne touche à aucune note ;
+- les scénarios 3, 4 et 8 donnent un résultat correct ;
+- un titre vu n'est plus proposé, sauf demande explicite.
+
+### Étape 5 — OpenAI
+
+Contenu : second fournisseur, selon le résultat de l'essai n° 2 ; choix du fournisseur
+par défaut et par discussion.
+
+Terminé quand : les scénarios de l'étape 3 passent avec OpenAI, et une discussion
+commencée avec un fournisseur ne casse pas si l'on change le fournisseur par défaut.
+
+### Étape 6 — Recherche dans les avis
+
+Contenu : option RAG définie sur le serveur, connexion Voyage AI ou Mistral, indexation,
+réindexation, outil `search_reviews`, affichage de l'option dans l'écran « Serveur ».
+
+Terminé quand : une demande comme « un film dans le ton de ce que j'ai écrit sur
+*Arrival* » retrouve l'avis ; changer de fournisseur réindexe tout ; RAG désactivé,
+l'outil n'est pas déclaré et l'application l'indique ; activé sans clé, le serveur
+refuse de démarrer.
+
+### Étape 7 — Publication
+
+Contenu : README en anglais, mention TMDB, `SECURITY.md`, image multi-architecture,
+relecture des règles d'Anthropic et d'OpenAI, dépôt public ; puis comptes développeur,
+fiches des magasins, serveur de démonstration, envoi en validation.
+
+Terminé quand : une personne extérieure installe le serveur et l'application en suivant
+le README seul.
+
+Jusqu'à cette étape, l'application s'installe par TestFlight et par la piste de test
+interne de Google : pas besoin d'attendre les magasins pour s'en servir.
+
+### Ensuite
+
+OpenRouter, notifications, verrouillage par empreinte ou visage, plusieurs personnes par
+installation.
+
+## 3. Dépendances entre étapes
+
+```
+essais 1, 2, 3, 4
+      │
+      ▼
+   étape 1 ──► étape 2 ──► étape 3 ──► étape 4 ──► étape 6
+                              │
+                              └──────► étape 5
+                                                 toutes ──► étape 7
+```
+
+L'étape 2 est utile seule : Askarr sert déjà de recherche avec ajout, sans modèle.
+
+## 4. Risques
+
+| Risque | Effet | Parade |
+|---|---|---|
+| Le mode abonnement ne tient pas dans un conteneur, ou n'est pas permis | Pas d'accès par forfait | L'interface commune des fournisseurs permet une boucle par clé d'API ; l'essai n° 1 tranche avant tout développement |
+| Les règles des fournisseurs changent | Le mode abonnement doit être retiré | Mode clé d'API toujours présent ; relecture avant publication |
+| Codex garde un terminal utilisable | Surface d'attaque | Essai n° 2 ; sinon OpenAI par clé d'API seulement |
+| Piloter Claude Code en ligne de commande est moins confortable que par la bibliothèque TypeScript d'Anthropic (événements à lire soi-même, format qui peut changer) | Plus de code côté agent, régressions possibles | Essai n° 1 ; version de Claude Code figée par image ; événements enregistrés rejoués dans les tests |
+| Trois bases à faire vivre | Un défaut propre à une base passe inaperçu | Tests sur les trois en intégration continue ; schéma limité au commun ; SQLite reste le cas conseillé |
+| Un magasin refuse l'application (HTTP simple, lien avec le téléchargement, démonstration impossible) | Pas de publication publique | Serveur de démonstration ; fiche qui décrit un client pour son propre serveur ; à défaut, TestFlight et fichier Android sur le dépôt |
+| Le flux au fil de l'eau ne passe pas sur un des deux systèmes | Réponse affichée d'un bloc | Essai n° 4 ; repli sur WebSocket |
+| Application et serveur de versions différentes | Erreurs incompréhensibles | `minAppVersion`, écran dédié, compatibilité de 6 mois |
+| Une mise à jour de Claude Code ou de Codex change leur comportement | Régression de l'agent | Versions figées par image ; scénarios rejoués avant chaque montée de version |
+| Les propositions ignorent les goûts ou la demande | Produit décevant | Scénarios de réglage dès l'étape 3 ; profil de goûts visible par l'utilisateur |
+| Radarr ou Sonarr changent leur API | Ajout cassé | Connecteurs étroits, tests de contrat, version du service affichée au test de connexion |
+| Peu de fiches notées | Goûts mal cernés | L'agent fonctionne sans fiche ; l'application invite à noter après l'import |
+| Le disque de 500 Go se remplit | Téléchargements bloqués | Seuil d'espace libre ; première saison seulement |
+
+## 5. Points restants
+
+À trancher par le porteur du projet, sans urgence :
+
+1. **Seuil d'espace libre** : 50 Go proposés.
+2. **Plafond de messages par jour** : 50 proposés.
+3. **Durée de validité d'une proposition** : 7 jours proposés.
+4. **Fréquence de l'import Jellyfin** : 6 heures proposées.
+5. **Profil de qualité par défaut** sur l'installation de test, parmi les 6 existants.
+6. **Films commencés mais non terminés** : aucune fiche créée dans cette conception.
+7. **Port par défaut du serveur** : 5056 proposé (Seerr occupe 5055).
+8. **Retrait d'office d'un appareil inactif** : 180 jours proposés.
+9. **Autres options d'installation** : seuls le RAG et la base de données sont définis
+   sur le serveur. Les adresses et les clés des services restent des réglages de
+   l'application.
+10. **MySQL** : des trois bases, c'est celle qui coûte le plus à tenir. Elle peut être
+    retirée si personne ne s'en sert.
+
+Tranché depuis : distribution par TestFlight et piste de test Google pour le moment,
+publication sur les magasins plus tard.
+
+À confirmer par un essai ou une étape, repris des mentions **[À vérifier]** :
+
+| Point | Où |
+|---|---|
+| Dossiers de connexion des programmes d'agent (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) | Essais n° 1 et n° 2 |
+| Installation de Claude Code sans Node ; forme de la configuration MCP ; format des événements ; réglages hérités de la machine | Essai n° 1 |
+| Emplacement et suppression des sessions | Essais n° 1 et n° 2 |
+| Retrait du terminal de Codex ; moyen de lui donner des outils | Essai n° 2 |
+| Corps des ajouts Radarr et Sonarr | Essai n° 3 |
+| HTTP simple et réseau local sur iOS et Android ; lecture du flux par Expo | Essai n° 4 |
+| Appels TMDB | Étape 2 |
+| Identifiants et épisodes vus d'une série dans Jellyfin | Étape 4 |

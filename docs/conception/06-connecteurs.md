@@ -1,0 +1,216 @@
+# Connecteurs
+
+Un connecteur par service. Chacun expose une interface TypeScript étroite, traduit les
+réponses vers les types d'Askarr et valide ce qu'il reçoit. Aucun ne contient de règle
+métier.
+
+Les mentions **[Vérifié]** viennent d'appels en lecture faits le 2026-12-02 sur
+l'installation de test : Radarr 7.0.3.10918, Sonarr 4.0.20.3014, Jellyfin 12.4.0.
+Aucun ajout n'a été envoyé pendant ces vérifications.
+
+## 1. Règles communes
+
+- Délai d'attente : 10 secondes par appel, 30 secondes pour un ajout.
+- Un seul nouvel essai, uniquement pour une lecture qui échoue par coupure réseau ou
+  réponse `502`, `503`, `504`. **Jamais de nouvel essai automatique sur un ajout.**
+- Les adresses viennent des paramètres. Le connecteur accepte une adresse de réseau
+  local : c'est le cas normal.
+- Chaque appel est journalisé avec le service, le chemin, le statut et la durée, sans
+  clé ni corps.
+
+## 2. TMDB
+
+Base : `https://api.themoviedb.org/3`. Authentification par jeton de lecture
+(`Authorization: Bearer …`). **[À vérifier]** à l'étape 2 avec la clé du propriétaire :
+aucun appel TMDB n'a été fait pendant la conception.
+
+| Besoin | Appel |
+|---|---|
+| Recherche par texte | `GET /search/multi`, `/search/movie`, `/search/tv` |
+| Découverte par critères | `GET /discover/movie`, `/discover/tv` avec `with_genres`, `primary_release_date.gte/lte` ou `first_air_date.gte/lte`, `with_runtime.lte`, `with_origin_country`, `sort_by`, `vote_count.gte` |
+| Titres proches | `GET /{movie\|tv}/{id}/recommendations`, `/similar` |
+| Détail | `GET /{movie\|tv}/{id}?append_to_response=external_ids,keywords,credits` |
+| Identifiant TVDB | `external_ids.tvdb_id` du détail d'une série |
+| Retrouver un titre par TVDB ou IMDb | `GET /find/{id}?external_source=tvdb_id` |
+| Liste des genres | `GET /genre/movie/list`, `/genre/tv/list` (gardée 7 jours) |
+
+- **Langue** : paramètre `language` selon le réglage (`fr-FR` ou `en-US`).
+- **Anime** : TMDB n'a pas de type « anime ». Règle d'Askarr : genre Animation (16) **et**
+  pays d'origine `JP`, ou à défaut langue d'origine `ja`.
+- **Qualité des résultats de découverte** : `vote_count.gte=50` par défaut, pour écarter
+  les fiches presque vides.
+- **Affiches** : `https://image.tmdb.org/t/p/w342{poster_path}`, chargées par l'application.
+- **Cache** : 1 heure pour une recherche, 24 heures pour un détail.
+- **Mention obligatoire**, dans « À propos » : logo TMDB et la phrase « This product
+  uses the TMDB API but is not endorsed or certified by TMDB. »
+
+## 3. Radarr
+
+En-tête `X-Api-Key`. Base : `{url}/api/v3`.
+
+| Besoin | Appel | État |
+|---|---|---|
+| Test de connexion | `GET /system/status` → `version`, `appName` | **[Vérifié]** |
+| Fiche d'un film par TMDB | `GET /movie/lookup?term=tmdb:{id}` → liste d'un élément | **[Vérifié]** |
+| Idem, forme directe | `GET /movie/lookup/tmdb?tmdbId={id}` → un objet | **[Vérifié]** |
+| Présence d'un film | `GET /movie?tmdbId={id}` → `[]` si absent | **[Vérifié]** |
+| Toute la bibliothèque | `GET /movie` → `tmdbId`, `hasFile`, `monitored`, `status`, `sizeOnDisk` | **[Vérifié]** |
+| Profils de qualité | `GET /qualityprofile` → `id`, `name` (6 profils sur l'installation de test) | **[Vérifié]** |
+| Dossiers racine | `GET /rootfolder` → `path`, `freeSpace`, `accessible` | **[Vérifié]** |
+| File de téléchargement | `GET /queue?page=&pageSize=` → `records`, `totalRecords` ; `GET /queue/details` | **[Vérifié]** |
+| Ajout | `POST /movie` | **[À vérifier]** essai n° 3 |
+
+Corps de l'ajout : l'objet rendu par `lookup`, complété par
+
+```json
+{
+  "qualityProfileId": 4,
+  "rootFolderPath": "/data/media/movies",
+  "monitored": true,
+  "minimumAvailability": "released",
+  "addOptions": { "searchForMovie": true }
+}
+```
+
+## 4. Sonarr
+
+En-tête `X-Api-Key`. Base : `{url}/api/v3`. Sonarr identifie les séries par **TVDB**.
+
+| Besoin | Appel | État |
+|---|---|---|
+| Test de connexion | `GET /system/status` | **[Vérifié]** |
+| Fiche d'une série par TVDB | `GET /series/lookup?term=tvdb:{id}` | **[Vérifié]** |
+| Fiche d'une série par TMDB | `GET /series/lookup?term=tmdb:{id}` → rend aussi `tvdbId` | **[Vérifié]** |
+| Présence d'une série | `GET /series?tvdbId={id}` → `[]` si absente | **[Vérifié]** |
+| Toute la bibliothèque | `GET /series` | **[Vérifié]** (liste vide sur l'installation de test) |
+| Profils, dossiers, file | `GET /qualityprofile`, `/rootfolder`, `/queue` | **[Vérifié]** |
+| Ajout | `POST /series` | **[À vérifier]** essai n° 3 |
+
+Constats utiles :
+
+- La recherche `tmdb:{id}` fonctionne et rend l'identifiant TVDB. La conversion
+  TMDB → TVDB se fait donc par Sonarr lui-même ; `external_ids` de TMDB sert de secours.
+- Le profil de langue est obsolète dans cette version (`/languageprofile` rend un seul
+  profil nommé « Deprecated »). Askarr ne le règle pas et renvoie la valeur reçue de
+  `lookup`.
+- `lookup` rend `seriesType: "standard"` même pour un anime : c'est Askarr qui décide du
+  type avec sa règle TMDB.
+- `lookup` rend la liste des saisons (`seasonNumber`, `monitored`).
+
+Corps de l'ajout : l'objet rendu par `lookup`, complété par
+
+```json
+{
+  "qualityProfileId": 4,
+  "rootFolderPath": "/data/media/tv",
+  "monitored": true,
+  "seasonFolder": true,
+  "seriesType": "anime",
+  "addOptions": { "monitor": "firstSeason", "searchForMissingEpisodes": true }
+}
+```
+
+`seriesType` vaut `anime` ou `standard`. Pour un anime, le profil et le dossier réservés
+aux animes sont utilisés s'ils sont réglés.
+
+## 5. État d'un titre en bibliothèque
+
+Pour afficher l'état de 20 résultats sans 20 appels, `library` charge `GET /movie` et
+`GET /series` en entier, les indexe par identifiant et les garde 60 secondes en mémoire.
+Un ajout réussi vide ce cache.
+
+| État Askarr | Radarr | Sonarr |
+|---|---|---|
+| `absent` | aucun film avec ce `tmdbId` | aucune série avec ce `tmdbId` ou ce `tvdbId` |
+| `available` | `hasFile = true` | au moins un fichier d'épisode ; le détail indique « x épisodes sur y » |
+| `downloading` | une entrée de la file porte ce film ; pourcentage tiré de `size` et `sizeleft` | idem pour un épisode de la série |
+| `wanted` | présent, surveillé, sans fichier ni téléchargement | idem |
+| `unknown` | le service ne répond pas | idem |
+
+Avant un ajout, la présence est relue par l'appel ciblé (`?tmdbId=` ou `?tvdbId=`), sans
+passer par le cache.
+
+**Espace disque** : `freeSpace` du dossier racine visé, lu par `GET /rootfolder` juste
+avant l'ajout. Sur l'installation de test : 530 Go libres sur un volume de 537 Go.
+
+## 6. Jellyfin
+
+Base : `{url}`. En-tête sur toutes les requêtes :
+
+```
+Authorization: MediaBrowser Client="Askarr", Device="Askarr server", DeviceId="<id stable de l'installation>", Version="<version>"[, Token="<jeton>"]
+```
+
+| Besoin | Appel | État |
+|---|---|---|
+| Test d'adresse | `GET /System/Info/Public` → `Version`, `ProductName` | **[Vérifié]** |
+| Connexion | `POST /Users/AuthenticateByName` avec `Username`, `Pw` → `AccessToken`, `User.Id`, `User.Name`, `User.Policy.IsAdministrator` | **[Vérifié]** |
+| Mauvais identifiants | même appel → `401` | **[Vérifié]** |
+| Jeton encore valable | `GET /Users/Me` → `200`, ou `401` | **[Vérifié]** |
+| Éléments de la bibliothèque | `GET /Items?userId=&Recursive=true&IncludeItemTypes=Movie,Series&Fields=ProviderIds&enableUserData=true` | **[Vérifié]** |
+| Éléments vus | même appel avec `Filters=IsPlayed` | **[Vérifié]** (aucun élément vu en entier sur l'installation de test) |
+| Déconnexion | `POST /Sessions/Logout` → `204`, puis le jeton rend `401` | **[Vérifié]** |
+
+Champs utiles d'un élément **[Vérifié]** sur des films :
+
+```json
+{
+  "Name": "…", "Type": "Movie", "ProductionYear": 2026,
+  "ProviderIds": { "Imdb": "tt…", "Tmdb": "969681" },
+  "UserData": { "Played": false, "PlayCount": 2, "PlayedPercentage": 12.5,
+                "LastPlayedDate": "2026-12-02T18:45:14.6604768Z", "IsFavorite": false }
+}
+```
+
+**[À vérifier]** à l'étape 4, faute de série sur l'installation de test : les
+`ProviderIds` d'une série (`Tvdb`, `Tmdb`) et le décompte des épisodes vus dans son
+`UserData`.
+
+### Règles d'import
+
+| Élément Jellyfin | Fiche |
+|---|---|
+| Film avec `Played = true` | `watched`, `watched_at = LastPlayedDate` |
+| Film commencé, non terminé | Aucune fiche |
+| Série dont tous les épisodes sont vus | `watched` |
+| Série avec au moins un épisode vu | `in_progress`, avec le nombre d'épisodes vus |
+| Élément sans identifiant TMDB ni TVDB | Ignoré, compté dans le compte rendu de l'import |
+
+- Correspondance : `ProviderIds.Tmdb` d'abord ; sinon `Tvdb` ou `Imdb` par `GET /find`
+  de TMDB.
+- L'import ne modifie jamais une note ni un avis. Il met à jour l'état et la date.
+- Un titre qui disparaît de Jellyfin garde sa fiche.
+- Déclenchement : à la connexion de Jellyfin, puis toutes les 6 heures **[Proposé]**,
+  et sur demande.
+- Si le jeton rend `401`, l'import s'arrête et les paramètres affichent « reconnecter
+  Jellyfin ».
+
+## 7. Vecteurs (si RAG)
+
+| Fournisseur | Appel | Dimension |
+|---|---|---|
+| Voyage AI | `POST https://api.voyageai.com/v1/embeddings` avec `model`, `input`, `input_type` (`document` ou `query`) | 1024 par défaut **[Vérifié]** dans la documentation |
+| Mistral | `POST https://api.mistral.ai/v1/embeddings` avec `model: "mistral-embed"`, `input` | 1024 **[Vérifié]** dans la documentation |
+
+Les deux fournisseurs rendent des vecteurs de 1024 valeurs. Ils ne sont pas comparables
+entre eux pour autant : chaque vecteur est enregistré avec son fournisseur et son modèle,
+et un changement de l'un ou de l'autre déclenche une réindexation complète.
+
+- Texte indexé pour une fiche : titre, année, genres, note, avis.
+- Une fiche sans avis n'est pas indexée.
+- Les vecteurs sont enregistrés dans la base, quelle qu'elle soit ; ils sont chargés en
+  mémoire pour la comparaison (voir [04-donnees.md](04-donnees.md)).
+- Recherche : le vecteur de la requête est comparé en mémoire à tous les vecteurs du
+  modèle courant (similarité cosinus). Pour quelques milliers d'avis, c'est immédiat.
+- Le RAG s'active sur le serveur, par ses variables d'environnement. **Le serveur refuse
+  de démarrer** s'il est activé sans fournisseur ou sans clé.
+- Si la clé est refusée par le fournisseur, le serveur démarre quand même : l'option
+  apparaît en erreur dans l'état du serveur, et l'outil `search_reviews` n'est pas
+  déclaré tant que l'erreur dure.
+
+## 8. Faux services pour les tests
+
+Pour chaque service, un faux serveur HTTP local répond avec des réponses enregistrées
+sur l'installation de test, nettoyées de tout identifiant. Le faux Radarr et le faux
+Sonarr tiennent une petite bibliothèque en mémoire, de sorte qu'un ajout change bien le
+résultat de la lecture suivante. Tout le parcours tourne ainsi sans aucun compte tiers.

@@ -1,0 +1,191 @@
+# Produit
+
+## 1. Pour qui, pour quoi
+
+Askarr s'adresse à une personne qui héberge déjà Radarr, Sonarr et Jellyfin et qui veut
+demander un film ou une série en langage naturel, depuis son téléphone, avec des
+propositions qui tiennent compte de ce qu'elle a vu et aimé.
+
+Askarr se compose de deux parties :
+
+- **une application iOS et Android**, seule interface ;
+- **un serveur**, installé chez le propriétaire à côté de ses autres services.
+
+Une installation a **un propriétaire**. Il branche ses services et son fournisseur de
+modèle dans les réglages de l'application, comme dans T3 Code.
+
+Pourquoi un serveur : Claude Code et Codex, qui donnent accès au modèle par abonnement,
+sont des programmes d'ordinateur. Ils ne peuvent pas tourner dans un téléphone.
+
+## 2. Périmètre
+
+Dans le périmètre :
+
+- discuter avec un agent qui cherche sur TMDB et propose au plus 5 titres ;
+- voir pour chaque titre s'il est absent, déjà disponible ou en cours de téléchargement ;
+- ajouter un titre dans Radarr ou Sonarr après confirmation ;
+- chercher et ajouter un titre à la main, sans l'agent ;
+- tenir une fiche par titre vu : note sur 10 et avis ;
+- importer l'historique de visionnage depuis Jellyfin ;
+- une recherche sémantique dans ses avis, optionnelle (RAG).
+
+Hors périmètre :
+
+- Askarr ne configure aucun indexeur et ne télécharge rien : il s'arrête à l'ajout dans
+  Radarr et Sonarr ;
+- pas de gestion fine de Sonarr ou Radarr (saisons suivantes, suppression, changement de
+  profil) : cela se fait dans leurs propres interfaces ;
+- pas de lecture vidéo ;
+- pas de site web ;
+- pas de fonctionnement sans serveur ;
+- pas de comptes multiples ni de partage entre personnes dans la première version ;
+- pas d'OpenRouter dans la première version ;
+- pas de notifications dans la première version.
+
+## 3. Parcours
+
+### 3.1 Premier lancement
+
+1. Le propriétaire démarre le serveur. Ses journaux affichent un **code d'appairage** à
+   usage unique.
+2. Dans l'application, il saisit l'adresse du serveur et ce code. Le téléphone est
+   appairé : il reçoit un jeton qu'il range dans le coffre du système.
+3. Un assistant enchaîne les connexions, chacune avec un bouton « Tester » :
+   TMDB, Radarr (profil de qualité et dossier par défaut), Sonarr (idem, avec réglages
+   optionnels pour les animes), Jellyfin, puis un fournisseur de modèle.
+4. Chaque étape peut être passée. Tant qu'une connexion manque, la fonction qui en dépend
+   est grisée avec un raccourci vers le réglage manquant.
+
+Un second téléphone ou une tablette s'appaire de la même façon, avec un nouveau code.
+
+### 3.2 Demander avec l'agent
+
+1. L'utilisateur écrit sa demande.
+2. La réponse s'affiche au fil de l'eau. Pendant que l'agent travaille, une ligne dit ce
+   qu'il fait (« recherche sur TMDB », « vérification dans la bibliothèque »).
+3. L'agent rend au plus 5 cartes. Chaque carte porte l'affiche, le titre, l'année, le
+   type, la durée ou le nombre d'épisodes, la note TMDB, une justification d'une ou deux
+   phrases liée à la demande et aux goûts, et un état :
+   - **absent** : bouton « Ajouter » ;
+   - **déjà disponible** : mention, sans bouton ;
+   - **en cours de téléchargement** ou **attendu** : mention, sans bouton.
+4. « Ajouter » ouvre une confirmation qui rappelle ce qui va se passer : service visé,
+   profil de qualité, dossier, espace libre, et pour une série « première saison
+   seulement ». L'utilisateur confirme.
+5. La carte passe à « Ajouté ». Une erreur s'affiche sur la carte, avec un bouton
+   « Réessayer ».
+6. L'utilisateur peut affiner (« plus récent », « pas d'animation »). L'agent garde le
+   fil de la discussion.
+
+L'agent peut aussi répondre sans carte : pour poser une question quand la demande est
+trop vague, ou pour dire qu'il n'a rien trouvé.
+
+Si l'application passe en arrière-plan pendant une réponse, le serveur termine le tour.
+Au retour, l'application recharge la discussion et affiche le résultat.
+
+### 3.3 Chercher à la main
+
+Un champ de recherche interroge TMDB par le serveur. Les résultats portent les mêmes
+états et le même bouton « Ajouter » avec la même confirmation. Ce parcours fonctionne
+sans fournisseur de modèle.
+
+### 3.4 Fiches
+
+- L'onglet « Fiches » liste les titres vus, filtrables par type, note et « sans note ».
+- L'import Jellyfin crée des fiches sans note. Un bandeau propose de noter les derniers
+  titres vus.
+- Une fiche se crée aussi à la main, depuis la recherche.
+- L'agent peut demander une note ou un avis quand cela l'aiderait ; il ne les enregistre
+  pas lui-même.
+
+### 3.5 Réglages
+
+| Section | Réglages |
+|---|---|
+| Fournisseurs de modèle | Pour Claude et OpenAI : mode (abonnement ou clé d'API), état de la connexion, modèle par défaut, niveau d'effort. Choix du fournisseur par défaut. En mode abonnement, l'écran affiche la commande à lancer sur le serveur |
+| TMDB | Clé, langue des résultats |
+| Radarr | Adresse, clé, profil de qualité, dossier racine, seuil d'espace libre |
+| Sonarr | Adresse, clé, profil, dossier racine ; profil et dossier optionnels pour les animes |
+| Jellyfin | Adresse, compte ; fréquence de l'import ; bouton « Importer maintenant » |
+| Général | Langue, plafond de messages par jour, durée de conservation des discussions |
+| Appareils | Téléphones appairés ; retrait d'un appareil depuis un autre ; adresse du serveur |
+| Consommation | Messages et jetons par jour |
+| Serveur | État du serveur et options disponibles, en lecture seule (voir ci-dessous) |
+
+Tous ces réglages sont enregistrés sur le serveur. Le téléphone ne garde que l'adresse
+du serveur, son jeton et la langue de l'interface.
+
+### 3.6 État du serveur et options
+
+Deux sortes de réglages :
+
+- **les réglages d'usage** se font dans l'application : tout le tableau ci-dessus ;
+- **les options d'installation** se définissent sur le serveur, au moment de le
+  déployer. L'application les montre sans pouvoir les changer.
+
+Première option d'installation : la **recherche dans les avis (RAG)**. Elle s'active
+sur le serveur, avec son fournisseur (Voyage AI ou Mistral) et sa clé.
+
+L'écran « Serveur » affiche :
+
+| Bloc | Contenu |
+|---|---|
+| Serveur | Version, depuis quand il tourne, version d'application minimale acceptée |
+| Services | Pour TMDB, Radarr, Sonarr et Jellyfin : réglé ou non, joignable ou non, version, dernière vérification ; espace libre des dossiers ; date du dernier import Jellyfin |
+| Fournisseurs de modèle | Pour Claude et OpenAI : installé, connecté, mode, modèle par défaut |
+| Options | Recherche dans les avis : activée ou non, fournisseur, modèle, nombre d'avis indexés, erreur éventuelle ; bouton « Réindexer » |
+| Limites | Messages utilisés aujourd'hui sur le plafond |
+
+Une option désactivée sur le serveur apparaît comme « non activée sur ce serveur », avec
+une phrase qui dit comment l'activer. L'application n'affiche que ce que le serveur
+déclare : une option ajoutée plus tard apparaît sans mise à jour de l'application si elle
+n'a pas besoin d'un écran propre.
+
+## 4. Écrans
+
+Barre d'onglets : **Discussion**, **Recherche**, **Fiches**, **Réglages**.
+
+1. **Appairage** — adresse du serveur, code, puis assistant de connexion.
+2. **Discussion** — fil de la discussion courante, cartes de proposition dans le fil ;
+   la liste des discussions s'ouvre depuis l'en-tête.
+3. **Recherche** — champ, résultats en cartes.
+4. **Fiches** — liste, puis fiche détaillée (note, avis, date de visionnage).
+5. **Détail d'un titre** — ouvert depuis une carte : résumé, distribution, état, fiche.
+6. **Réglages** — sections du tableau ci-dessus, dont l'écran **Serveur**.
+7. **À propos** — version de l'application et du serveur, licence, mention TMDB
+   obligatoire.
+
+Écran « serveur injoignable » : quand le téléphone n'est ni sur le réseau du serveur ni
+sur le réseau privé, l'application le dit clairement et propose de réessayer.
+
+## 5. Règles de fonctionnement
+
+- **5 propositions au plus** par réponse. Le serveur refuse un sixième titre : la consigne
+  donnée au modèle ne suffit pas.
+- **Aucun ajout sans confirmation.** Voir le garde-fou central du [README](README.md).
+- **Pas de titre inventé.** Un titre proposé doit avoir été renvoyé par un outil pendant
+  la discussion.
+- **Titres déjà vus** : écartés, sauf si l'utilisateur les demande (« je veux revoir… »).
+- **Titres déjà présents** : proposés avec leur état, sans bouton d'ajout.
+- **Séries** : première saison seulement. Les saisons suivantes se demandent dans Sonarr.
+- **Animes** : une série d'animation d'origine japonaise est ajoutée dans Sonarr avec le
+  type « anime » ; un film d'animation japonais va dans Radarr comme tout film.
+- **Espace disque** : pas d'ajout si l'espace libre du dossier visé est sous le seuil
+  réglé (50 Go par défaut **[Proposé]**).
+- **Plafond** : au-delà du nombre de messages du jour, l'agent refuse jusqu'au lendemain ;
+  la recherche à la main reste disponible.
+- **Langue** : l'interface suit la langue du téléphone, modifiable dans les réglages ;
+  l'agent répond dans la langue du message.
+- **Proposition périmée** : une proposition non confirmée expire après 7 jours
+  **[Proposé]** ; son état est revérifié au moment de la confirmation.
+- **Toutes les règles sont appliquées par le serveur.** L'application affiche et envoie
+  des demandes ; elle ne décide de rien.
+
+## 6. Plus tard
+
+- OpenRouter.
+- Notifications (« ton film est disponible »).
+- Verrouillage de l'application par empreinte ou visage.
+- Plusieurs personnes sur une installation. Cela demanderait un compte par personne, des
+  fiches par personne et, pour chacune, sa propre connexion au modèle : un abonnement ne
+  peut servir qu'à son titulaire.
