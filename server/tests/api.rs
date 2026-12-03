@@ -185,6 +185,10 @@ async fn every_other_route_requires_a_device_token() {
         (Method::POST, "/api/v1/connections/jellyfin/connect"),
         (Method::DELETE, "/api/v1/connections/jellyfin"),
         (Method::GET, "/api/v1/server/status"),
+        (Method::GET, "/api/v1/titles/search?q=matrix"),
+        (Method::GET, "/api/v1/titles/movie/603"),
+        (Method::POST, "/api/v1/library/additions"),
+        (Method::GET, "/api/v1/library/additions"),
     ];
     for (method, path) in routes {
         for token in [None, Some("not-a-token")] {

@@ -2,7 +2,12 @@
 //!
 //! They answer like the real services did on the test installation (versions and shapes
 //! from docs/conception/06-connecteurs.md), with made-up data. Nothing here needs an
-//! account. Step 2 adds a small in-memory library to the fake Radarr and Sonarr.
+//! account. The fake TMDB knows a dozen titles; the fake Radarr and Sonarr keep a small
+//! library in memory, so that an addition changes what the next read returns.
+
+mod arr;
+mod titles;
+mod tmdb;
 
 use std::sync::{
     Arc,
@@ -20,6 +25,7 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::net::TcpListener;
 
+pub use self::{arr::ArrFake, tmdb::TmdbFake};
 use crate::settings::{RadarrSettings, SettingsError, SettingsStore, SonarrSettings, secret_names};
 
 pub const TMDB_TOKEN: &str = "dev-tmdb-token";
@@ -33,7 +39,12 @@ pub const RADARR_VERSION: &str = "7.0.3.10918";
 pub const SONARR_VERSION: &str = "4.0.20.3014";
 pub const JELLYFIN_VERSION: &str = "12.4.0";
 
-/// Addresses of the running fakes.
+/// TMDB id of the film the fake Radarr holds from the start, with its file.
+pub const SEEDED_MOVIE: i32 = 329_865;
+/// TMDB id of the series the fake Sonarr holds from the start, complete.
+pub const SEEDED_SERIES: i32 = 1396;
+
+/// Addresses of the running fakes, and handles to steer them from the tests.
 #[derive(Debug, Clone)]
 pub struct FakeServices {
     /// Includes the `/3` prefix, like the real TMDB base URL.
@@ -41,21 +52,49 @@ pub struct FakeServices {
     pub radarr_url: String,
     pub sonarr_url: String,
     pub jellyfin_url: String,
+    pub tmdb: TmdbFake,
+    pub radarr: ArrFake,
+    pub sonarr: ArrFake,
 }
 
-/// Starts the four fakes on free local ports. They run until the process ends.
+/// Starts the four fakes on free local ports. They run until the process ends. A title
+/// added stays wanted until a test says otherwise.
 pub async fn start() -> std::io::Result<FakeServices> {
+    start_fakes(false).await
+}
+
+/// Like [`start`], for the development server: a title added starts downloading after a
+/// few seconds and is available a few minutes later, so that the app shows every state.
+pub async fn start_for_development() -> std::io::Result<FakeServices> {
+    start_fakes(true).await
+}
+
+async fn start_fakes(simulate_downloads: bool) -> std::io::Result<FakeServices> {
+    let tmdb = TmdbFake::default();
+    let radarr = ArrFake::new(
+        "Radarr",
+        RADARR_VERSION,
+        RADARR_KEY,
+        &["/data/media/movies"],
+        simulate_downloads,
+    );
+    radarr.seed(SEEDED_MOVIE);
+    let sonarr = ArrFake::new(
+        "Sonarr",
+        SONARR_VERSION,
+        SONARR_KEY,
+        &["/data/media/tv", "/data/media/anime"],
+        simulate_downloads,
+    );
+    sonarr.seed(SEEDED_SERIES);
     Ok(FakeServices {
-        tmdb_base_url: format!("{}/3", spawn(tmdb()).await?),
-        radarr_url: spawn(arr("Radarr", RADARR_VERSION, RADARR_KEY, &["/data/media/movies"])).await?,
-        sonarr_url: spawn(arr(
-            "Sonarr",
-            SONARR_VERSION,
-            SONARR_KEY,
-            &["/data/media/tv", "/data/media/anime"],
-        ))
-        .await?,
+        tmdb_base_url: format!("{}/3", spawn(tmdb::router(tmdb.clone())).await?),
+        radarr_url: spawn(arr::router(radarr.clone())).await?,
+        sonarr_url: spawn(arr::router(sonarr.clone())).await?,
         jellyfin_url: spawn(jellyfin()).await?,
+        tmdb,
+        radarr,
+        sonarr,
     })
 }
 
@@ -102,103 +141,6 @@ async fn spawn(router: Router) -> std::io::Result<String> {
 
 fn unauthorized() -> Response {
     StatusCode::UNAUTHORIZED.into_response()
-}
-
-fn tmdb() -> Router {
-    Router::new().route(
-        "/3/configuration",
-        get(|headers: HeaderMap| async move {
-            let expected = format!("Bearer {TMDB_TOKEN}");
-            if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some(expected.as_str()) {
-                return (
-                    StatusCode::UNAUTHORIZED,
-                    Json(json!({ "success": false, "status_code": 7, "status_message": "Invalid API key" })),
-                )
-                    .into_response();
-            }
-            Json(json!({
-                "images": {
-                    "base_url": "http://image.tmdb.org/t/p/",
-                    "secure_base_url": "https://image.tmdb.org/t/p/",
-                    "poster_sizes": ["w92", "w154", "w185", "w342", "w500", "w780", "original"]
-                },
-                "change_keys": []
-            }))
-            .into_response()
-        }),
-    )
-}
-
-#[derive(Clone)]
-struct ArrFake {
-    app_name: &'static str,
-    version: &'static str,
-    key: &'static str,
-    folders: Vec<String>,
-}
-
-fn arr(app_name: &'static str, version: &'static str, key: &'static str, folders: &[&str]) -> Router {
-    let fake = ArrFake {
-        app_name,
-        version,
-        key,
-        folders: folders.iter().map(|f| (*f).to_owned()).collect(),
-    };
-    fn authorized(fake: &ArrFake, headers: &HeaderMap) -> bool {
-        headers.get("x-api-key").and_then(|v| v.to_str().ok()) == Some(fake.key)
-    }
-    Router::new()
-        .route(
-            "/api/v3/system/status",
-            get(|State(fake): State<ArrFake>, headers: HeaderMap| async move {
-                if !authorized(&fake, &headers) {
-                    return unauthorized();
-                }
-                Json(json!({
-                    "appName": fake.app_name,
-                    "instanceName": fake.app_name,
-                    "version": fake.version,
-                    "isDocker": true,
-                    "branch": "main"
-                }))
-                .into_response()
-            }),
-        )
-        .route(
-            "/api/v3/qualityprofile",
-            get(|State(fake): State<ArrFake>, headers: HeaderMap| async move {
-                if !authorized(&fake, &headers) {
-                    return unauthorized();
-                }
-                Json(json!([
-                    { "id": 1, "name": "Any" },
-                    { "id": 2, "name": "SD" },
-                    { "id": 3, "name": "HD-720p" },
-                    { "id": 4, "name": "HD-1080p" },
-                    { "id": 5, "name": "Ultra-HD" },
-                    { "id": 6, "name": "HD - 720p/1080p" }
-                ]))
-                .into_response()
-            }),
-        )
-        .route(
-            "/api/v3/rootfolder",
-            get(|State(fake): State<ArrFake>, headers: HeaderMap| async move {
-                if !authorized(&fake, &headers) {
-                    return unauthorized();
-                }
-                let folders: Vec<_> = fake
-                    .folders
-                    .iter()
-                    .enumerate()
-                    .map(|(i, path)| {
-                        json!({ "id": i + 1, "path": path, "accessible": true, "freeSpace": 530_000_000_000i64 })
-                    })
-                    .collect();
-                Json(folders).into_response()
-            }),
-        )
-        .with_state(fake)
 }
 
 #[derive(Deserialize)]

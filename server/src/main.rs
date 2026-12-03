@@ -113,7 +113,7 @@ async fn serve(dev: bool) -> Result<(), String> {
 
     let fakes = if dev {
         Some(
-            devfakes::start()
+            devfakes::start_for_development()
                 .await
                 .map_err(|e| format!("fake services: {e}"))?,
         )
