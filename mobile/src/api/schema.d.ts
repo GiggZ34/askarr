@@ -1215,7 +1215,10 @@ export interface components {
         /** @description One use of a tool during an answer. */
         ToolCall: {
             id: string;
-            /** @description `search_titles`, `get_title`, `check_library` or `propose_titles`. */
+            /**
+             * @description `search_titles`, `get_title`, `check_library`, `get_taste_profile`,
+             *     `get_watch_history` or `propose_titles`.
+             */
             name: string;
             ok: boolean;
             /** @description A few words, such as `14 titles`. */

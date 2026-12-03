@@ -101,6 +101,8 @@ export const fr = {
       search_titles: 'Recherche sur TMDB',
       get_title: "Lecture d'un titre",
       check_library: 'Vérification dans la bibliothèque',
+      get_taste_profile: 'Lecture de vos goûts',
+      get_watch_history: 'Lecture de votre historique',
       propose_titles: 'Préparation des propositions',
       other: 'Travail en cours',
     },

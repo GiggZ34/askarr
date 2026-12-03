@@ -638,7 +638,14 @@ async fn the_tools_server_wants_a_local_caller_and_a_turn_in_progress() {
         .collect();
     assert_eq!(
         listed,
-        ["search_titles", "get_title", "check_library", "propose_titles"]
+        [
+            "search_titles",
+            "get_title",
+            "check_library",
+            "get_taste_profile",
+            "get_watch_history",
+            "propose_titles"
+        ]
     );
     assert_eq!(body["result"]["tools"][0]["inputSchema"]["type"], "object");
     let (status, body) = tools_call(
@@ -655,6 +662,149 @@ async fn the_tools_server_wants_a_local_caller_and_a_turn_in_progress() {
     app.state.tools.close_turn(&turn);
     let (status, _) = tools_call(&app, local, Some(&turn), list).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+/// Runs one tool for a conversation of its own and gives back what the model reads.
+async fn run_tool(app: &TestApp, token: &str, name: &str, input: Value) -> (bool, Value) {
+    let conversation = app.post("/api/v1/conversations", token, json!({})).await;
+    assert_eq!(conversation.status, StatusCode::CREATED, "{}", conversation.text);
+    let turn = app.state.tools.open_turn(Turn {
+        conversation_id: conversation.body["id"].as_str().expect("id").to_owned(),
+        message_id: "message".into(),
+        language: Language::Fr,
+        events: Box::new(|_| {}),
+    });
+    let output = app.state.tools.call(&turn, name, input).await.expect("turn");
+    app.state.tools.close_turn(&turn);
+    let read = serde_json::from_str(&output.text).unwrap_or(Value::String(output.text));
+    (output.ok, read)
+}
+
+async fn rate(app: &TestApp, token: &str, media_type: &str, tmdb_id: i32, body: Value) {
+    let written = app
+        .call(
+            Method::PUT,
+            &format!("/api/v1/titles/{media_type}/{tmdb_id}/fiche"),
+            Some(token),
+            Some(body),
+        )
+        .await;
+    assert_eq!(written.status, StatusCode::OK, "{}", written.text);
+}
+
+#[tokio::test]
+async fn the_agent_reads_the_ratings_and_what_was_watched() {
+    let (app, token) = ready(vec![]).await;
+
+    let (ok, empty) = run_tool(&app, &token, tools::GET_TASTE_PROFILE, json!({})).await;
+    assert!(ok, "{empty}");
+    assert_eq!(empty["rated"], 0);
+    assert!(empty["note"].is_string());
+
+    // Two science-fiction films liked, one disliked comedy, and a title only reviewed.
+    rate(
+        &app,
+        &token,
+        "movie",
+        MATRIX,
+        json!({ "rating": 9, "review": "Une claque." }),
+    )
+    .await;
+    rate(
+        &app,
+        &token,
+        "movie",
+        INCEPTION,
+        json!({ "rating": 8, "watchedAt": "2026-11-20T21:00:00Z" }),
+    )
+    .await;
+    rate(&app, &token, "movie", 496_243, json!({ "rating": 2 })).await;
+    rate(&app, &token, "tv", 30_991, json!({ "review": "À finir." })).await;
+
+    let (ok, taste) = run_tool(&app, &token, tools::GET_TASTE_PROFILE, json!({})).await;
+    assert!(ok, "{taste}");
+    assert_eq!(taste["records"], 4);
+    assert_eq!(taste["rated"], 3);
+    assert_eq!(taste["average_rating"], 6.3);
+    let liked: Vec<&str> = taste["liked_genres"]
+        .as_array()
+        .expect("genres")
+        .iter()
+        .filter_map(|genre| genre["genre"].as_str())
+        .collect();
+    assert_eq!(liked, ["Action", "Science-Fiction"]);
+    assert_eq!(taste["top_rated"][0]["title"], "Matrix");
+    assert_eq!(taste["top_rated"][0]["my_rating"], 9);
+    assert_eq!(taste["top_rated"][0]["my_review"], "Une claque.");
+    assert_eq!(taste["lowest_rated"][0]["title"], "Parasite");
+
+    // The history: the most recent first, with the day and the rating.
+    let (ok, history) = run_tool(
+        &app,
+        &token,
+        tools::GET_WATCH_HISTORY,
+        json!({ "media_type": "movie" }),
+    )
+    .await;
+    assert!(ok, "{history}");
+    let titles = history["titles"].as_array().expect("titles");
+    assert_eq!(titles.len(), 3);
+    let inception = titles
+        .iter()
+        .find(|title| title["tmdb_id"] == INCEPTION)
+        .expect("Inception");
+    assert_eq!(inception["date"], "2026-11-20");
+    assert_eq!(inception["my_rating"], 8);
+    assert_eq!(inception["watch"], "watched");
+    let (_, one) = run_tool(&app, &token, tools::GET_WATCH_HISTORY, json!({ "limit": 1 })).await;
+    assert_eq!(one["titles"].as_array().map(Vec::len), Some(1));
+    let (_, later) = run_tool(
+        &app,
+        &token,
+        tools::GET_WATCH_HISTORY,
+        json!({ "since": "2099-01-01" }),
+    )
+    .await;
+    assert_eq!(later["titles"], json!([]));
+    for refused in [
+        json!({ "limit": 0 }),
+        json!({ "limit": 51 }),
+        json!({ "since": "hier" }),
+    ] {
+        let (ok, message) = run_tool(&app, &token, tools::GET_WATCH_HISTORY, refused.clone()).await;
+        assert!(!ok, "{refused}: {message}");
+    }
+
+    // A search says what was watched and rated, so that the model can leave it out.
+    let (ok, found) = run_tool(
+        &app,
+        &token,
+        tools::SEARCH_TITLES,
+        json!({ "mode": "search", "query": "matrix" }),
+    )
+    .await;
+    assert!(ok, "{found}");
+    assert_eq!(found["results"][0]["watch"], "watched");
+    assert_eq!(found["results"][0]["my_rating"], 9);
+    let (_, unseen) = run_tool(
+        &app,
+        &token,
+        tools::SEARCH_TITLES,
+        json!({ "mode": "search", "query": "chihiro" }),
+    )
+    .await;
+    assert_eq!(unseen["results"][0]["watch"], Value::Null);
+
+    let (ok, detail) = run_tool(
+        &app,
+        &token,
+        tools::GET_TITLE,
+        json!({ "media_type": "movie", "tmdb_id": MATRIX }),
+    )
+    .await;
+    assert!(ok, "{detail}");
+    assert_eq!(detail["my_review"], "Une claque.");
+    assert_eq!(detail["my_rating"], 9);
 }
 
 /// The agent side must have no way to add a title: its modules never name the library

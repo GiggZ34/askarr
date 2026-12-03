@@ -154,6 +154,14 @@ rendu. Il ne touche jamais à une note ni à un avis. Les séries n'ont pas pu �
 sur un vrai Jellyfin : l'installation de test n'en a aucune. Reste pour l'étape 4 : le
 profil de goûts et ses deux outils.
 
+**Étape 4, profil de goûts — 2026-12-04** : fait. L'agent lit les goûts
+(`get_taste_profile`, calculé par du code à partir des notes) et l'historique
+(`get_watch_history`) ; `search_titles` et `get_title` disent si un titre est vu et
+quelle note il a reçue, et les consignes demandent d'écarter les titres déjà vus. Vérifié
+avec le faux fournisseur et les vrais outils ; pas encore rejoué avec un vrai modèle.
+**L'étape 4 est terminée côté code.** Restent à vérifier : les séries sur un vrai
+Jellyfin, Android, et les scénarios de l'agent qui s'appuient sur les goûts.
+
 ### Essai n° 1 — Claude Code piloté depuis Rust, dans un conteneur
 
 Un petit programme Rust lance `claude -p` et lit sa sortie. Questions :

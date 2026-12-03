@@ -16,6 +16,7 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use chrono::{NaiveDate, NaiveTime};
 use schemars::JsonSchema;
 use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set, sea_query::OnConflict};
 use serde::Deserialize;
@@ -25,6 +26,7 @@ use thiserror::Error;
 use crate::{
     catalog::{self, Catalog, CatalogError, Criteria, TitleInfo},
     connectors::tmdb::{MediaType, Relation, Sort},
+    fiches::{FicheSummary, Fiches, WatchStatus},
     library::{LibraryReader, LibraryState, LibraryStatus, TitleRef},
     proposals::{self, NewProposal, Proposal, ProposalError, Proposals},
     settings::Language,
@@ -32,11 +34,14 @@ use crate::{
         self, Db,
         entities::{seen_title, tool_call},
     },
+    taste,
 };
 
 pub const SEARCH_TITLES: &str = "search_titles";
 pub const GET_TITLE: &str = "get_title";
 pub const CHECK_LIBRARY: &str = "check_library";
+pub const GET_TASTE_PROFILE: &str = "get_taste_profile";
+pub const GET_WATCH_HISTORY: &str = "get_watch_history";
 pub const PROPOSE_TITLES: &str = "propose_titles";
 
 /// Results are bounded so that they do not fill the model's context.
@@ -46,6 +51,9 @@ const OVERVIEW_CHARS: usize = 300;
 const CAST_GIVEN: usize = 5;
 const MAX_REASON_CHARS: usize = 600;
 const MAX_SUMMARY_CHARS: usize = 200;
+const MAX_HISTORY: usize = 50;
+const DEFAULT_HISTORY: usize = 20;
+const REVIEW_CHARS: usize = 500;
 
 /// What a tool tells the turn it runs for, to be shown by the app.
 #[derive(Debug, Clone)]
@@ -102,6 +110,7 @@ pub struct ToolBox {
     catalog: Catalog,
     library: Arc<dyn LibraryReader>,
     proposals: Proposals,
+    fiches: Fiches,
     turns: Mutex<HashMap<String, Arc<Turn>>>,
 }
 
@@ -199,6 +208,22 @@ struct SearchTitlesInput {
     page: Option<u32>,
 }
 
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct NoInput {}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct WatchHistoryInput {
+    /// 1 to 50 titles; 20 when left out.
+    limit: Option<usize>,
+    /// Only what was watched from this day on, as `YYYY-MM-DD`.
+    since: Option<String>,
+    /// `movie`, `tv`, or `any` for both.
+    #[serde(default)]
+    media_type: Scope,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CheckLibraryInput {
@@ -235,14 +260,15 @@ pub fn definitions() -> Vec<ToolDefinition> {
                 Mode `discover` lists titles by criteria (genres, years, anime_only, max_runtime_minutes, sort) \
                 without text: use it for a request such as \"a sci-fi anime from the 90s\". Modes `similar` and \
                 `recommendations` start from one title (`similar_to`). Each result carries its state in the \
-                person's library.",
+                person's library and, when they watched or rated it, `watch` and `my_rating` (1 to 10).",
             input_schema: schema::<SearchTitlesInput>(),
             read_only: true,
         },
         ToolDefinition {
             name: GET_TITLE,
             description: "Details of one title: runtime or seasons and episodes, direction, main cast, full \
-                overview and state in the library.",
+                overview, state in the library and, when the person watched or rated it, `watch`, `my_rating` \
+                and `my_review`.",
             input_schema: schema::<TitleKey>(),
             read_only: true,
         },
@@ -251,6 +277,21 @@ pub fn definitions() -> Vec<ToolDefinition> {
             description: "State in the library of up to 20 titles: absent, available, downloading, wanted, or \
                 unknown when the service does not answer.",
             input_schema: schema::<CheckLibraryInput>(),
+            read_only: true,
+        },
+        ToolDefinition {
+            name: GET_TASTE_PROFILE,
+            description: "What the person's ratings say of their taste: how many titles they rated, the genres \
+                they rate high and low, their best and worst rated titles with the start of their reviews. \
+                Ratings go from 1 to 10. Use it to choose between candidates, not to override the request.",
+            input_schema: schema::<NoInput>(),
+            read_only: true,
+        },
+        ToolDefinition {
+            name: GET_WATCH_HISTORY,
+            description: "The titles the person watched, the most recent first, with the day and their rating: \
+                up to 50, of one kind or both, since a day or since ever.",
+            input_schema: schema::<WatchHistoryInput>(),
             read_only: true,
         },
         ToolDefinition {
@@ -313,8 +354,15 @@ fn reference(info: &TitleInfo) -> TitleRef {
     }
 }
 
+fn watch_word(status: WatchStatus) -> &'static str {
+    match status {
+        WatchStatus::Watched => "watched",
+        WatchStatus::InProgress => "in_progress",
+    }
+}
+
 /// A title in a list, with what the model needs to choose.
-fn listed(info: &TitleInfo, state: &LibraryState) -> Value {
+fn listed(info: &TitleInfo, state: &LibraryState, fiche: Option<&FicheSummary>) -> Value {
     let mut item = json!({
         "media_type": info.media_type.as_str(),
         "tmdb_id": info.tmdb_id,
@@ -338,6 +386,13 @@ fn listed(info: &TitleInfo, state: &LibraryState) -> Value {
     {
         item["download_percent"] = json!(percent);
     }
+    // Left out for a title the person has no record of: most titles.
+    if let Some(fiche) = fiche {
+        item["watch"] = json!(watch_word(fiche.watch_status));
+        if let Some(rating) = fiche.rating {
+            item["my_rating"] = json!(rating);
+        }
+    }
     item
 }
 
@@ -355,12 +410,19 @@ fn interleave(lists: Vec<Vec<TitleInfo>>) -> Vec<TitleInfo> {
 }
 
 impl ToolBox {
-    pub fn new(db: Db, catalog: Catalog, library: Arc<dyn LibraryReader>, proposals: Proposals) -> Self {
+    pub fn new(
+        db: Db,
+        catalog: Catalog,
+        library: Arc<dyn LibraryReader>,
+        proposals: Proposals,
+        fiches: Fiches,
+    ) -> Self {
         Self {
             db,
             catalog,
             library,
             proposals,
+            fiches,
             turns: Mutex::new(HashMap::new()),
         }
     }
@@ -406,6 +468,8 @@ impl ToolBox {
             SEARCH_TITLES => self.search_titles(&turn, input).await,
             GET_TITLE => self.get_title(&turn, input).await,
             CHECK_LIBRARY => self.check_library(&turn, input).await,
+            GET_TASTE_PROFILE => self.get_taste_profile(&turn, input).await,
+            GET_WATCH_HISTORY => self.get_watch_history(&turn, input).await,
             PROPOSE_TITLES => self.propose_titles(&turn, input).await,
             _ => Err(format!("Unknown tool \"{name}\".")),
         };
@@ -525,10 +589,15 @@ impl ToolBox {
         let references: Vec<TitleRef> = titles.iter().map(reference).collect();
         let states = self.library.states(&references).await;
         self.remember_seen(turn, &references).await?;
+        let keys: Vec<(MediaType, i32)> = titles
+            .iter()
+            .map(|info| (info.media_type, info.tmdb_id))
+            .collect();
+        let fiches = self.fiches.summaries(&keys).await.map_err(internal)?;
         let results: Vec<Value> = titles
             .iter()
             .zip(&states)
-            .map(|(info, state)| listed(info, state))
+            .map(|(info, state)| listed(info, state, fiches.get(&(info.media_type, info.tmdb_id))))
             .collect();
         Ok(Done {
             summary: counted(turn.language, results.len(), "titre", "title"),
@@ -556,7 +625,18 @@ impl ToolBox {
         self.remember_seen(turn, &[reference]).await?;
 
         let info = &details.info;
-        let mut title = listed(info, &state);
+        let key = (info.media_type, info.tmdb_id);
+        let fiche = self
+            .fiches
+            .summaries(&[key])
+            .await
+            .map_err(internal)?
+            .remove(&key);
+        let mut title = listed(info, &state, fiche.as_ref());
+        if let Some(fiche) = fiche.filter(|fiche| fiche.has_review) {
+            let review = self.fiches.get(&fiche.id).await.map_err(internal)?.review;
+            title["my_review"] = json!(review.map(|review| shorten(&review, REVIEW_CHARS)));
+        }
         title["overview"] = json!(info.overview);
         title["runtime_minutes"] = json!(details.runtime_minutes);
         title["seasons"] = json!(info.seasons);
@@ -571,6 +651,73 @@ impl ToolBox {
         Ok(Done {
             summary: shorten(&info.title, MAX_SUMMARY_CHARS),
             text: title.to_string(),
+        })
+    }
+
+    async fn get_taste_profile(&self, turn: &Turn, input: Value) -> Result<Done, String> {
+        let NoInput {} = parse(input)?;
+        let records = self.fiches.count().await.map_err(internal)?;
+        let rated = self.fiches.rated().await.map_err(internal)?;
+        let profile = taste::profile(records, &rated);
+        let mut text = serde_json::to_value(&profile).map_err(internal)?;
+        if profile.rated == 0 {
+            text["note"] = json!("The person has not rated any title yet.");
+        }
+        Ok(Done {
+            summary: counted(turn.language, profile.rated, "note", "rating"),
+            text: text.to_string(),
+        })
+    }
+
+    async fn get_watch_history(&self, turn: &Turn, input: Value) -> Result<Done, String> {
+        let input: WatchHistoryInput = parse(input)?;
+        let limit = input.limit.unwrap_or(DEFAULT_HISTORY);
+        if !(1..=MAX_HISTORY).contains(&limit) {
+            return Err(format!("limit: expected 1 to {MAX_HISTORY}."));
+        }
+        let since = match input.since.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(day) => Some(
+                NaiveDate::parse_from_str(day, "%Y-%m-%d")
+                    .map_err(|_| "since: expected a day such as 2026-01-31.".to_owned())?
+                    .and_time(NaiveTime::MIN)
+                    .and_utc(),
+            ),
+        };
+        let media_type = match input.media_type {
+            Scope::Movie => Some(MediaType::Movie),
+            Scope::Tv => Some(MediaType::Tv),
+            Scope::Any => None,
+        };
+        let viewed = self
+            .fiches
+            .watch_history(media_type, since, limit)
+            .await
+            .map_err(internal)?;
+        let titles: Vec<Value> = viewed
+            .iter()
+            .map(|viewed| {
+                let mut item = json!({
+                    "media_type": viewed.title.media_type.as_str(),
+                    "tmdb_id": viewed.title.tmdb_id,
+                    "title": viewed.title.title,
+                    "year": viewed.title.year,
+                    "genres": viewed.title.genres,
+                    "watch": watch_word(viewed.status),
+                    "date": viewed.date.format("%Y-%m-%d").to_string(),
+                });
+                if let Some(rating) = viewed.rating {
+                    item["my_rating"] = json!(rating);
+                }
+                if let Some(episodes) = viewed.episodes_watched {
+                    item["episodes_watched"] = json!(episodes);
+                }
+                item
+            })
+            .collect();
+        Ok(Done {
+            summary: counted(turn.language, titles.len(), "titre", "title"),
+            text: json!({ "titles": titles }).to_string(),
         })
     }
 

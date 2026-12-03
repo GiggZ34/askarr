@@ -103,6 +103,8 @@ export const en: Translations = {
       search_titles: 'Searching TMDB',
       get_title: 'Reading a title',
       check_library: 'Checking the library',
+      get_taste_profile: 'Reading your taste',
+      get_watch_history: 'Reading your watch history',
       propose_titles: 'Preparing the proposals',
       other: 'Working',
     },
