@@ -488,6 +488,7 @@ export interface components {
         CastMember: {
             character?: string | null;
             name: string;
+            photoUrl?: string | null;
         };
         ClaudeSettings: {
             /**
@@ -1054,14 +1055,35 @@ export interface components {
             library: components["schemas"]["LibraryState"];
         };
         TitleDetail: components["schemas"]["Title"] & {
+            /** @description Wide picture for the top of the page. */
+            backdropUrl?: string | null;
+            /** @description At most 12 people. */
             cast: components["schemas"]["CastMember"][];
+            /** @description Two-letter country codes, such as `JP`. */
+            countries: string[];
             /** @description Directors of a film; creators of a series, or its directors when it has none. */
             directors: string[];
+            /** @description Wide pictures of the title, without its backdrop; at most 10. */
+            images: string[];
+            /** @description Two-letter language code, such as `ja`. */
+            originalLanguage?: string | null;
+            /**
+             * Format: date
+             * @description First release of a film, first broadcast of a series.
+             */
+            releaseDate?: string | null;
             /**
              * Format: int32
              * @description Films only.
              */
             runtimeMinutes?: number | null;
+            tagline?: string | null;
+            /**
+             * Format: int32
+             * @description How many votes `tmdbRating` rests on.
+             */
+            tmdbVotes?: number | null;
+            trailer?: components["schemas"]["Trailer"] | null;
         };
         /** @description What TMDB says of a title, in the language of the TMDB settings. */
         TitleInfo: {
@@ -1118,6 +1140,13 @@ export interface components {
             ok: boolean;
             /** @description A few words, such as `14 titles`. */
             summary?: string | null;
+        };
+        /** @description The trailer of a title, on YouTube. */
+        Trailer: {
+            name?: string | null;
+            thumbnailUrl: string;
+            /** @description Page of the video. */
+            url: string;
         };
         /** @enum {string} */
         WatchStatus: "watched" | "in_progress";
