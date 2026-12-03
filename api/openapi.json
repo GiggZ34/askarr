@@ -612,6 +612,15 @@
             }
           },
           {
+            "name": "owned",
+            "in": "query",
+            "description": "`false`: only the titles watched elsewhere, absent from Radarr and Sonarr; `true`: only those they hold. A title whose service does not answer is in neither list",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "description": "`recent` (default) or `rating`",
@@ -751,6 +760,84 @@
         "security": [
           {}
         ]
+      }
+    },
+    "/api/v1/library": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "description": "The titles Radarr and Sonarr hold, 20 per page, each with its state, its record and when it was added. Described by TMDB; a title TMDB cannot describe keeps the name its service gives it.",
+        "operationId": "list_library",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "description": "`movie` or `tv`; both when absent",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "watch",
+            "in": "query",
+            "description": "`watched`, `in_progress` or `unwatched`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rated",
+            "in": "query",
+            "description": "`true`: only the rated titles; `false`: only those without a rating",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "`added` (default, last added first) or `title`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "From 1",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryList"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/library/additions": {
@@ -2270,6 +2357,68 @@
           "en"
         ]
       },
+      "LibraryEntry": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Title"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "addedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When the title entered Radarr or Sonarr."
+              }
+            }
+          }
+        ],
+        "description": "A title of the library."
+      },
+      "LibraryList": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "totalPages",
+          "total",
+          "unread"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryEntry"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Titles the filters keep, on every page.",
+            "minimum": 0
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "unread": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`radarr`, `sonarr`: the services asked for that gave no title because they are\nnot set up or do not answer."
+          }
+        }
+      },
       "LibraryProgress": {
         "type": "object",
         "properties": {
@@ -3586,6 +3735,10 @@
     {
       "name": "fiches",
       "description": "Records: the rating and the review of a title"
+    },
+    {
+      "name": "library",
+      "description": "The titles Radarr and Sonarr hold"
     }
   ]
 }
