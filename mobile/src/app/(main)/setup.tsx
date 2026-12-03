@@ -34,7 +34,7 @@ export default function SetupScreen() {
         <Title size={28}>{t('setup.finishedTitle')}</Title>
         <Paragraph>{t('setup.finishedBody')}</Paragraph>
         <ButtonRow>
-          <Button title={t('setup.open')} onPress={() => router.replace('/')} />
+          <Button title={t('setup.open')} onPress={() => router.replace('/search')} />
         </ButtonRow>
       </Screen>
     );

@@ -21,6 +21,7 @@ export default function SettingsScreen() {
   if (settings.isPending) return <Loading />;
   if (settings.isError) return <LoadError error={settings.error} onRetry={() => void settings.refetch()} />;
 
+  const claude = status.data?.providers.claude;
   const unfinished = SERVICES.some((service) => !isConfigured(settings.data, service));
   const refresh = () => {
     void settings.refetch();
@@ -54,6 +55,14 @@ export default function SettingsScreen() {
             />
           </Fragment>
         ))}
+      </Section>
+      <Section title={t('settings.assistant')} rows>
+        <Row
+          label={t('provider.claude')}
+          value={claude ? t(claude.connected ? 'status.connected' : 'status.notConfigured') : t('status.checking')}
+          status={claude ? (claude.connected ? 'success' : 'warning') : 'info'}
+          onPress={() => router.push('/provider/claude')}
+        />
       </Section>
       <Section title={t('settings.more')} rows>
         <Row

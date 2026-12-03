@@ -91,7 +91,12 @@ pub async fn server_status(
     _device: CurrentDevice,
     Query(query): Query<StatusQuery>,
 ) -> ApiResult<Json<ServerStatus>> {
-    let services = state.services_status(query.refresh.unwrap_or(false)).await;
+    let refresh = query.refresh.unwrap_or(false);
+    if refresh {
+        // "Check now" also asks the providers again whether they are signed in.
+        state.agent.forget_statuses().await;
+    }
+    let services = state.services_status(refresh).await;
     let general = state.settings.load::<GeneralSettings>().await?;
     Ok(Json(ServerStatus {
         server: ServerSection {

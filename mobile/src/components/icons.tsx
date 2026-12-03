@@ -40,6 +40,10 @@ const ICONS = {
     { circle: [16, 7, 2.5] },
     { circle: [8, 17, 2.5] },
   ],
+  list: [{ path: 'M4 7h16' }, { path: 'M4 12h16' }, { path: 'M4 17h10' }],
+  add: [{ path: 'M12 5v14' }, { path: 'M5 12h14' }],
+  send: [{ path: 'M12 19V5' }, { path: 'M6 11l6-6 6 6' }],
+  tick: [{ path: 'M5 12.5l4.5 4.5L19 7.5' }],
   film: [{ rect: [3, 4, 18, 16, 2] }, { path: 'M3 9h18' }, { path: 'M8 4v5' }, { path: 'M16 4v5' }],
   offline: [
     { path: 'M3 9a14 14 0 0 1 5-2.6' },

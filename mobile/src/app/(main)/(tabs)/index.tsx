@@ -1,251 +1,306 @@
 import { useRouter } from 'expo-router';
-import { Fragment, type ReactElement, useEffect, useMemo, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
   FlatList,
   Keyboard,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
-  RefreshControl,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ApiError } from '@/api/client';
-import { type SearchScope, useAdditions, useManualRefresh, useTitleSearch } from '@/api/hooks';
+import { ApiError, type Schemas } from '@/api/client';
+import { useConversation, useServerStatus } from '@/api/hooks';
 import { Icon } from '@/components/icons';
-import { Button, ButtonRow, Divider, Failure, Notice, Paragraph, Section, Segmented, Title } from '@/components/ui';
+import { Button, ButtonRow, Failure, Notice, Title } from '@/components/ui';
+import { Composer } from '@/features/discussion/composer';
+import { useCurrentConversation } from '@/features/discussion/current';
+import { Activity, AssistantText, UserBubble } from '@/features/discussion/messages';
+import { ProposalCard } from '@/features/discussion/proposal-card';
+import { type LiveTurn, useTurn } from '@/features/discussion/use-turn';
 import { AddSheet } from '@/features/titles/add-sheet';
-import { AdditionRow } from '@/features/titles/addition-row';
-import type { Title as TitleData } from '@/features/titles/media';
-import { TitleCard } from '@/features/titles/title-card';
-import { fonts, radius, spacing, useColors } from '@/theme';
+import { errorCodeText, errorText } from '@/i18n';
+import { fonts, spacing, useColors } from '@/theme';
 
-const TYPING_PAUSE_MS = 350;
-const RECENT_COUNT = 3;
+type Message = Schemas['Message'];
+type Proposal = Schemas['Proposal'];
 
-function useDebounced<T>(value: T, delayMs: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delayMs);
-    return () => clearTimeout(timer);
-  }, [value, delayMs]);
-  return debounced;
-}
+/** One block of the conversation: a message kept by the server, or the answer being written. */
+type Item = { key: string; message: Message } | { key: 'live'; live: LiveTurn };
 
-function titleKey(title: TitleData): string {
-  return `${title.mediaType}-${title.tmdbId}`;
-}
-
-export default function SearchScreen() {
+export default function DiscussionScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { id, open } = useCurrentConversation();
+  const conversation = useConversation(id);
+  const status = useServerStatus();
+  const { live, refusal, send, cancel, dismissRefusal } = useTurn();
   const [text, setText] = useState('');
-  const [scope, setScope] = useState<SearchScope>('all');
-  const [adding, setAdding] = useState<TitleData | null>(null);
-  const query = useDebounced(text.trim(), TYPING_PAUSE_MS);
-  const searching = query !== '';
-  const search = useTitleSearch(query, scope);
-  const additions = useAdditions();
-  const { refreshing, refresh } = useManualRefresh(() => (searching ? search.refetch() : additions.refetch()));
+  const [adding, setAdding] = useState<Proposal | null>(null);
+  const list = useRef<FlatList<Item>>(null);
 
-  // TMDB may repeat a title from one page to the next.
-  const titles = useMemo(() => {
-    const seen = new Set<string>();
-    return (search.data?.pages.flatMap((page) => page.items) ?? []).filter((title) => {
-      const key = titleKey(title);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }, [search.data]);
+  const kept = (conversation.data?.messages ?? []).filter((message) => !live?.ids.includes(message.id));
+  const last = kept[kept.length - 1];
+  // An answer may be written without this phone listening, after a trip to the background.
+  const answering = live !== null || last?.status === 'streaming';
+  const started = id !== null || live !== null;
+  const items: Item[] = [
+    ...kept.map((message) => ({ key: message.id, message })),
+    ...(live ? [{ key: 'live' as const, live }] : []),
+  ];
 
-  // The keyboard is put away first: left open, it would come back over the results on return.
-  const open = (title: TitleData) => {
+  const submit = async () => {
+    const message = text.trim();
+    if (message === '' || answering) return;
+    setText('');
     Keyboard.dismiss();
+    // A message the server refused goes back in the field, to be sent again.
+    if (!(await send(message))) setText(message);
+  };
+  const openTitle = (proposal: Proposal) =>
     router.push({
       pathname: '/title/[mediaType]/[tmdbId]',
-      params: { mediaType: title.mediaType, tmdbId: String(title.tmdbId) },
+      params: { mediaType: proposal.title.mediaType, tmdbId: String(proposal.title.tmdbId) },
     });
-  };
-  const confirm = (title: TitleData) => {
-    Keyboard.dismiss();
-    setAdding(title);
-  };
-
-  let body: ReactElement | undefined;
-  if (!searching) {
-    body = <RecentAdditions additions={additions} onOpen={open} onJournal={() => router.push('/journal')} />;
-  } else if (search.isPending) {
-    body = <ActivityIndicator color={colors.muted} style={styles.waiting} />;
-  } else if (search.isError) {
-    body = <SearchFailure error={search.error} onRetry={() => void search.refetch()} />;
-  } else if (titles.length === 0) {
-    body = <Paragraph>{t('search.noResult', { query })}</Paragraph>;
-  }
+  const toProvider = () => router.push('/provider/claude');
+  const providerMissing = status.data ? !status.data.providers.claude.connected : false;
 
   return (
-    <View style={[styles.flex, { backgroundColor: colors.background }]}>
-      <FlatList
-        data={searching && !search.isError ? titles : []}
-        keyExtractor={titleKey}
-        renderItem={({ item }) => <TitleCard title={item} onOpen={() => open(item)} onAdd={() => confirm(item)} />}
-        ListHeaderComponent={
-          <View style={styles.header}>
-            <Title size={34}>{t('search.title')}</Title>
-            <SearchField value={text} onChange={setText} />
-            <Segmented
-              label={t('search.scope')}
-              options={[
-                { value: 'all', label: t('search.all') },
-                { value: 'movie', label: t('search.movies') },
-                { value: 'tv', label: t('search.series') },
-              ]}
-              selected={scope}
-              onSelect={setScope}
-            />
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      style={[styles.flex, { backgroundColor: colors.background, paddingTop: insets.top }]}
+    >
+      {started ? (
+        <View style={styles.bar}>
+          <HeaderButton icon="list" label={t('discussion.history')} onPress={() => router.push('/history')} />
+          <Text accessibilityRole="header" style={[styles.barTitle, { color: colors.text }]}>
+            {t('discussion.title')}
+          </Text>
+          <HeaderButton icon="add" label={t('discussion.newConversation')} onPress={() => open(null)} end />
+        </View>
+      ) : (
+        <View style={styles.home}>
+          <View style={styles.flex}>
+            <Title size={34}>{t('discussion.title')}</Title>
           </View>
-        }
-        ListEmptyComponent={body}
-        ListFooterComponent={search.isFetchingNextPage ? <ActivityIndicator color={colors.muted} /> : undefined}
-        onEndReached={() => {
-          if (searching && search.hasNextPage && !search.isFetchingNextPage) void search.fetchNextPage();
-        }}
-        onEndReachedThreshold={0.5}
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.xl }]}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        // Lets the end of the list scroll above the keyboard.
-        automaticallyAdjustKeyboardInsets
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.muted} />}
-      />
-      <AddSheet title={adding} onClose={() => setAdding(null)} />
-    </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/history')}
+            style={({ pressed }) => [styles.historyLink, pressed && styles.pressed]}
+          >
+            <Icon name="list" color={colors.accentText} strokeWidth={2.2} />
+            <Text style={[styles.historyText, { color: colors.accentText }]}>{t('discussion.history')}</Text>
+          </Pressable>
+        </View>
+      )}
+
+      {!started ? (
+        <View style={styles.question}>
+          <Text accessibilityRole="header" style={[styles.questionText, { color: colors.text }]}>
+            {t('discussion.question')}
+          </Text>
+        </View>
+      ) : conversation.isError && !live ? (
+        <View style={styles.padded}>
+          <Failure error={conversation.error} onRetry={() => void conversation.refetch()} />
+        </View>
+      ) : conversation.isPending && id !== null && !live ? (
+        <ActivityIndicator color={colors.muted} style={styles.flex} />
+      ) : (
+        <FlatList
+          ref={list}
+          data={items}
+          keyExtractor={(item) => item.key}
+          renderItem={({ item }) =>
+            'live' in item ? (
+              <LiveBlock live={item.live} onOpen={openTitle} onAdd={setAdding} />
+            ) : (
+              <MessageBlock message={item.message} onOpen={openTitle} onAdd={setAdding} onFix={toProvider} />
+            )
+          }
+          contentContainerStyle={styles.messages}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}
+        />
+      )}
+
+      <View style={styles.footer}>
+        {refusal ? <Refusal error={refusal} onFix={toProvider} onClose={dismissRefusal} /> : null}
+        {providerMissing ? (
+          <View style={styles.notice}>
+            <Notice tone="warning">{t('discussion.noProvider')}</Notice>
+            <ButtonRow>
+              <Button title={t('add.fix', { service: t('provider.claude') })} variant="secondary" onPress={toProvider} />
+            </ButtonRow>
+          </View>
+        ) : (
+          <Composer
+            value={text}
+            onChange={setText}
+            onSend={() => void submit()}
+            onStop={cancel}
+            answering={answering}
+            placeholder={started ? t('discussion.refine') : t('discussion.placeholder')}
+          />
+        )}
+      </View>
+      <AddSheet title={adding?.title ?? null} proposalId={adding?.id} onClose={() => setAdding(null)} />
+    </KeyboardAvoidingView>
   );
 }
 
-function SearchField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const { t } = useTranslation();
+function HeaderButton({
+  icon,
+  label,
+  onPress,
+  end = false,
+}: {
+  icon: 'list' | 'add';
+  label: string;
+  onPress: () => void;
+  end?: boolean;
+}) {
   const colors = useColors();
   return (
-    <View style={[styles.field, { backgroundColor: colors.field, borderColor: colors.border }]}>
-      <Icon name="search" color={colors.muted} strokeWidth={2.2} />
-      <TextInput
-        accessibilityLabel={t('search.placeholder')}
-        placeholder={t('search.placeholder')}
-        placeholderTextColor={colors.faint}
-        value={value}
-        onChangeText={onChange}
-        autoCapitalize="none"
-        autoCorrect={false}
-        returnKeyType="search"
-        maxLength={200}
-        style={[styles.input, { color: colors.text }]}
-      />
-      {value === '' ? null : (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('search.clear')}
-          hitSlop={12}
-          onPress={() => onChange('')}
-        >
-          <Icon name="cross" color={colors.muted} size={18} strokeWidth={2.2} />
-        </Pressable>
-      )}
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.barButton, end && styles.barButtonEnd, pressed && styles.pressed]}
+    >
+      <Icon name={icon} color={colors.accentText} size={22} strokeWidth={2.2} />
+    </Pressable>
+  );
+}
+
+function Proposals({
+  proposals,
+  onOpen,
+  onAdd,
+}: {
+  proposals: Proposal[];
+  onOpen: (proposal: Proposal) => void;
+  onAdd: (proposal: Proposal) => void;
+}) {
+  if (proposals.length === 0) return null;
+  return (
+    <View style={styles.cards}>
+      {proposals.map((proposal) => (
+        <ProposalCard
+          key={proposal.id}
+          proposal={proposal}
+          onOpen={() => onOpen(proposal)}
+          onAdd={() => onAdd(proposal)}
+        />
+      ))}
     </View>
   );
 }
 
-/** What the page shows before a search: the last titles added and the way to the journal. */
-function RecentAdditions({
-  additions,
+/** The answer while it is written: what the person asked, what the agent is doing and saying. */
+function LiveBlock({
+  live,
   onOpen,
-  onJournal,
+  onAdd,
 }: {
-  additions: ReturnType<typeof useAdditions>;
-  onOpen: (title: TitleData) => void;
-  onJournal: () => void;
+  live: LiveTurn;
+  onOpen: (proposal: Proposal) => void;
+  onAdd: (proposal: Proposal) => void;
+}) {
+  return (
+    <View style={styles.block}>
+      <UserBubble text={live.userText} />
+      <Activity tools={live.tools} />
+      <Proposals proposals={live.proposals} onOpen={onOpen} onAdd={onAdd} />
+      {live.text === '' ? null : <AssistantText text={live.text} />}
+    </View>
+  );
+}
+
+function MessageBlock({
+  message,
+  onOpen,
+  onAdd,
+  onFix,
+}: {
+  message: Message;
+  onOpen: (proposal: Proposal) => void;
+  onAdd: (proposal: Proposal) => void;
+  onFix: () => void;
 }) {
   const { t } = useTranslation();
   const colors = useColors();
-  if (additions.isPending) return <ActivityIndicator color={colors.muted} style={styles.waiting} />;
-  if (additions.isError) return <Failure error={additions.error} onRetry={() => void additions.refetch()} />;
-
-  const attempts = additions.data.pages[0]?.items ?? [];
-  if (attempts.length === 0) return <Paragraph>{t('search.intro')}</Paragraph>;
-  // A title added again after it left the library is shown once, at its latest addition.
-  const seen = new Set<string>();
-  const recent = attempts
-    .filter((addition) => {
-      const key = titleKey(addition.title);
-      if (addition.outcome !== 'added' || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .slice(0, RECENT_COUNT);
+  if (message.role === 'user') return <UserBubble text={message.text} />;
   return (
-    <Section title={t('search.recent')} rows>
-      {recent.map((addition) => (
-        <Fragment key={addition.id}>
-          <AdditionRow addition={addition} show="state" onPress={() => onOpen(addition.title)} />
-          <Divider />
-        </Fragment>
-      ))}
-      <Pressable
-        accessibilityRole="button"
-        onPress={onJournal}
-        style={({ pressed }) => [styles.journal, pressed && styles.pressed]}
-      >
-        <Text style={[styles.journalText, { color: colors.accentText }]}>{t('search.fullJournal')}</Text>
-        <Icon name="chevronRight" color={colors.accentText} size={16} strokeWidth={2.4} />
-      </Pressable>
-    </Section>
+    <View style={styles.block}>
+      <Proposals proposals={message.proposals} onOpen={onOpen} onAdd={onAdd} />
+      {message.text === '' ? null : <AssistantText text={message.text} />}
+      {message.status === 'streaming' ? (
+        <View style={styles.pending}>
+          <ActivityIndicator size="small" color={colors.accentText} />
+          <Text style={[styles.pendingText, { color: colors.muted }]}>{t('discussion.answering')}</Text>
+        </View>
+      ) : null}
+      {message.status === 'cancelled' ? (
+        <Text style={[styles.pendingText, { color: colors.muted }]}>{t('discussion.cancelled')}</Text>
+      ) : null}
+      {message.status === 'error' ? (
+        <View style={styles.notice}>
+          <Notice tone="error">{errorCodeText(t, message.errorCode ?? 'unknown_failure')}</Notice>
+          {message.errorCode === 'provider_not_connected' ? (
+            <ButtonRow>
+              <Button title={t('add.fix', { service: t('provider.claude') })} variant="secondary" onPress={onFix} />
+            </ButtonRow>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
   );
 }
 
-function SearchFailure({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+/** Why the server did not take the message. A missing provider comes with the way to connect it. */
+function Refusal({ error, onFix, onClose }: { error: unknown; onFix: () => void; onClose: () => void }) {
   const { t } = useTranslation();
-  const router = useRouter();
-  // The only setting a search needs is the TMDB key.
-  if (error instanceof ApiError && error.code === 'setting_missing') {
-    return (
-      <View style={styles.failure}>
-        <Notice tone="warning">{t('search.tmdbMissing')}</Notice>
-        <ButtonRow>
-          <Button
-            title={t('add.fix', { service: t('services.tmdb') })}
-            variant="secondary"
-            onPress={() => router.push({ pathname: '/connection/[service]', params: { service: 'tmdb' } })}
-          />
-        </ButtonRow>
-      </View>
-    );
-  }
-  return <Failure error={error} onRetry={onRetry} />;
+  const missing = error instanceof ApiError && error.code === 'setting_missing';
+  return (
+    <View style={styles.notice}>
+      <Notice tone="error">{missing ? t('discussion.noProvider') : errorText(t, error)}</Notice>
+      <ButtonRow>
+        {missing ? (
+          <Button title={t('add.fix', { service: t('provider.claude') })} variant="secondary" onPress={onFix} />
+        ) : null}
+        <Button title={t('common.close')} variant="ghost" onPress={onClose} />
+      </ButtonRow>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  content: { padding: spacing.l, paddingBottom: spacing.xl, gap: spacing.m },
-  header: { gap: 14, marginBottom: 6 },
-  field: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    height: 48,
-    borderWidth: 1,
-    borderRadius: radius.card,
-    paddingHorizontal: 14,
-  },
-  input: { flex: 1, height: 46, padding: 0, fontFamily: fonts.regular, fontSize: 16 },
-  waiting: { paddingVertical: spacing.xl },
-  failure: { gap: spacing.m },
-  journal: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 },
-  journalText: { flex: 1, fontFamily: fonts.semibold, fontSize: 16 },
+  bar: { flexDirection: 'row', alignItems: 'center', height: 44, paddingHorizontal: spacing.l, marginTop: spacing.s },
+  barTitle: { flex: 1, textAlign: 'center', fontFamily: fonts.titleSemibold, fontSize: 17 },
+  barButton: { width: 44, height: 44, justifyContent: 'center' },
+  barButtonEnd: { alignItems: 'flex-end' },
+  home: { flexDirection: 'row', alignItems: 'center', gap: spacing.s, paddingHorizontal: spacing.l, paddingTop: spacing.xl },
+  historyLink: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
+  historyText: { fontFamily: fonts.semibold, fontSize: 15 },
+  question: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl },
+  questionText: { fontFamily: fonts.title, fontSize: 28, lineHeight: 34, letterSpacing: -0.5, textAlign: 'center' },
+  padded: { flex: 1, padding: spacing.l },
+  messages: { padding: spacing.l, gap: 18 },
+  block: { gap: 18 },
+  cards: { gap: spacing.m },
+  pending: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  pendingText: { fontFamily: fonts.regular, fontSize: 14 },
+  footer: { paddingHorizontal: spacing.l, paddingTop: spacing.s, paddingBottom: spacing.m, gap: spacing.m },
+  notice: { gap: spacing.m },
   pressed: { opacity: 0.55 },
 });
