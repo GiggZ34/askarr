@@ -8,7 +8,7 @@ programmes d'essai étaient jetables ; ils ne sont pas conservés dans le dépô
 | n° 1 — Claude Code piloté depuis Rust | **Réussi**, sur le poste de développement puis dans un conteneur ; reste le mode clé d'API | La conception tient ; quatre précisions pour l'image |
 | n° 2 — Codex | À faire à l'étape OpenAI | — |
 | n° 3 — Ajout réel dans Radarr et Sonarr | **Réussi** | Deux corrections à la conception |
-| n° 4 — Liaison téléphone–serveur | À faire, avec les téléphones | — |
+| n° 4 — Liaison téléphone–serveur | **Réussi** sur un iPhone et un Samsung | Une déclaration iOS plus large que prévu ; trois précisions pour l'application |
 | Appels TMDB | **Vérifiés** avec la clé du propriétaire | Deux précautions |
 
 ## Essai n° 1 — Claude Code piloté depuis Rust
@@ -121,6 +121,62 @@ vides.
    s'appuie donc pas sur cette réponse pour afficher les saisons.
 3. Les codes d'erreur de validation sont traduits : doublon → `already_in_library`,
    profil ou dossier invalide → `setting_missing`.
+
+## Essai n° 4 — Liaison entre le téléphone et le serveur
+
+Une application Expo minimale (SDK 58, React Native 0.88) et un serveur minimal qui rend
+un flux d'événements. Deux téléphones réels : un iPhone 15 Pro Max sous iOS 27.2 et un
+Samsung sous Android 17. Versions installables construites par EAS, sans serveur de
+développement. L'application envoyait son journal au serveur d'essai, d'où les mesures.
+
+| Question | iPhone | Samsung |
+|---|---|---|
+| HTTP simple sur le Wi-Fi, par adresse | **Oui** | **Oui** |
+| HTTP simple sur le Wi-Fi, par nom `.local` | **Oui** | **Oui** |
+| HTTP simple par Tailscale, adresse en `100.x` | **Non** avec l'exception « réseau local » ; **oui** en autorisant tout le HTTP | **Oui** |
+| HTTP simple par Tailscale, nom en `.ts.net` | **Non** avec l'exception « réseau local » ; **oui** en autorisant tout le HTTP | **Oui** |
+| Flux lu au fil de l'eau, `POST` avec en-tête d'autorisation | **Oui**, premier événement après 16 ms, un morceau par événement | **Oui**, idem |
+| Flux sans jeton | `401` | `401` |
+| Passage en arrière-plan pendant un flux | Connexion coupée après environ 1 s | Connexion coupée après environ 5 s |
+| Retour au premier plan | La lecture se termine en erreur (« The network connection was lost ») | La lecture se termine en erreur (« Software caused connection abort ») |
+| Jeton dans le coffre du système | Relu après relance et après mise à jour de l'application | Relu après relance |
+| Adresse du serveur reçue par un lien (code QR) | **Oui** | **Oui** |
+
+### Déclarations de l'application
+
+- **iOS, HTTP.** `NSAllowsLocalNetworking` laisse passer une adresse du réseau local et
+  un nom `.local`, mais iOS refuse une adresse ou un nom Tailscale (« App Transport
+  Security policy requires the use of a secure connection »). Avec
+  `NSAllowsArbitraryLoads`, les quatre cas passent. Les exceptions par domaine ne
+  conviennent pas : elles n'acceptent pas de plage d'adresses, et chaque installation a
+  les siennes. D'après la documentation d'Apple, `NSAllowsArbitraryLoads` est ignorée si
+  `NSAllowsLocalNetworking` est aussi présente : il faut déclarer la première seule.
+- **iOS, réseau local.** `NSLocalNetworkUsageDescription` est nécessaire. iOS demande
+  l'accord de la personne à la première requête vers le réseau local.
+- **Android.** `usesCleartextTraffic` (par `expo-build-properties`) suffit pour tous les
+  cas. Aucune autorisation n'est demandée à la personne.
+
+### Ce que l'essai apprend à la conception
+
+1. **L'application iOS autorise le HTTP vers toute adresse.** C'est plus large que
+   prévu, et à justifier lors d'une publication sur l'App Store : l'adresse est celle
+   du serveur que la personne installe chez elle. Qui préfère le HTTPS garde la
+   possibilité d'un proxy ou de `tailscale serve`.
+2. **La première requête échoue sur iOS** tant que l'accès au réseau local n'est pas
+   accordé (« The Internet connection appears to be offline », en 21 ms). L'écran
+   d'appairage explique la demande avant de contacter le serveur, puis réessaie.
+3. **Le flux ne survit pas à l'arrière-plan**, sur aucun des deux systèmes, et
+   l'application ne l'apprend qu'à son retour. Le choix déjà fait tient : le serveur
+   termine le tour, l'application recharge la discussion au retour.
+4. **Le `fetch` de React Native lit lui aussi le flux au fil de l'eau** dans cette
+   version. Le `fetch` d'Expo reste retenu, sans être une contrainte.
+5. **Le lien `askarr://` ouvre bien l'application** depuis l'appareil photo, sur les
+   deux systèmes : l'appairage par code QR est faisable tel que prévu.
+
+### Reste à confirmer
+
+- Le jeton après un redémarrage complet du téléphone : seules la relance et la mise à
+  jour de l'application ont été observées.
 
 ## Appels TMDB
 

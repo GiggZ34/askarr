@@ -176,7 +176,11 @@ déjà. Les points ci-dessous valent pour la publication publique, plus tard.
 - **Déclarations de confidentialité** : l'application elle-même ne collecte rien et
   n'envoie rien à ses auteurs ; les données vont au serveur du propriétaire.
 - **Réseau local** : l'application déclare pourquoi elle joint un serveur du réseau
-  local et pourquoi elle accepte le HTTP simple **[À vérifier]** essai n° 4.
+  local et pourquoi elle accepte le HTTP simple. **[Vérifié]** essai n° 4 : sur iOS,
+  elle doit autoriser le HTTP vers toute adresse (`NSAllowsArbitraryLoads`), sans quoi
+  un serveur joint par Tailscale est refusé. Apple demande de justifier cette
+  autorisation à la publication : l'adresse du serveur est choisie par l'utilisateur,
+  chez lui, et l'application ne parle à aucun autre serveur.
 - **Nom et logos** : ni « Claude Code », ni logos d'Anthropic, d'OpenAI, de Radarr, de
   Sonarr ou de Jellyfin dans l'icône, le nom ou les captures de la fiche du magasin.
 - Le code source étant public, chacun peut aussi construire l'application lui-même ;
