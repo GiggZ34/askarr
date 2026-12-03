@@ -37,8 +37,15 @@ TMDB, Radarr et Sonarr avec une petite bibliothèque en mémoire. Les mêmes tes
 sur les quatre bases. Deux écarts avec [04-donnees.md](04-donnees.md), à reprendre à
 l'étape 3 : `additions.proposal_id` n'a pas encore de clé étrangère, la table des
 propositions n'existant pas ; la clé de `tmdb_cache` est l'empreinte du chemin et de
-ses paramètres, MySQL ne sachant pas indexer un texte sans limite. Reste pour l'étape 2
-: les écrans Recherche, détail d'un titre et journal dans l'application.
+ses paramètres, MySQL ne sachant pas indexer un texte sans limite.
+
+**Étape 2, partie application — 2026-12-03** : faite. Barre d'onglets (Recherche et
+Réglages, en attendant Discussion et Fiches), recherche avec filtre par type, cartes de
+résultat avec leur état, détail d'un titre, volet de confirmation avant tout ajout,
+journal des ajouts, vue « serveur injoignable ». Vérifiée dans le simulateur iOS contre
+le serveur de développement : ajout d'un film et d'une série, passage de « attendu » à
+« en cours » puis « disponible », refus sous le seuil d'espace libre, serveur suspendu.
+Non vérifié : l'application contre les vrais TMDB, Radarr et Sonarr, et sur Android.
 
 ### Essai n° 1 — Claude Code piloté depuis Rust, dans un conteneur
 
