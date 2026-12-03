@@ -75,9 +75,19 @@ d'effort n'est pas encore un réglage ; le programme n'est pas encore lancé sou
 utilisateur, ce qui relève de l'image ; hors conteneur, il utilise la connexion de la
 machine tant que `CLAUDE_CONFIG_DIR` n'est pas défini.
 
-Reste pour l'étape 3 : les écrans Discussion et le réglage du fournisseur dans
-l'application, puis les scénarios 1, 2, 5, 6, 7 et 9 avec un vrai fournisseur et un vrai
-catalogue.
+**Étape 3, partie application — 2026-12-03** : faite. Onglet Discussion (question
+d'accueil, réponse au fil de l'eau avec l'activité des outils, cartes de proposition avec
+« Pourquoi ce titre », interruption), historique des discussions, confirmation d'une
+proposition par le même volet que l'ajout à la main, réglage du fournisseur Claude.
+Vérifiée dans le simulateur iOS contre le serveur de développement et son faux
+fournisseur, en clair et en sombre ; une discussion tenue par le vrai Claude se rouvre
+depuis l'historique. Le texte d'une réponse s'affiche après ses cartes : le serveur ne
+garde qu'un texte par réponse. La commande de connexion se sélectionne mais n'a pas de
+bouton « copier », qui demanderait un module natif.
+
+Reste pour l'étape 3 : les scénarios 1, 2, 5, 6, 7 et 9 avec un vrai fournisseur et un
+vrai catalogue, la reprise d'une réponse après un passage en arrière-plan sur un vrai
+téléphone, et Android.
 
 ### Essai n° 1 — Claude Code piloté depuis Rust, dans un conteneur
 
