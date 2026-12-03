@@ -70,7 +70,7 @@ jobs:
         with:
           workspaces: server
       - name: Build the tests while the database starts
-        run: cargo test --test api --no-run
+        run: cargo test --test api --test titles --no-run
       - name: Wait for the database
         shell: bash
         run: |
@@ -79,7 +79,7 @@ jobs:
             sleep 2
           done
           exit 1
-      - run: cargo test --test api
+      - run: cargo test --test api --test titles
         env:
           ASKARR_TEST_DATABASE_URL: ${{ matrix.url }}
 

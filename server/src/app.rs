@@ -13,10 +13,13 @@ use thiserror::Error;
 use tokio::{net::TcpListener, sync::Mutex};
 
 use crate::{
+    additions::Additions,
     auth::Auth,
+    catalog::Catalog,
     config::Config,
     connections::{Connections, ServicesStatus},
     connectors, http,
+    library::Library,
     secrets::{CryptoError, MasterKey},
     settings::SettingsStore,
     store::{self, DatabaseKind, Db, entities::server_identity},
@@ -24,6 +27,7 @@ use crate::{
 
 /// Service checks shown on the status screen are reused for this long.
 const STATUS_TTL: Duration = Duration::from_secs(60);
+const TMDB_CACHE_PURGE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Debug, Error)]
 pub enum StartError {
@@ -44,6 +48,9 @@ pub struct AppInner {
     pub auth: Auth,
     pub settings: SettingsStore,
     pub connections: Connections,
+    pub catalog: Catalog,
+    pub library: Library,
+    pub additions: Additions,
     pub server_id: String,
     pub started_at: DateTime<Utc>,
     status_cache: Mutex<Option<(Instant, ServicesStatus)>>,
@@ -71,19 +78,24 @@ impl AppState {
         let key = MasterKey::load_or_create(config.secret_key.as_deref(), &config.data_dir)?;
         let server_id = load_or_create_server_id(&db).await?;
         let settings = SettingsStore::new(db.clone(), key);
+        let http = connectors::http_client()?;
         let connections = Connections::new(
             settings.clone(),
-            connectors::http_client()?,
-            tmdb_base_url,
+            http.clone(),
+            tmdb_base_url.clone(),
             server_id.clone(),
         );
+        let catalog = Catalog::new(db.clone(), settings.clone(), http.clone(), tmdb_base_url);
         Ok(Self(Arc::new(AppInner {
             auth: Auth::new(db.clone(), config.dev),
+            library: Library::new(settings.clone(), http),
+            additions: Additions::new(db.clone()),
             config,
             db,
             db_kind,
             settings,
             connections,
+            catalog,
             server_id,
             started_at: Utc::now(),
             status_cache: Mutex::new(None),
@@ -104,9 +116,11 @@ impl AppState {
         status
     }
 
-    /// Forgets the cached status, after a settings change.
+    /// Forgets the cached status and what was read from the libraries, after a settings
+    /// change: the services may be others now.
     pub async fn invalidate_status(&self) {
         *self.status_cache.lock().await = None;
+        self.library.forget().await;
     }
 
     /// Shows a pairing code in the logs when no device is paired yet.
@@ -154,10 +168,23 @@ pub async fn load_or_create_server_id(db: &Db) -> Result<String, sea_orm::DbErr>
 
 /// Serves the API until SIGTERM or Ctrl-C.
 pub async fn serve(state: AppState, listener: TcpListener) -> std::io::Result<()> {
+    tokio::spawn(purge_tmdb_cache_daily(state.catalog.clone()));
     let app = http::router(state).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await
+}
+
+/// Deletes the stale TMDB answers at start-up, then once a day. A failure is logged and
+/// tried again at the next pass: it never stops the server.
+async fn purge_tmdb_cache_daily(catalog: Catalog) {
+    let mut every_day = tokio::time::interval(TMDB_CACHE_PURGE_INTERVAL);
+    loop {
+        every_day.tick().await;
+        if let Err(error) = catalog.purge_cache().await {
+            tracing::warn!(%error, "could not purge the TMDB cache");
+        }
+    }
 }
 
 async fn shutdown_signal() {

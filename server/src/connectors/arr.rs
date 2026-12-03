@@ -1,11 +1,14 @@
-//! Radarr and Sonarr clients. Both expose the same v3 API for what step 1 needs:
-//! system status, quality profiles and root folders
+//! Radarr and Sonarr clients. Both expose the same v3 API: system status, quality
+//! profiles, root folders, the library, the download queue, lookup and addition
 //! (docs/conception/06-connecteurs.md, sections 3 and 4).
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use super::{ConnectorError, Service, join, read_json, send_read};
+use serde_json::Value;
+use thiserror::Error;
+
+use super::{ConnectorError, Service, check_status, join, read_json, send_read, send_write};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArrKind {
@@ -58,6 +61,85 @@ fn default_true() -> bool {
     true
 }
 
+/// A film of the Radarr library.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryMovie {
+    pub id: i32,
+    pub tmdb_id: i32,
+    #[serde(default)]
+    pub has_file: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeriesStatistics {
+    /// Episodes with a file.
+    #[serde(default)]
+    pub episode_file_count: i32,
+    /// Aired episodes that are monitored.
+    #[serde(default)]
+    pub episode_count: i32,
+}
+
+/// A series of the Sonarr library. Sonarr identifies series by TVDB; `tmdb_id` is 0
+/// when it does not know it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibrarySeries {
+    pub id: i32,
+    #[serde(default)]
+    pub tvdb_id: i32,
+    #[serde(default)]
+    pub tmdb_id: i32,
+    #[serde(default)]
+    pub statistics: SeriesStatistics,
+}
+
+/// One download in progress. `size` and `sizeleft` are bytes.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueRecord {
+    pub movie_id: Option<i32>,
+    pub series_id: Option<i32>,
+    #[serde(default)]
+    pub size: f64,
+    #[serde(default)]
+    pub sizeleft: f64,
+}
+
+#[derive(Debug, Deserialize)]
+struct QueuePage {
+    #[serde(default)]
+    records: Vec<QueueRecord>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Created {
+    id: i32,
+}
+
+/// One entry of the validation errors Radarr and Sonarr answer with a `400`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ValidationFailure {
+    error_code: Option<String>,
+}
+
+#[derive(Debug, Error)]
+pub enum ArrAddError {
+    #[error("already in the library")]
+    AlreadyExists,
+    /// The quality profile or the root folder sent is not one the service knows.
+    #[error("the service refused the addition ({0})")]
+    Rejected(String),
+    #[error(transparent)]
+    Connector(#[from] ConnectorError),
+}
+
+/// Downloads listed in one call. A home queue holds a handful of entries.
+const QUEUE_PAGE_SIZE: u32 = 1000;
+
 #[derive(Clone)]
 pub struct ArrClient {
     http: reqwest::Client,
@@ -103,6 +185,83 @@ impl ArrClient {
 
     pub async fn root_folders(&self) -> Result<Vec<RootFolder>, ConnectorError> {
         self.get("/rootfolder").await
+    }
+
+    /// Every film of the Radarr library.
+    pub async fn movies(&self) -> Result<Vec<LibraryMovie>, ConnectorError> {
+        self.get("/movie").await
+    }
+
+    /// The film with this TMDB id, read without any cache. Empty when absent.
+    pub async fn movies_by_tmdb(&self, tmdb_id: i32) -> Result<Vec<LibraryMovie>, ConnectorError> {
+        self.get(&format!("/movie?tmdbId={tmdb_id}")).await
+    }
+
+    /// Radarr's own record of a film, the base of the addition body.
+    pub async fn lookup_movie(&self, tmdb_id: i32) -> Result<Value, ConnectorError> {
+        self.get(&format!("/movie/lookup/tmdb?tmdbId={tmdb_id}")).await
+    }
+
+    /// Every series of the Sonarr library.
+    pub async fn series(&self) -> Result<Vec<LibrarySeries>, ConnectorError> {
+        self.get("/series").await
+    }
+
+    /// The series with this TVDB id, read without any cache. Empty when absent.
+    pub async fn series_by_tvdb(&self, tvdb_id: i32) -> Result<Vec<LibrarySeries>, ConnectorError> {
+        self.get(&format!("/series?tvdbId={tvdb_id}")).await
+    }
+
+    /// Sonarr's own records for a term such as `tmdb:30991` or `tvdb:76885`. Each one
+    /// carries its TVDB id and is the base of the addition body.
+    pub async fn lookup_series(&self, term: &str) -> Result<Vec<Value>, ConnectorError> {
+        self.get(&format!("/series/lookup?term={term}")).await
+    }
+
+    pub async fn queue(&self) -> Result<Vec<QueueRecord>, ConnectorError> {
+        let page: QueuePage = self
+            .get(&format!("/queue?page=1&pageSize={QUEUE_PAGE_SIZE}"))
+            .await?;
+        Ok(page.records)
+    }
+
+    /// Adds a film (`/movie`) or a series (`/series`) and returns its id in the service.
+    /// Sent once: an addition is never retried.
+    pub async fn add(&self, body: &Value) -> Result<i32, ArrAddError> {
+        let service = self.kind.service();
+        let path = match self.kind {
+            ArrKind::Radarr => "/movie",
+            ArrKind::Sonarr => "/series",
+        };
+        let request = self
+            .http
+            .post(join(&self.base_url, &format!("/api/v3{path}")))
+            .header("X-Api-Key", &self.api_key)
+            .json(body);
+        let response = send_write(service, path, request).await?;
+        if response.status() == reqwest::StatusCode::BAD_REQUEST {
+            let failures: Vec<ValidationFailure> = response.json().await.unwrap_or_default();
+            let codes: Vec<String> = failures.into_iter().filter_map(|f| f.error_code).collect();
+            return Err(
+                if codes
+                    .iter()
+                    .any(|c| c == "MovieExistsValidator" || c == "SeriesExistsValidator")
+                {
+                    ArrAddError::AlreadyExists
+                } else {
+                    ArrAddError::Rejected(codes.join(", "))
+                },
+            );
+        }
+        let created: Created =
+            check_status(service, response)?
+                .json()
+                .await
+                .map_err(|_| ConnectorError::InvalidResponse {
+                    service,
+                    detail: "no id in the answer to the addition".into(),
+                })?;
+        Ok(created.id)
     }
 }
 
