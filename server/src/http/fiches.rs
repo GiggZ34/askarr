@@ -1,5 +1,7 @@
 //! Records: the rating and the review of a title (docs/conception/05-api.md, section 7).
 
+use std::collections::HashSet;
+
 use axum::{
     Json,
     extract::{Path, Query, State, rejection::QueryRejection},
@@ -14,7 +16,8 @@ use crate::{
     app::AppState,
     connectors::tmdb::MediaType,
     error::{ApiError, ApiResult, ErrorBody},
-    fiches::{Fiche, FicheError, FicheFilter, FicheInput, FicheSort},
+    fiches::{Fiche, FicheError, FicheFilter, FicheInput, FicheSort, PAGE_SIZE},
+    library::Reading,
 };
 
 /// What the person writes. A field left out or `null` empties the stored one.
@@ -42,6 +45,7 @@ pub struct ListParams {
     #[serde(rename = "type")]
     kind: Option<String>,
     rated: Option<bool>,
+    owned: Option<bool>,
     sort: Option<String>,
     page: Option<u64>,
 }
@@ -98,6 +102,7 @@ pub async fn put_fiche(
     params(
         ("type" = Option<String>, Query, description = "`movie` or `tv`; both when absent"),
         ("rated" = Option<bool>, Query, description = "`false`: only the records waiting for a rating"),
+        ("owned" = Option<bool>, Query, description = "`false`: only the titles watched elsewhere, absent from Radarr and Sonarr; `true`: only those they hold. A title whose service does not answer is in neither list"),
         ("sort" = Option<String>, Query, description = "`recent` (default) or `rating`"),
         ("page" = Option<u64>, Query, description = "From 1"),
     ),
@@ -129,12 +134,47 @@ pub async fn list_fiches(
         rated: params.rated,
         sort,
     };
-    let (items, total_pages) = state.fiches.list(filter, page).await?;
+    let (items, total_pages) = match params.owned {
+        None => state.fiches.list(filter, page).await?,
+        Some(owned) => {
+            let kept = by_ownership(&state, state.fiches.all(filter).await?, owned).await;
+            let total_pages = (kept.len() as u64).div_ceil(PAGE_SIZE);
+            let start = usize::try_from((page - 1).saturating_mul(PAGE_SIZE)).unwrap_or(usize::MAX);
+            let items = kept
+                .into_iter()
+                .skip(start)
+                .take(usize::try_from(PAGE_SIZE).unwrap_or(usize::MAX))
+                .collect();
+            (items, total_pages)
+        }
+    };
     Ok(Json(FicheList {
         items,
         page,
         total_pages,
     }))
+}
+
+/// Keeps the records of the titles Radarr and Sonarr hold, or of those they do not.
+/// Whether a title is held is only known when its service answered; a service that is
+/// not set up holds nothing.
+async fn by_ownership(state: &AppState, fiches: Vec<Fiche>, owned: bool) -> Vec<Fiche> {
+    let library = state.library.owned(None).await;
+    let held: HashSet<(MediaType, i32)> = library
+        .titles
+        .iter()
+        .map(|title| (title.reference.media_type, title.reference.tmdb_id))
+        .collect();
+    fiches
+        .into_iter()
+        .filter(|fiche| {
+            let key = (fiche.title.media_type, fiche.title.tmdb_id);
+            match library.reading(key.0) {
+                Reading::Failed => false,
+                Reading::Read | Reading::NotConfigured => held.contains(&key) == owned,
+            }
+        })
+        .collect()
 }
 
 #[utoipa::path(

@@ -3,6 +3,7 @@
 pub mod conversations;
 pub mod extract;
 pub mod fiches;
+pub mod library;
 pub mod openapi;
 pub mod pairing;
 pub mod proposals;
@@ -78,6 +79,7 @@ pub fn router(state: AppState) -> Router {
             "/fiches/{id}",
             get(fiches::get_fiche).delete(fiches::delete_fiche),
         )
+        .route("/library", get(library::list_library))
         .route(
             "/library/additions",
             get(titles::list_additions).post(titles::add_title),

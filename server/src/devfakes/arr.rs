@@ -14,6 +14,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
 use super::{
@@ -47,6 +48,8 @@ struct Item {
     /// The stage follows the time since the addition instead of `stage`.
     simulated: bool,
     added_at: Instant,
+    /// The same moment, as the service reports it.
+    added: DateTime<Utc>,
     /// Series: `standard` or `anime`, as sent with the addition.
     series_type: String,
     /// Series: episodes Sonarr monitors, i.e. those of the first season after an addition.
@@ -78,6 +81,7 @@ impl Item {
                 "title": self.title.original_title,
                 "tmdbId": self.title.tmdb_id,
                 "year": self.title.year,
+                "added": self.added.to_rfc3339(),
                 "monitored": true,
                 "hasFile": stage == Stage::Available,
                 "status": "released",
@@ -94,6 +98,7 @@ impl Item {
                     "tvdbId": self.title.tvdb_id,
                     "tmdbId": self.title.tmdb_id,
                     "year": self.title.year,
+                    "added": self.added.to_rfc3339(),
                     "monitored": true,
                     "seriesType": self.series_type,
                     "statistics": {
@@ -140,6 +145,7 @@ impl ArrState {
             stage,
             simulated,
             added_at: Instant::now(),
+            added: Utc::now(),
             series_type: series_type.to_owned(),
             episodes_monitored: if stage == Stage::Available {
                 title.episodes

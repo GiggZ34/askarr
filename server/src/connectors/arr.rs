@@ -62,13 +62,19 @@ fn default_true() -> bool {
 }
 
 /// A film of the Radarr library.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryMovie {
     pub id: i32,
     pub tmdb_id: i32,
     #[serde(default)]
     pub has_file: bool,
+    /// Name in Radarr, in its own language.
+    #[serde(default)]
+    pub title: String,
+    pub year: Option<i32>,
+    /// When the film entered Radarr, such as `2024-05-01T18:30:00Z`.
+    pub added: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -84,7 +90,7 @@ pub struct SeriesStatistics {
 
 /// A series of the Sonarr library. Sonarr identifies series by TVDB; `tmdb_id` is 0
 /// when it does not know it.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibrarySeries {
     pub id: i32,
@@ -94,6 +100,12 @@ pub struct LibrarySeries {
     pub tmdb_id: i32,
     #[serde(default)]
     pub statistics: SeriesStatistics,
+    /// Name in Sonarr, in its own language.
+    #[serde(default)]
+    pub title: String,
+    pub year: Option<i32>,
+    /// When the series entered Sonarr, such as `2024-05-01T18:30:00Z`.
+    pub added: Option<String>,
 }
 
 /// One download in progress. `size` and `sizeleft` are bytes.
