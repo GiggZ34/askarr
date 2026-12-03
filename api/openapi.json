@@ -195,6 +195,291 @@
         }
       }
     },
+    "/api/v1/conversations": {
+      "get": {
+        "tags": [
+          "conversations"
+        ],
+        "description": "History of the conversations, the most recently active first, 20 per page. Each one says what it proposed.",
+        "operationId": "list_conversations",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "From 1",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationList"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "conversations"
+        ],
+        "description": "Creates an empty conversation. The body is optional.",
+        "operationId": "create_conversation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NewConversation"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`setting_missing`: no model provider is available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/conversations/{id}": {
+      "get": {
+        "tags": [
+          "conversations"
+        ],
+        "description": "A conversation with its messages, what the tools did, and the proposals with the present state of each title. An answer still being written has the status `streaming`.",
+        "operationId": "get_conversation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "conversations"
+        ],
+        "description": "Deletes a conversation and its messages. The journal of additions is kept.",
+        "operationId": "delete_conversation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`turn_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/conversations/{id}/cancel": {
+      "post": {
+        "tags": [
+          "conversations"
+        ],
+        "description": "Stops the answer being written, if any. What was already written and proposed is kept.",
+        "operationId": "cancel_turn",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/v1/conversations/{id}/messages": {
+      "post": {
+        "tags": [
+          "conversations"
+        ],
+        "description": "Sends a message. The answer is a stream of server-sent events: `message.started`, `text.delta`, `tool.started`, `tool.finished`, `proposals`, then `message.completed` or `message.failed`. The turn goes on if the connection drops: read the conversation again to get its result.",
+        "operationId": "send_message",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`turn_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`setting_missing`: the provider of the conversation is not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`daily_limit_reached`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/devices": {
       "get": {
         "tags": [
@@ -523,6 +808,163 @@
             }
           },
           "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proposals/{id}": {
+      "get": {
+        "tags": [
+          "conversations"
+        ],
+        "description": "A proposal with the present state of its title.",
+        "operationId": "get_proposal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Proposal"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proposals/{id}/confirm": {
+      "post": {
+        "tags": [
+          "conversations"
+        ],
+        "description": "Adds the title of a proposal: a film to Radarr, the first season of a series to Sonarr. Called on a tap of the user, never by the agent. No body: the proposal fixes the title.",
+        "operationId": "confirm_proposal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Confirmation"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`proposal_expired`, `proposal_not_open` or `already_in_library`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`not_enough_disk_space`, `setting_missing`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`radarr_unreachable`, `sonarr_unauthorized`, …",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proposals/{id}/dismiss": {
+      "post": {
+        "tags": [
+          "conversations"
+        ],
+        "description": "Sets a proposal aside.",
+        "operationId": "dismiss_proposal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Proposal"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`proposal_not_open`",
             "content": {
               "application/json": {
                 "schema": {
@@ -984,6 +1426,39 @@
           }
         }
       },
+      "Confirmation": {
+        "type": "object",
+        "required": [
+          "proposal",
+          "addition"
+        ],
+        "properties": {
+          "addition": {
+            "$ref": "#/components/schemas/ConfirmedAddition"
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/Proposal"
+          }
+        }
+      },
+      "ConfirmedAddition": {
+        "type": "object",
+        "required": [
+          "service",
+          "serviceId"
+        ],
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "`radarr` or `sonarr`."
+          },
+          "serviceId": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Identifier of the film or series there."
+          }
+        }
+      },
       "ConnectionTest": {
         "type": "object",
         "required": [
@@ -1033,6 +1508,107 @@
           }
         },
         "additionalProperties": false
+      },
+      "Conversation": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "provider",
+          "model",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string",
+            "description": "`claude` or `openai`."
+          },
+          "title": {
+            "type": "string",
+            "description": "Start of the first message; empty for a conversation not started."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Last activity."
+          }
+        }
+      },
+      "ConversationDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Conversation"
+          },
+          {
+            "type": "object",
+            "required": [
+              "messages"
+            ],
+            "properties": {
+              "messages": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ConversationList": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "totalPages"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConversationSummary"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "ConversationSummary": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Conversation"
+          },
+          {
+            "type": "object",
+            "required": [
+              "proposals"
+            ],
+            "properties": {
+              "proposals": {
+                "$ref": "#/components/schemas/ProposalsSummary"
+              }
+            }
+          }
+        ]
       },
       "DatabaseKind": {
         "type": "string",
@@ -1136,7 +1712,7 @@
             "type": "integer",
             "format": "int32",
             "description": "Conversations idle this long are deleted. 0 keeps them forever.",
-            "default": 90,
+            "default": 0,
             "maximum": 3650,
             "minimum": 0
           },
@@ -1361,6 +1937,108 @@
           "tv"
         ]
       },
+      "Message": {
+        "type": "object",
+        "required": [
+          "id",
+          "role",
+          "text",
+          "status",
+          "createdAt",
+          "toolCalls",
+          "proposals"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "errorCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Set when the status is `error` or `cancelled`, e.g. `provider_rate_limited`."
+          },
+          "id": {
+            "type": "string"
+          },
+          "proposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Proposal"
+            },
+            "description": "The proposals of this answer, with the present state of each title."
+          },
+          "role": {
+            "$ref": "#/components/schemas/MessageRole"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MessageStatus"
+          },
+          "text": {
+            "type": "string"
+          },
+          "toolCalls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToolCall"
+            }
+          }
+        }
+      },
+      "MessageRole": {
+        "type": "string",
+        "enum": [
+          "user",
+          "assistant"
+        ]
+      },
+      "MessageStatus": {
+        "type": "string",
+        "enum": [
+          "streaming",
+          "complete",
+          "cancelled",
+          "error"
+        ]
+      },
+      "NewConversation": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The default model of the provider when absent."
+          },
+          "provider": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProviderId",
+                "description": "The default provider when absent."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewMessage": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "PairedServer": {
         "type": "object",
         "required": [
@@ -1452,6 +2130,88 @@
           "ios",
           "android"
         ]
+      },
+      "Proposal": {
+        "type": "object",
+        "description": "A proposal as the app shows it, with the present state of its title.",
+        "required": [
+          "id",
+          "rank",
+          "reason",
+          "status",
+          "title",
+          "createdAt",
+          "expiresAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string"
+          },
+          "rank": {
+            "type": "integer",
+            "format": "int32",
+            "description": "From 1, in the order the agent chose."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the agent picked this title for the request."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProposalStatus"
+          },
+          "title": {
+            "$ref": "#/components/schemas/Title"
+          }
+        }
+      },
+      "ProposalStatus": {
+        "type": "string",
+        "enum": [
+          "proposed",
+          "adding",
+          "added",
+          "failed",
+          "dismissed",
+          "expired",
+          "superseded"
+        ]
+      },
+      "ProposalsSummary": {
+        "type": "object",
+        "description": "What a conversation proposed, to find it again in the history.",
+        "required": [
+          "count",
+          "added",
+          "titles"
+        ],
+        "properties": {
+          "added": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of them were added.",
+            "minimum": 0
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The first titles proposed."
+          }
+        }
       },
       "ProviderId": {
         "type": "string",
@@ -2209,6 +2969,34 @@
             }
           }
         ]
+      },
+      "ToolCall": {
+        "type": "object",
+        "description": "One use of a tool during an answer.",
+        "required": [
+          "id",
+          "name",
+          "ok"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "`search_titles`, `get_title`, `check_library` or `propose_titles`."
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A few words, such as `14 titles`."
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -2239,6 +3027,10 @@
     {
       "name": "titles",
       "description": "Search, detail of a title, addition and its journal"
+    },
+    {
+      "name": "conversations",
+      "description": "Conversations with the agent and its proposals"
     }
   ]
 }

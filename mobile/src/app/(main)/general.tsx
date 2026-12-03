@@ -18,7 +18,7 @@ function GeneralFields({ stored }: { stored: Schemas['GeneralSettings'] }) {
   const { t } = useTranslation();
   const save = usePatchSettings('general');
   const [dailyLimit, setDailyLimit] = useState(String(stored.dailyMessageLimit ?? 50));
-  const [retention, setRetention] = useState(String(stored.conversationRetentionDays ?? 90));
+  const [retention, setRetention] = useState(String(stored.conversationRetentionDays ?? 0));
   const limit = Number.parseInt(dailyLimit, 10);
   const days = Number.parseInt(retention, 10);
 

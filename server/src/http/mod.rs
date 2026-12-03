@@ -1,8 +1,10 @@
 //! HTTP API under `/api/v1` (docs/conception/05-api.md).
 
+pub mod conversations;
 pub mod extract;
 pub mod openapi;
 pub mod pairing;
+pub mod proposals;
 pub mod settings;
 pub mod status;
 pub mod titles;
@@ -73,6 +75,19 @@ pub fn router(state: AppState) -> Router {
             "/library/additions",
             get(titles::list_additions).post(titles::add_title),
         )
+        .route(
+            "/conversations",
+            get(conversations::list_conversations).post(conversations::create_conversation),
+        )
+        .route(
+            "/conversations/{id}",
+            get(conversations::get_conversation).delete(conversations::delete_conversation),
+        )
+        .route("/conversations/{id}/messages", post(conversations::send_message))
+        .route("/conversations/{id}/cancel", post(conversations::cancel_turn))
+        .route("/proposals/{id}", get(proposals::get_proposal))
+        .route("/proposals/{id}/confirm", post(proposals::confirm_proposal))
+        .route("/proposals/{id}/dismiss", post(proposals::dismiss_proposal))
         .route_layer(from_fn_with_state(state.clone(), extract::require_device));
 
     Router::new()

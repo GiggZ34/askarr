@@ -189,6 +189,15 @@ async fn every_other_route_requires_a_device_token() {
         (Method::GET, "/api/v1/titles/movie/603"),
         (Method::POST, "/api/v1/library/additions"),
         (Method::GET, "/api/v1/library/additions"),
+        (Method::GET, "/api/v1/conversations"),
+        (Method::POST, "/api/v1/conversations"),
+        (Method::GET, "/api/v1/conversations/x"),
+        (Method::DELETE, "/api/v1/conversations/x"),
+        (Method::POST, "/api/v1/conversations/x/messages"),
+        (Method::POST, "/api/v1/conversations/x/cancel"),
+        (Method::GET, "/api/v1/proposals/x"),
+        (Method::POST, "/api/v1/proposals/x/confirm"),
+        (Method::POST, "/api/v1/proposals/x/dismiss"),
     ];
     for (method, path) in routes {
         for token in [None, Some("not-a-token")] {
@@ -235,7 +244,7 @@ async fn settings_have_defaults_and_merge_patches() {
     let settings = app.get("/api/v1/settings", &token).await;
     assert_eq!(settings.status, StatusCode::OK);
     assert_eq!(settings.body["general"]["dailyMessageLimit"], 50);
-    assert_eq!(settings.body["general"]["conversationRetentionDays"], 90);
+    assert_eq!(settings.body["general"]["conversationRetentionDays"], 0);
     assert_eq!(settings.body["tmdb"]["language"], "fr-FR");
     assert_eq!(settings.body["radarr"]["minFreeSpaceGb"], 50);
     assert_eq!(settings.body["radarr"]["apiKey"]["isSet"], false);
@@ -250,7 +259,7 @@ async fn settings_have_defaults_and_merge_patches() {
         .await;
     assert_eq!(changed.status, StatusCode::OK, "{}", changed.text);
     assert_eq!(changed.body["general"]["dailyMessageLimit"], 20);
-    assert_eq!(changed.body["general"]["conversationRetentionDays"], 90);
+    assert_eq!(changed.body["general"]["conversationRetentionDays"], 0);
 
     // null resets a field to its default.
     let reset = app

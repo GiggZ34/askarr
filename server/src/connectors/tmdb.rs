@@ -1,4 +1,4 @@
-//! TMDB client: connection test, search by text, details and genre lists
+//! TMDB client: connection test, search by text or by criteria, details and genre lists
 //! (docs/conception/06-connecteurs.md, section 2).
 
 use serde::{Deserialize, Serialize};
@@ -138,6 +138,48 @@ pub struct Details {
     pub created_by: Vec<Person>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Sort {
+    #[default]
+    Popularity,
+    Rating,
+    Newest,
+}
+
+/// What a discovery filters on.
+#[derive(Debug, Clone, Default)]
+pub struct DiscoverQuery {
+    /// A title must carry all of them.
+    pub genre_ids: Vec<i32>,
+    pub year_from: Option<i32>,
+    pub year_to: Option<i32>,
+    /// Two-letter country of origin, such as `JP`.
+    pub origin_country: Option<String>,
+    /// Films only.
+    pub max_runtime_minutes: Option<i32>,
+    pub sort: Sort,
+}
+
+/// The two lists TMDB builds from one title.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Relation {
+    Similar,
+    Recommendations,
+}
+
+impl Relation {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Relation::Similar => "similar",
+            Relation::Recommendations => "recommendations",
+        }
+    }
+}
+
+/// Votes a title needs to count in a sort by rating: without it, a film with two votes
+/// of 10 comes first.
+const MIN_VOTES_FOR_RATING_SORT: &str = "200";
+
 /// TMDB accepts a v4 read access token (`Authorization: Bearer`) or a v3 API key (a
 /// 32-character hex string, sent as a query parameter). The settings hold either.
 #[derive(Clone)]
@@ -250,6 +292,68 @@ impl TmdbClient {
             ],
         )
         .await
+    }
+
+    /// Lists films or series by criteria, without text.
+    pub async fn discover(
+        &self,
+        media_type: MediaType,
+        query: &DiscoverQuery,
+        page: u32,
+        language: &str,
+    ) -> Result<SearchResponse, ConnectorError> {
+        let path = format!("/discover/{}", media_type.as_str());
+        let date = match media_type {
+            MediaType::Movie => "primary_release_date",
+            MediaType::Tv => "first_air_date",
+        };
+        let sort = match query.sort {
+            Sort::Popularity => "popularity.desc".to_owned(),
+            Sort::Rating => "vote_average.desc".to_owned(),
+            Sort::Newest => format!("{date}.desc"),
+        };
+        let mut params: Vec<(String, String)> = vec![
+            ("page".into(), page.to_string()),
+            ("language".into(), language.to_owned()),
+            ("include_adult".into(), "false".into()),
+            ("sort_by".into(), sort),
+        ];
+        if query.sort == Sort::Rating {
+            params.push(("vote_count.gte".into(), MIN_VOTES_FOR_RATING_SORT.into()));
+        }
+        if !query.genre_ids.is_empty() {
+            let ids: Vec<String> = query.genre_ids.iter().map(i32::to_string).collect();
+            params.push(("with_genres".into(), ids.join(",")));
+        }
+        if let Some(year) = query.year_from {
+            params.push((format!("{date}.gte"), format!("{year}-01-01")));
+        }
+        if let Some(year) = query.year_to {
+            params.push((format!("{date}.lte"), format!("{year}-12-31")));
+        }
+        if let Some(country) = &query.origin_country {
+            params.push(("with_origin_country".into(), country.clone()));
+        }
+        if let Some(minutes) = query.max_runtime_minutes {
+            params.push(("with_runtime.lte".into(), minutes.to_string()));
+        }
+        let params: Vec<(&str, &str)> = params.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        self.read(&path, &params).await
+    }
+
+    /// Titles TMDB relates to one title: those that look like it, or those its viewers
+    /// also liked.
+    pub async fn related(
+        &self,
+        media_type: MediaType,
+        id: i32,
+        relation: Relation,
+        page: u32,
+        language: &str,
+    ) -> Result<SearchResponse, ConnectorError> {
+        let path = format!("/{}/{id}/{}", media_type.as_str(), relation.as_str());
+        let page = page.to_string();
+        self.read(&path, &[("page", &page), ("language", language)]).await
     }
 
     pub async fn genres(&self, media_type: MediaType, language: &str) -> Result<Vec<Genre>, ConnectorError> {

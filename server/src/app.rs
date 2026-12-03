@@ -14,20 +14,23 @@ use tokio::{net::TcpListener, sync::Mutex};
 
 use crate::{
     additions::Additions,
+    agent::Agent,
     auth::Auth,
     catalog::Catalog,
     config::Config,
     connections::{Connections, ServicesStatus},
     connectors, http,
     library::Library,
+    proposals::Proposals,
     secrets::{CryptoError, MasterKey},
     settings::SettingsStore,
     store::{self, DatabaseKind, Db, entities::server_identity},
+    tools::{self, ToolBox},
 };
 
 /// Service checks shown on the status screen are reused for this long.
 const STATUS_TTL: Duration = Duration::from_secs(60);
-const TMDB_CACHE_PURGE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+const DAILY: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Debug, Error)]
 pub enum StartError {
@@ -49,8 +52,11 @@ pub struct AppInner {
     pub settings: SettingsStore,
     pub connections: Connections,
     pub catalog: Catalog,
-    pub library: Library,
+    pub library: Arc<Library>,
     pub additions: Additions,
+    pub proposals: Proposals,
+    pub tools: Arc<ToolBox>,
+    pub agent: Arc<Agent>,
     pub server_id: String,
     pub started_at: DateTime<Utc>,
     status_cache: Mutex<Option<(Instant, ServicesStatus)>>,
@@ -86,10 +92,29 @@ impl AppState {
             server_id.clone(),
         );
         let catalog = Catalog::new(db.clone(), settings.clone(), http.clone(), tmdb_base_url);
+        let library = Arc::new(Library::new(settings.clone(), http));
+        // The agent side only gets the library as a reader: it has no way to add.
+        let proposals = Proposals::new(db.clone(), catalog.clone(), settings.clone(), library.clone());
+        let tools = Arc::new(ToolBox::new(
+            db.clone(),
+            catalog.clone(),
+            library.clone(),
+            proposals.clone(),
+        ));
+        let agent = Arc::new(Agent::new(
+            db.clone(),
+            settings.clone(),
+            tools.clone(),
+            proposals.clone(),
+        ));
+        agent.recover().await?;
         Ok(Self(Arc::new(AppInner {
             auth: Auth::new(db.clone(), config.dev),
-            library: Library::new(settings.clone(), http),
+            library,
             additions: Additions::new(db.clone()),
+            proposals,
+            tools,
+            agent,
             config,
             db,
             db_kind,
@@ -168,21 +193,45 @@ pub async fn load_or_create_server_id(db: &Db) -> Result<String, sea_orm::DbErr>
 
 /// Serves the API until SIGTERM or Ctrl-C.
 pub async fn serve(state: AppState, listener: TcpListener) -> std::io::Result<()> {
-    tokio::spawn(purge_tmdb_cache_daily(state.catalog.clone()));
+    tokio::spawn(purge_daily(state.catalog.clone(), state.agent.clone()));
+    serve_tools(&state).await?;
     let app = http::router(state).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await
 }
 
-/// Deletes the stale TMDB answers at start-up, then once a day. A failure is logged and
-/// tried again at the next pass: it never stops the server.
-async fn purge_tmdb_cache_daily(catalog: Catalog) {
-    let mut every_day = tokio::time::interval(TMDB_CACHE_PURGE_INTERVAL);
+/// Serves the tools to the agent programs, on the loopback address only: nothing on the
+/// network can reach them (docs/conception/03-agent.md, section 3.1).
+async fn serve_tools(state: &AppState) -> std::io::Result<()> {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+    let address = listener.local_addr()?;
+    state
+        .agent
+        .set_tools_url(format!("http://{address}{}", tools::mcp::PATH));
+    let app = tools::mcp::router(state.tools.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    tokio::spawn(async move {
+        if let Err(error) = axum::serve(listener, app).await {
+            tracing::error!(%error, "the tools server stopped");
+        }
+    });
+    Ok(())
+}
+
+/// At start-up, then once a day: deletes the stale TMDB answers and the conversations
+/// past their retention. A failure is logged and tried again at the next pass: it never
+/// stops the server.
+async fn purge_daily(catalog: Catalog, agent: Arc<Agent>) {
+    let mut every_day = tokio::time::interval(DAILY);
     loop {
         every_day.tick().await;
         if let Err(error) = catalog.purge_cache().await {
             tracing::warn!(%error, "could not purge the TMDB cache");
+        }
+        match agent.purge().await {
+            Ok(0) => {}
+            Ok(deleted) => tracing::info!(deleted, "old conversations purged"),
+            Err(error) => tracing::warn!(%error, "could not purge the conversations"),
         }
     }
 }

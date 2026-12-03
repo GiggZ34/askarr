@@ -1,0 +1,202 @@
+//! Conversations with the agent: history, messages, and the stream of events of a turn
+//! (docs/conception/05-api.md, section 5).
+
+use std::{convert::Infallible, time::Duration};
+
+use axum::{
+    Json,
+    body::Bytes,
+    extract::{Path, Query, State, rejection::QueryRejection},
+    http::StatusCode,
+    response::sse::{Event, KeepAlive, Sse},
+};
+use serde::{Deserialize, Serialize};
+use tokio_stream::{Stream, StreamExt, wrappers::UnboundedReceiverStream};
+use utoipa::ToSchema;
+
+use super::extract::{ApiJson, CurrentDevice};
+use crate::{
+    agent::{AgentError, Conversation, ConversationDetail, ConversationSummary},
+    app::AppState,
+    error::{ApiError, ApiResult, ErrorBody},
+    settings::ProviderId,
+};
+
+/// An empty comment is sent this often, to keep the connection of a quiet turn open.
+const KEEP_ALIVE: Duration = Duration::from_secs(15);
+
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NewConversation {
+    /// The default provider when absent.
+    pub provider: Option<ProviderId>,
+    /// The default model of the provider when absent.
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewMessage {
+    pub text: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationList {
+    pub items: Vec<ConversationSummary>,
+    pub page: u64,
+    pub total_pages: u64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PageParams {
+    page: Option<u64>,
+}
+
+impl From<AgentError> for ApiError {
+    fn from(err: AgentError) -> Self {
+        match err {
+            AgentError::NotFound => ApiError::not_found("Conversation"),
+            AgentError::TurnInProgress => ApiError::new(
+                StatusCode::CONFLICT,
+                "turn_in_progress",
+                "An answer is already being written in this conversation.",
+            ),
+            AgentError::DailyLimitReached => ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "daily_limit_reached",
+                "The daily message limit is reached.",
+            ),
+            AgentError::NoProvider => ApiError::setting_missing("A model provider"),
+            AgentError::Invalid { field, reason } => ApiError::validation(field, reason),
+            AgentError::Settings(e) => e.into(),
+            AgentError::Db(e) => e.into(),
+        }
+    }
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/conversations", tag = "conversations",
+    description = "History of the conversations, the most recently active first, 20 per page. Each one says what it proposed.",
+    params(("page" = Option<u64>, Query, description = "From 1")),
+    responses((status = 200, body = ConversationList), (status = 400, body = ErrorBody))
+)]
+pub async fn list_conversations(
+    State(state): State<AppState>,
+    _device: CurrentDevice,
+    params: Result<Query<PageParams>, QueryRejection>,
+) -> ApiResult<Json<ConversationList>> {
+    let Query(params) = params.map_err(|rejection| ApiError::validation("query", rejection.body_text()))?;
+    let page = params.page.unwrap_or(1);
+    if page == 0 {
+        return Err(ApiError::validation("page", "starts at 1"));
+    }
+    let (items, total_pages) = state.agent.list(page).await?;
+    Ok(Json(ConversationList {
+        items,
+        page,
+        total_pages,
+    }))
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/conversations", tag = "conversations",
+    description = "Creates an empty conversation. The body is optional.",
+    request_body(content = Option<NewConversation>),
+    responses(
+        (status = 201, body = Conversation),
+        (status = 400, body = ErrorBody, description = "`validation_failed`"),
+        (status = 422, body = ErrorBody, description = "`setting_missing`: no model provider is available"),
+    )
+)]
+pub async fn create_conversation(
+    State(state): State<AppState>,
+    _device: CurrentDevice,
+    body: Bytes,
+) -> ApiResult<(StatusCode, Json<Conversation>)> {
+    let wanted: NewConversation = if body.iter().all(u8::is_ascii_whitespace) {
+        NewConversation::default()
+    } else {
+        serde_json::from_slice(&body).map_err(|error| ApiError::validation("body", error.to_string()))?
+    };
+    let conversation = state.agent.create(wanted.provider, wanted.model).await?;
+    Ok((StatusCode::CREATED, Json(conversation)))
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/conversations/{id}", tag = "conversations",
+    description = "A conversation with its messages, what the tools did, and the proposals with the present state of each title. An answer still being written has the status `streaming`.",
+    params(("id" = String, Path)),
+    responses((status = 200, body = ConversationDetail), (status = 404, body = ErrorBody))
+)]
+pub async fn get_conversation(
+    State(state): State<AppState>,
+    _device: CurrentDevice,
+    Path(id): Path<String>,
+) -> ApiResult<Json<ConversationDetail>> {
+    Ok(Json(state.agent.get(&id).await?))
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/conversations/{id}", tag = "conversations",
+    description = "Deletes a conversation and its messages. The journal of additions is kept.",
+    params(("id" = String, Path)),
+    responses(
+        (status = 204),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "`turn_in_progress`"),
+    )
+)]
+pub async fn delete_conversation(
+    State(state): State<AppState>,
+    _device: CurrentDevice,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
+    state.agent.delete(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/conversations/{id}/messages", tag = "conversations",
+    description = "Sends a message. The answer is a stream of server-sent events: `message.started`, `text.delta`, `tool.started`, `tool.finished`, `proposals`, then `message.completed` or `message.failed`. The turn goes on if the connection drops: read the conversation again to get its result.",
+    params(("id" = String, Path)),
+    request_body = NewMessage,
+    responses(
+        (status = 200, content_type = "text/event-stream", body = String),
+        (status = 400, body = ErrorBody, description = "`validation_failed`"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "`turn_in_progress`"),
+        (status = 422, body = ErrorBody, description = "`setting_missing`: the provider of the conversation is not available"),
+        (status = 429, body = ErrorBody, description = "`daily_limit_reached`"),
+    )
+)]
+pub async fn send_message(
+    State(state): State<AppState>,
+    CurrentDevice(device): CurrentDevice,
+    Path(id): Path<String>,
+    ApiJson(body): ApiJson<NewMessage>,
+) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
+    let events = state.agent.send(&id, &body.text).await?;
+    tracing::info!(conversation_id = %id, device_id = %device.id, "turn started");
+    let stream = UnboundedReceiverStream::new(events).map(|event| {
+        Ok(Event::default()
+            .event(event.name())
+            .data(event.data().to_string()))
+    });
+    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(KEEP_ALIVE)))
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/conversations/{id}/cancel", tag = "conversations",
+    description = "Stops the answer being written, if any. What was already written and proposed is kept.",
+    params(("id" = String, Path)),
+    responses((status = 204))
+)]
+pub async fn cancel_turn(
+    State(state): State<AppState>,
+    _device: CurrentDevice,
+    Path(id): Path<String>,
+) -> StatusCode {
+    state.agent.cancel(&id);
+    StatusCode::NO_CONTENT
+}

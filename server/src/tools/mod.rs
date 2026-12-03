@@ -1,0 +1,731 @@
+//! The tools given to the model (docs/conception/03-agent.md, sections 4 and 5).
+//!
+//! They run here, in the server, with its checks. None of them writes to Radarr or
+//! Sonarr: the library is only seen through [`LibraryReader`], which cannot add. The one
+//! tool that writes, `propose_titles`, writes proposals in Askarr's own database.
+//!
+//! A tool is always called for a turn, named by a token that lives as long as the turn:
+//! the model never chooses the conversation it acts on.
+
+pub mod mcp;
+
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex},
+    time::Instant,
+};
+
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use schemars::JsonSchema;
+use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set, sea_query::OnConflict};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use thiserror::Error;
+
+use crate::{
+    catalog::{self, Catalog, CatalogError, Criteria, TitleInfo},
+    connectors::tmdb::{MediaType, Relation, Sort},
+    library::{LibraryReader, LibraryState, LibraryStatus, TitleRef},
+    proposals::{self, NewProposal, Proposal, ProposalError, Proposals},
+    settings::Language,
+    store::{
+        self, Db,
+        entities::{seen_title, tool_call},
+    },
+};
+
+pub const SEARCH_TITLES: &str = "search_titles";
+pub const GET_TITLE: &str = "get_title";
+pub const CHECK_LIBRARY: &str = "check_library";
+pub const PROPOSE_TITLES: &str = "propose_titles";
+
+/// Results are bounded so that they do not fill the model's context.
+const MAX_RESULTS: usize = 20;
+const MAX_CHECKED: usize = 20;
+const OVERVIEW_CHARS: usize = 300;
+const CAST_GIVEN: usize = 5;
+const MAX_REASON_CHARS: usize = 600;
+const MAX_SUMMARY_CHARS: usize = 200;
+
+/// What a tool tells the turn it runs for, to be shown by the app.
+#[derive(Debug, Clone)]
+pub enum ToolEvent {
+    Started {
+        call_id: String,
+        name: String,
+    },
+    Finished {
+        call_id: String,
+        ok: bool,
+        summary: Option<String>,
+    },
+    /// The proposals of the answer; they replace any list sent earlier in the turn.
+    Proposals(Vec<Proposal>),
+}
+
+/// The turn a tool call belongs to.
+pub struct Turn {
+    pub conversation_id: String,
+    /// The answer being written.
+    pub message_id: String,
+    /// Language of the few words shown by the app.
+    pub language: Language,
+    /// Where the tools report what they do.
+    pub events: Box<dyn Fn(ToolEvent) + Send + Sync>,
+}
+
+pub struct ToolDefinition {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub input_schema: Value,
+    /// Read-only tools may be called in parallel by the agent program.
+    pub read_only: bool,
+}
+
+/// What goes back to the model: a result, or an error it can act on.
+pub struct ToolOutput {
+    pub ok: bool,
+    pub text: String,
+}
+
+#[derive(Debug, Error)]
+#[error("no turn is open for this token")]
+pub struct UnknownTurn;
+
+struct Done {
+    text: String,
+    summary: String,
+}
+
+pub struct ToolBox {
+    db: Db,
+    catalog: Catalog,
+    library: Arc<dyn LibraryReader>,
+    proposals: Proposals,
+    turns: Mutex<HashMap<String, Arc<Turn>>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum Kind {
+    Movie,
+    Tv,
+}
+
+impl From<Kind> for MediaType {
+    fn from(kind: Kind) -> Self {
+        match kind {
+            Kind::Movie => MediaType::Movie,
+            Kind::Tv => MediaType::Tv,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum Scope {
+    Movie,
+    Tv,
+    #[default]
+    Any,
+}
+
+impl Scope {
+    fn kinds(self) -> &'static [MediaType] {
+        match self {
+            Scope::Movie => &[MediaType::Movie],
+            Scope::Tv => &[MediaType::Tv],
+            Scope::Any => &[MediaType::Movie, MediaType::Tv],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum SearchMode {
+    /// By text, in `query`.
+    Search,
+    /// By criteria, without text.
+    Discover,
+    /// Titles that look like `similar_to`.
+    Similar,
+    /// Titles liked by those who liked `similar_to`.
+    Recommendations,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum SortBy {
+    #[default]
+    Popularity,
+    Rating,
+    Newest,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TitleKey {
+    media_type: Kind,
+    tmdb_id: i32,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SearchTitlesInput {
+    mode: SearchMode,
+    /// Text to look for. Required by the `search` mode.
+    query: Option<String>,
+    /// `movie`, `tv`, or `any` for both.
+    #[serde(default)]
+    media_type: Scope,
+    /// Genre names, such as "Science Fiction" or "Animation". A title must carry them all.
+    #[serde(default)]
+    genres: Vec<String>,
+    /// First year of release accepted.
+    year_from: Option<i32>,
+    /// Last year of release accepted.
+    year_to: Option<i32>,
+    /// Animation from Japan only.
+    #[serde(default)]
+    anime_only: bool,
+    /// Films only: longest runtime accepted, in minutes.
+    max_runtime_minutes: Option<i32>,
+    /// The title the `similar` and `recommendations` modes start from.
+    similar_to: Option<TitleKey>,
+    /// Order of a `discover` list.
+    #[serde(default)]
+    sort: SortBy,
+    /// From 1.
+    page: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CheckLibraryInput {
+    /// 1 to 20 titles.
+    titles: Vec<TitleKey>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ProposedTitle {
+    media_type: Kind,
+    tmdb_id: i32,
+    /// One or two sentences tied to the request.
+    reason: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ProposeTitlesInput {
+    /// 1 to 5 titles that a tool returned in this conversation.
+    proposals: Vec<ProposedTitle>,
+}
+
+fn schema<T: JsonSchema>() -> Value {
+    serde_json::to_value(schemars::schema_for!(T)).unwrap_or_else(|_| json!({ "type": "object" }))
+}
+
+/// The tools, as the model sees them.
+pub fn definitions() -> Vec<ToolDefinition> {
+    vec![
+        ToolDefinition {
+            name: SEARCH_TITLES,
+            description: "Finds films and series on TMDB. Mode `search` looks for a title by text (`query`). \
+                Mode `discover` lists titles by criteria (genres, years, anime_only, max_runtime_minutes, sort) \
+                without text: use it for a request such as \"a sci-fi anime from the 90s\". Modes `similar` and \
+                `recommendations` start from one title (`similar_to`). Each result carries its state in the \
+                person's library.",
+            input_schema: schema::<SearchTitlesInput>(),
+            read_only: true,
+        },
+        ToolDefinition {
+            name: GET_TITLE,
+            description: "Details of one title: runtime or seasons and episodes, direction, main cast, full \
+                overview and state in the library.",
+            input_schema: schema::<TitleKey>(),
+            read_only: true,
+        },
+        ToolDefinition {
+            name: CHECK_LIBRARY,
+            description: "State in the library of up to 20 titles: absent, available, downloading, wanted, or \
+                unknown when the service does not answer.",
+            input_schema: schema::<CheckLibraryInput>(),
+            read_only: true,
+        },
+        ToolDefinition {
+            name: PROPOSE_TITLES,
+            description: "Records the titles to show to the person, with a reason for each: 1 to 5 titles that \
+                a tool returned in this conversation. Call it once per answer; a second call replaces the \
+                first. It adds nothing to the library: the person confirms each proposal with a button.",
+            input_schema: schema::<ProposeTitlesInput>(),
+            read_only: false,
+        },
+    ]
+}
+
+fn parse<T: serde::de::DeserializeOwned>(input: Value) -> Result<T, String> {
+    serde_json::from_value(input).map_err(|error| format!("Invalid input: {error}."))
+}
+
+/// What a failed TMDB read means for the model.
+fn catalog_failure(error: CatalogError) -> String {
+    match error {
+        CatalogError::MissingKey => "TMDB is not configured: titles cannot be searched.".into(),
+        CatalogError::NotFound => "TMDB has no such title.".into(),
+        CatalogError::UnknownGenre { .. } => format!("{error}."),
+        CatalogError::Connector(error) => format!("TMDB did not answer ({}).", error.code()),
+        CatalogError::Settings(_) | CatalogError::Db(_) => {
+            tracing::error!(%error, "a tool could not read the catalogue");
+            "Askarr could not read its own data.".into()
+        }
+    }
+}
+
+fn internal(error: impl std::fmt::Display) -> String {
+    tracing::error!(%error, "a tool failed");
+    "Askarr could not read its own data.".into()
+}
+
+fn shorten(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_owned();
+    }
+    let mut short: String = text.chars().take(max_chars).collect();
+    short.push('…');
+    short
+}
+
+/// `3 titres` or `1 title`: the few words the app shows next to a finished tool.
+fn counted(language: Language, count: usize, french: &str, english: &str) -> String {
+    let plural = if count > 1 { "s" } else { "" };
+    match language {
+        Language::Fr => format!("{count} {french}{plural}"),
+        Language::En => format!("{count} {english}{plural}"),
+    }
+}
+
+fn reference(info: &TitleInfo) -> TitleRef {
+    TitleRef {
+        media_type: info.media_type,
+        tmdb_id: info.tmdb_id,
+        tvdb_id: None,
+    }
+}
+
+/// A title in a list, with what the model needs to choose.
+fn listed(info: &TitleInfo, state: &LibraryState) -> Value {
+    let mut item = json!({
+        "media_type": info.media_type.as_str(),
+        "tmdb_id": info.tmdb_id,
+        "title": info.title,
+        "year": info.year,
+        "genres": info.genres,
+        "tmdb_rating": info.tmdb_rating,
+        "is_anime": info.is_anime,
+        "overview": info.overview.as_deref().map(|overview| shorten(overview, OVERVIEW_CHARS)),
+        "library": state.status.as_str(),
+    });
+    if let Some(original) = info
+        .original_title
+        .as_ref()
+        .filter(|original| **original != info.title)
+    {
+        item["original_title"] = json!(original);
+    }
+    if state.status == LibraryStatus::Downloading
+        && let Some(percent) = state.progress.as_ref().and_then(|progress| progress.percent)
+    {
+        item["download_percent"] = json!(percent);
+    }
+    item
+}
+
+/// Alternates the films and the series of a search on both kinds.
+fn interleave(lists: Vec<Vec<TitleInfo>>) -> Vec<TitleInfo> {
+    let longest = lists.iter().map(Vec::len).max().unwrap_or(0);
+    let mut lists: Vec<_> = lists.into_iter().map(Vec::into_iter).collect();
+    let mut merged = Vec::new();
+    for _ in 0..longest {
+        for list in &mut lists {
+            merged.extend(list.next());
+        }
+    }
+    merged
+}
+
+impl ToolBox {
+    pub fn new(db: Db, catalog: Catalog, library: Arc<dyn LibraryReader>, proposals: Proposals) -> Self {
+        Self {
+            db,
+            catalog,
+            library,
+            proposals,
+            turns: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn turns(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Turn>>> {
+        // A panic while the map was held leaves it usable: it only holds whole entries.
+        self.turns
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Opens a turn and returns its token. Tools answer for it until [`Self::close_turn`].
+    pub fn open_turn(&self, turn: Turn) -> String {
+        let mut bytes = [0u8; 32];
+        rand::fill(&mut bytes);
+        let token = URL_SAFE_NO_PAD.encode(bytes);
+        self.turns().insert(token.clone(), Arc::new(turn));
+        token
+    }
+
+    pub fn close_turn(&self, token: &str) {
+        self.turns().remove(token);
+    }
+
+    /// Whether a turn is open for this token.
+    pub fn knows(&self, token: &str) -> bool {
+        self.turns().contains_key(token)
+    }
+
+    /// Runs one tool for the turn the token names. A tool that fails gives an output
+    /// marked as an error, with a message the model can act on: the turn goes on.
+    pub async fn call(&self, token: &str, name: &str, input: Value) -> Result<ToolOutput, UnknownTurn> {
+        let turn = self.turns().get(token).cloned().ok_or(UnknownTurn)?;
+        let call_id = store::new_id();
+        let started = Instant::now();
+        (turn.events)(ToolEvent::Started {
+            call_id: call_id.clone(),
+            name: name.to_owned(),
+        });
+
+        let stored_input = input.to_string();
+        let result = match name {
+            SEARCH_TITLES => self.search_titles(&turn, input).await,
+            GET_TITLE => self.get_title(&turn, input).await,
+            CHECK_LIBRARY => self.check_library(&turn, input).await,
+            PROPOSE_TITLES => self.propose_titles(&turn, input).await,
+            _ => Err(format!("Unknown tool \"{name}\".")),
+        };
+        let (ok, text, summary) = match result {
+            Ok(done) => (true, done.text, done.summary),
+            Err(message) => (false, message.clone(), shorten(&message, MAX_SUMMARY_CHARS)),
+        };
+
+        let row = tool_call::ActiveModel {
+            id: Set(call_id.clone()),
+            message_id: Set(turn.message_id.clone()),
+            name: Set(shorten(name, 64)),
+            input: Set(stored_input),
+            ok: Set(ok),
+            summary: Set(Some(summary.clone())),
+            duration_ms: Set(i32::try_from(started.elapsed().as_millis()).ok()),
+            created_at: Set(store::now()),
+        };
+        if let Err(error) = row.insert(&self.db).await {
+            tracing::error!(%error, "could not record a tool call");
+        }
+        (turn.events)(ToolEvent::Finished {
+            call_id,
+            ok,
+            summary: Some(summary),
+        });
+        Ok(ToolOutput { ok, text })
+    }
+
+    async fn search_titles(&self, turn: &Turn, input: Value) -> Result<Done, String> {
+        let input: SearchTitlesInput = parse(input)?;
+        let page = input.page.unwrap_or(1);
+        if !(1..=catalog::MAX_PAGE).contains(&page) {
+            return Err(format!("page: expected 1 to {}.", catalog::MAX_PAGE));
+        }
+        let in_years = |info: &TitleInfo| {
+            input
+                .year_from
+                .is_none_or(|from| info.year.is_some_and(|year| year >= from))
+                && input
+                    .year_to
+                    .is_none_or(|to| info.year.is_some_and(|year| year <= to))
+        };
+
+        let (mut titles, total_pages) = match input.mode {
+            SearchMode::Search => {
+                let query = input.query.as_deref().map(str::trim).unwrap_or_default();
+                if query.is_empty() {
+                    return Err("query: required by the search mode.".into());
+                }
+                if query.chars().count() > catalog::MAX_QUERY_CHARS {
+                    return Err(format!("query: at most {} characters.", catalog::MAX_QUERY_CHARS));
+                }
+                let scope = match input.media_type {
+                    Scope::Movie => Some(MediaType::Movie),
+                    Scope::Tv => Some(MediaType::Tv),
+                    Scope::Any => None,
+                };
+                let found = self
+                    .catalog
+                    .search(query, scope, page)
+                    .await
+                    .map_err(catalog_failure)?;
+                // A search by text has no criteria on TMDB's side: they are applied here.
+                let kept = found
+                    .items
+                    .into_iter()
+                    .filter(|info| in_years(info) && (!input.anime_only || info.is_anime))
+                    .collect();
+                (kept, found.total_pages)
+            }
+            SearchMode::Discover => {
+                let criteria = Criteria {
+                    genres: input.genres.clone(),
+                    year_from: input.year_from,
+                    year_to: input.year_to,
+                    anime_only: input.anime_only,
+                    max_runtime_minutes: input.max_runtime_minutes,
+                    sort: match input.sort {
+                        SortBy::Popularity => Sort::Popularity,
+                        SortBy::Rating => Sort::Rating,
+                        SortBy::Newest => Sort::Newest,
+                    },
+                };
+                let mut lists = Vec::new();
+                let mut total_pages = 1;
+                for kind in input.media_type.kinds() {
+                    let found = self
+                        .catalog
+                        .discover(*kind, &criteria, page)
+                        .await
+                        .map_err(catalog_failure)?;
+                    total_pages = total_pages.max(found.total_pages);
+                    lists.push(found.items);
+                }
+                (interleave(lists), total_pages)
+            }
+            SearchMode::Similar | SearchMode::Recommendations => {
+                let Some(source) = input.similar_to else {
+                    return Err("similar_to: required by this mode.".into());
+                };
+                let relation = if input.mode == SearchMode::Similar {
+                    Relation::Similar
+                } else {
+                    Relation::Recommendations
+                };
+                let found = self
+                    .catalog
+                    .related(source.media_type.into(), source.tmdb_id, relation, page)
+                    .await
+                    .map_err(catalog_failure)?;
+                (found.items, found.total_pages)
+            }
+        };
+        titles.truncate(MAX_RESULTS);
+
+        let references: Vec<TitleRef> = titles.iter().map(reference).collect();
+        let states = self.library.states(&references).await;
+        self.remember_seen(turn, &references).await?;
+        let results: Vec<Value> = titles
+            .iter()
+            .zip(&states)
+            .map(|(info, state)| listed(info, state))
+            .collect();
+        Ok(Done {
+            summary: counted(turn.language, results.len(), "titre", "title"),
+            text: json!({ "results": results, "page": page, "total_pages": total_pages }).to_string(),
+        })
+    }
+
+    async fn get_title(&self, turn: &Turn, input: Value) -> Result<Done, String> {
+        let key: TitleKey = parse(input)?;
+        let details = self
+            .catalog
+            .details(key.media_type.into(), key.tmdb_id)
+            .await
+            .map_err(catalog_failure)?;
+        let reference = TitleRef {
+            tvdb_id: details.tvdb_id,
+            ..reference(&details.info)
+        };
+        let state = self
+            .library
+            .states(&[reference])
+            .await
+            .pop()
+            .ok_or_else(|| internal("no library state"))?;
+        self.remember_seen(turn, &[reference]).await?;
+
+        let info = &details.info;
+        let mut title = listed(info, &state);
+        title["overview"] = json!(info.overview);
+        title["runtime_minutes"] = json!(details.runtime_minutes);
+        title["seasons"] = json!(info.seasons);
+        title["episodes"] = json!(info.episodes);
+        title["directors"] = json!(details.directors);
+        title["cast"] = details
+            .cast
+            .iter()
+            .take(CAST_GIVEN)
+            .map(|member| json!({ "name": member.name, "character": member.character }))
+            .collect();
+        Ok(Done {
+            summary: shorten(&info.title, MAX_SUMMARY_CHARS),
+            text: title.to_string(),
+        })
+    }
+
+    async fn check_library(&self, turn: &Turn, input: Value) -> Result<Done, String> {
+        let input: CheckLibraryInput = parse(input)?;
+        if input.titles.is_empty() || input.titles.len() > MAX_CHECKED {
+            return Err(format!("titles: expected 1 to {MAX_CHECKED} titles."));
+        }
+        let references: Vec<TitleRef> = input
+            .titles
+            .iter()
+            .map(|key| TitleRef {
+                media_type: key.media_type.into(),
+                tmdb_id: key.tmdb_id,
+                tvdb_id: None,
+            })
+            .collect();
+        let states = self.library.states(&references).await;
+        let titles: Vec<Value> = references
+            .iter()
+            .zip(&states)
+            .map(|(reference, state)| {
+                json!({
+                    "media_type": reference.media_type.as_str(),
+                    "tmdb_id": reference.tmdb_id,
+                    "library": state.status.as_str(),
+                    "download_percent": state.progress.as_ref().and_then(|progress| progress.percent),
+                })
+            })
+            .collect();
+        Ok(Done {
+            summary: counted(turn.language, titles.len(), "titre", "title"),
+            text: json!({ "titles": titles }).to_string(),
+        })
+    }
+
+    /// The only tool that writes, and only proposals. Checks in the order of the design:
+    /// 1 to 5 titles, each returned by a tool in this conversation, no title twice; then
+    /// the state of each is read again and kept with the proposal.
+    async fn propose_titles(&self, turn: &Turn, input: Value) -> Result<Done, String> {
+        let input: ProposeTitlesInput = parse(input)?;
+        let count = input.proposals.len();
+        if count == 0 {
+            return Err("proposals: at least one title.".into());
+        }
+        if count > proposals::MAX_PER_ANSWER {
+            return Err(format!(
+                "At most {} proposals. Call propose_titles again with a shorter list.",
+                proposals::MAX_PER_ANSWER
+            ));
+        }
+        let seen = self.seen(&turn.conversation_id).await?;
+        let mut listed_once = HashSet::new();
+        for proposed in &input.proposals {
+            let media_type: MediaType = proposed.media_type.into();
+            let key = (media_type.as_str().to_owned(), proposed.tmdb_id);
+            if !seen.contains(&key) {
+                return Err(format!(
+                    "{} {} was not returned by a tool in this conversation. Only propose titles that \
+                     search_titles or get_title returned.",
+                    key.0, key.1
+                ));
+            }
+            if !listed_once.insert(key.clone()) {
+                return Err(format!("{} {} is listed twice.", key.0, key.1));
+            }
+            let reason = proposed.reason.trim();
+            if reason.is_empty() || reason.chars().count() > MAX_REASON_CHARS {
+                return Err(format!(
+                    "reason: one or two sentences, at most {MAX_REASON_CHARS} characters."
+                ));
+            }
+        }
+
+        let mut details = Vec::with_capacity(count);
+        for proposed in &input.proposals {
+            details.push(
+                self.catalog
+                    .details(proposed.media_type.into(), proposed.tmdb_id)
+                    .await
+                    .map_err(catalog_failure)?,
+            );
+        }
+        let references: Vec<TitleRef> = details
+            .iter()
+            .map(|details| TitleRef {
+                tvdb_id: details.tvdb_id,
+                ..reference(&details.info)
+            })
+            .collect();
+        let states = self.library.states(&references).await;
+        let items = details
+            .into_iter()
+            .zip(states)
+            .zip(&input.proposals)
+            .map(|((details, library), proposed)| NewProposal {
+                details,
+                reason: proposed.reason.trim().to_owned(),
+                library,
+            })
+            .collect();
+        let recorded = self
+            .proposals
+            .replace(&turn.conversation_id, &turn.message_id, items)
+            .await
+            .map_err(|error| match error {
+                ProposalError::Catalog(error) => catalog_failure(error),
+                other => internal(other),
+            })?;
+        (turn.events)(ToolEvent::Proposals(recorded));
+        Ok(Done {
+            summary: counted(turn.language, count, "proposition", "proposal"),
+            text: json!({ "recorded": count }).to_string(),
+        })
+    }
+
+    /// Notes the titles a tool returned: only those can be proposed in the conversation.
+    async fn remember_seen(&self, turn: &Turn, titles: &[TitleRef]) -> Result<(), String> {
+        if titles.is_empty() {
+            return Ok(());
+        }
+        let now = store::now();
+        let rows = titles.iter().map(|title| seen_title::ActiveModel {
+            conversation_id: Set(turn.conversation_id.clone()),
+            media_type: Set(title.media_type.as_str().to_owned()),
+            tmdb_id: Set(title.tmdb_id),
+            first_seen_at: Set(now),
+        });
+        seen_title::Entity::insert_many(rows)
+            .on_conflict(
+                // Read tools may run in parallel and return the same title: the second
+                // write must not fail.
+                OnConflict::columns([
+                    seen_title::Column::ConversationId,
+                    seen_title::Column::MediaType,
+                    seen_title::Column::TmdbId,
+                ])
+                .update_column(seen_title::Column::MediaType)
+                .to_owned(),
+            )
+            .exec(&self.db)
+            .await
+            .map_err(internal)?;
+        Ok(())
+    }
+
+    async fn seen(&self, conversation_id: &str) -> Result<HashSet<(String, i32)>, String> {
+        let rows = seen_title::Entity::find()
+            .filter(seen_title::Column::ConversationId.eq(conversation_id))
+            .all(&self.db)
+            .await
+            .map_err(internal)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| (row.media_type, row.tmdb_id))
+            .collect())
+    }
+}

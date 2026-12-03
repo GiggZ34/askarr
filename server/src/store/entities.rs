@@ -175,6 +175,139 @@ pub mod addition {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
+pub mod conversation {
+    use sea_orm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "conversations")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub id: String,
+        /// Start of the first message; empty until then.
+        #[sea_orm(column_type = "Text")]
+        pub title: String,
+        /// `claude` or `openai`.
+        pub provider: String,
+        pub model: String,
+        /// Session of the agent program, to resume the conversation there.
+        pub backend_session_id: Option<String>,
+        pub created_at: DateTime,
+        /// Last activity: what the purge looks at.
+        pub updated_at: DateTime,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
+pub mod message {
+    use sea_orm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "messages")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub id: String,
+        pub conversation_id: String,
+        /// `user` or `assistant`.
+        pub role: String,
+        #[sea_orm(column_type = "Text")]
+        pub text: String,
+        /// `streaming`, `complete`, `cancelled` or `error`.
+        pub status: String,
+        pub error_code: Option<String>,
+        pub input_tokens: Option<i32>,
+        pub output_tokens: Option<i32>,
+        pub duration_ms: Option<i32>,
+        pub created_at: DateTime,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
+pub mod tool_call {
+    use sea_orm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "tool_calls")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub id: String,
+        pub message_id: String,
+        pub name: String,
+        /// JSON of what the model sent.
+        #[sea_orm(column_type = "Text")]
+        pub input: String,
+        pub ok: bool,
+        /// A few words for the app, such as `14 titles`.
+        pub summary: Option<String>,
+        pub duration_ms: Option<i32>,
+        pub created_at: DateTime,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
+/// A title a tool returned in a conversation: only those can be proposed there.
+pub mod seen_title {
+    use sea_orm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "seen_titles")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub conversation_id: String,
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub media_type: String,
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub tmdb_id: i32,
+        pub first_seen_at: DateTime,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
+pub mod proposal {
+    use sea_orm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "proposals")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub id: String,
+        pub conversation_id: Option<String>,
+        /// The answer of the agent that carries it.
+        pub message_id: Option<String>,
+        pub title_id: String,
+        /// From 1 to 5.
+        pub rank: i32,
+        #[sea_orm(column_type = "Text")]
+        pub reason: String,
+        /// State in the library when the proposal was made.
+        pub library_status: String,
+        /// `proposed`, `adding`, `added`, `failed`, `dismissed` or `superseded`.
+        pub status: String,
+        pub expires_at: DateTime,
+        pub created_at: DateTime,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
 pub mod secret {
     use sea_orm::entity::prelude::*;
 

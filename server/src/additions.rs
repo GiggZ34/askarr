@@ -36,13 +36,14 @@ impl Additions {
     pub async fn record(
         &self,
         title_id: &str,
+        proposal_id: Option<&str>,
         service: Service,
         outcome: Result<i32, &str>,
     ) -> Result<addition::Model, DbErr> {
         addition::ActiveModel {
             id: Set(store::new_id()),
             title_id: Set(title_id.to_owned()),
-            proposal_id: Set(None),
+            proposal_id: Set(proposal_id.map(str::to_owned)),
             service: Set(service.as_str().to_owned()),
             service_id: Set(outcome.ok()),
             outcome: Set(if outcome.is_ok() {

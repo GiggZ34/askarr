@@ -1,4 +1,4 @@
-//! Search and details of titles: what TMDB knows, in the shape the app shows, with the
+//! Search, discovery and details of titles: what TMDB knows, in the shape the app shows, with the
 //! anime rule and the TMDB cache (docs/conception/06-connecteurs.md, section 2).
 //!
 //! Nothing here knows Radarr or Sonarr: the state of a title in the library is added by
@@ -16,7 +16,7 @@ use utoipa::ToSchema;
 use crate::{
     connectors::{
         ConnectorError,
-        tmdb::{self, MediaType, TmdbClient},
+        tmdb::{self, DiscoverQuery, MediaType, Relation, Sort, TmdbClient},
     },
     settings::{SettingsError, SettingsStore, TmdbSettings, secret_names},
     store::{
@@ -45,6 +45,8 @@ pub enum CatalogError {
     MissingKey,
     #[error("TMDB has no such title")]
     NotFound,
+    #[error("unknown genre \"{name}\"; known genres: {}", known.join(", "))]
+    UnknownGenre { name: String, known: Vec<String> },
     #[error(transparent)]
     Connector(ConnectorError),
     #[error(transparent)]
@@ -108,6 +110,24 @@ pub struct SearchPage {
     pub page: u32,
     pub total_pages: u32,
 }
+
+/// What a discovery filters on, with genres by name.
+#[derive(Debug, Clone, Default)]
+pub struct Criteria {
+    /// In the language of the TMDB settings or in English. A title must carry them all.
+    pub genres: Vec<String>,
+    pub year_from: Option<i32>,
+    pub year_to: Option<i32>,
+    /// Animation from Japan only.
+    pub anime_only: bool,
+    /// Films only.
+    pub max_runtime_minutes: Option<i32>,
+    pub sort: Sort,
+}
+
+/// Genre names are also matched in this language, whatever the settings say.
+const ENGLISH: &str = "en-US";
+const JAPAN: &str = "JP";
 
 #[derive(Clone)]
 pub struct Catalog {
@@ -174,6 +194,77 @@ impl Catalog {
                 page: response.page,
                 total_pages: response.total_pages.min(MAX_PAGE),
             })
+        })
+        .await
+    }
+
+    /// Lists films or series by criteria, without text.
+    pub async fn discover(
+        &self,
+        media_type: MediaType,
+        criteria: &Criteria,
+        page: u32,
+    ) -> Result<SearchPage, CatalogError> {
+        let (client, language) = self.client().await?;
+        let names = self.genre_names(&client, media_type, &language).await?;
+        let english = self.genre_names(&client, media_type, ENGLISH).await?;
+        let mut genre_ids = Vec::new();
+        for wanted in &criteria.genres {
+            let id = genre_id(wanted, &names)
+                .or_else(|| genre_id(wanted, &english))
+                .ok_or_else(|| {
+                    let mut known: Vec<String> = names.values().cloned().collect();
+                    known.sort();
+                    CatalogError::UnknownGenre {
+                        name: wanted.clone(),
+                        known,
+                    }
+                })?;
+            if !genre_ids.contains(&id) {
+                genre_ids.push(id);
+            }
+        }
+        if criteria.anime_only && !genre_ids.contains(&ANIMATION_GENRE) {
+            genre_ids.push(ANIMATION_GENRE);
+        }
+        let query = DiscoverQuery {
+            genre_ids,
+            year_from: criteria.year_from,
+            year_to: criteria.year_to,
+            origin_country: criteria.anime_only.then(|| JAPAN.to_owned()),
+            max_runtime_minutes: criteria
+                .max_runtime_minutes
+                .filter(|_| media_type == MediaType::Movie),
+            sort: criteria.sort,
+        };
+        let key = format!("discover|{}|{language}|{page}|{query:?}", media_type.as_str());
+        self.cached(&key, Duration::hours(SEARCH_TTL_HOURS), || async {
+            let response = client.discover(media_type, &query, page, &language).await?;
+            Ok(page_of(response, media_type, names))
+        })
+        .await
+    }
+
+    /// Titles TMDB relates to one title.
+    pub async fn related(
+        &self,
+        media_type: MediaType,
+        tmdb_id: i32,
+        relation: Relation,
+        page: u32,
+    ) -> Result<SearchPage, CatalogError> {
+        let (client, language) = self.client().await?;
+        let names = self.genre_names(&client, media_type, &language).await?;
+        let key = format!(
+            "{}|{}|{tmdb_id}|{language}|{page}",
+            relation.as_str(),
+            media_type.as_str()
+        );
+        self.cached(&key, Duration::hours(SEARCH_TTL_HOURS), || async {
+            let response = client
+                .related(media_type, tmdb_id, relation, page, &language)
+                .await?;
+            Ok(page_of(response, media_type, names))
         })
         .await
     }
@@ -332,6 +423,54 @@ fn is_anime(genre_ids: &[i32], origin_countries: &[String], original_language: O
     } else {
         origin_countries.iter().any(|c| c == "JP")
     }
+}
+
+/// A page of titles that are all of one kind.
+fn page_of(response: tmdb::SearchResponse, media_type: MediaType, names: HashMap<i32, String>) -> SearchPage {
+    let genres = HashMap::from([(media_type, names)]);
+    SearchPage {
+        items: response
+            .results
+            .into_iter()
+            .filter_map(|result| search_item(result, Some(media_type), &genres))
+            .collect(),
+        page: response.page,
+        total_pages: response.total_pages.min(MAX_PAGE),
+    }
+}
+
+/// Lower case, without accents, spaces or punctuation: `Science-Fiction` and
+/// `science fiction` are the same genre.
+fn fold(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .filter_map(|c| match c {
+            'à' | 'â' | 'ä' => Some('a'),
+            'é' | 'è' | 'ê' | 'ë' => Some('e'),
+            'î' | 'ï' => Some('i'),
+            'ô' | 'ö' => Some('o'),
+            'ù' | 'û' | 'ü' => Some('u'),
+            'ç' => Some('c'),
+            c if c.is_alphanumeric() => Some(c),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The genre a name designates: the one called exactly so, else the one whose name
+/// contains it (`science-fiction` for the series genre "Science-Fiction & Fantastique").
+fn genre_id(wanted: &str, names: &HashMap<i32, String>) -> Option<i32> {
+    let wanted = fold(wanted);
+    if wanted.is_empty() {
+        return None;
+    }
+    let mut folded: Vec<(i32, String)> = names.iter().map(|(id, name)| (*id, fold(name))).collect();
+    folded.sort();
+    folded
+        .iter()
+        .find(|(_, name)| *name == wanted)
+        .or_else(|| folded.iter().find(|(_, name)| name.contains(&wanted)))
+        .map(|(id, _)| *id)
 }
 
 fn poster_url(path: Option<&str>) -> Option<String> {

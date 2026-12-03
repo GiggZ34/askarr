@@ -257,9 +257,10 @@ CREATE TABLE tool_calls (
 
 CREATE TABLE seen_titles (                    -- titres renvoyés par un outil dans la discussion
   conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-  title_id        TEXT NOT NULL REFERENCES titles(id),
+  media_type      TEXT NOT NULL,              -- 'movie' | 'tv'
+  tmdb_id         INTEGER NOT NULL,
   first_seen_at   TEXT NOT NULL,
-  PRIMARY KEY (conversation_id, title_id)
+  PRIMARY KEY (conversation_id, media_type, tmdb_id)
 );
 ```
 
@@ -340,7 +341,7 @@ lancer deux ajouts.
 
 | Donnée | Durée | Mécanisme |
 |---|---|---|
-| Discussions, messages, appels d'outils | 90 jours sans activité, réglable ; 0 = jamais | Tâche quotidienne |
+| Discussions, messages, appels d'outils | Sans limite par défaut ; délai sans activité réglable, 0 = jamais | Tâche quotidienne |
 | Sessions du programme d'agent | Supprimées avec leur discussion | Même tâche |
 | Propositions non confirmées | 7 jours, puis `expired` | Tâche quotidienne |
 | Journal des ajouts | Sans limite | — |

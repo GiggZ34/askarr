@@ -1,4 +1,5 @@
-//! Fake TMDB: configuration, search by text, details and genre lists.
+//! Fake TMDB: configuration, search by text or by criteria, related titles, details and
+//! genre lists.
 
 use std::{
     collections::HashMap,
@@ -57,8 +58,10 @@ pub(super) fn router(fake: TmdbFake) -> Router {
     Router::new()
         .route("/3/configuration", get(configuration))
         .route("/3/search/{scope}", get(search))
+        .route("/3/discover/{media_type}", get(discover))
         .route("/3/movie/{id}", get(movie))
         .route("/3/tv/{id}", get(series))
+        .route("/3/{media_type}/{id}/{relation}", get(related))
         .route("/3/genre/{media_type}/list", get(genres))
         .with_state(fake)
 }
@@ -127,6 +130,92 @@ async fn search(
     }
     let total = results.len();
     Json(json!({ "page": 1, "results": results, "total_pages": 1, "total_results": total })).into_response()
+}
+
+fn page(results: Vec<Value>) -> Response {
+    let total = results.len();
+    Json(json!({ "page": 1, "results": results, "total_pages": 1, "total_results": total })).into_response()
+}
+
+/// The year at the start of a date parameter such as `1990-01-01`.
+fn year_param(params: &HashMap<String, String>, name: &str) -> Option<i32> {
+    params.get(name)?.get(..4)?.parse().ok()
+}
+
+async fn discover(
+    State(fake): State<TmdbFake>,
+    headers: HeaderMap,
+    Path(media_type): Path<String>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(refusal) = fake.refusal(&headers) {
+        return refusal;
+    }
+    let Some(media_type) = MediaType::parse(&media_type) else {
+        return not_found();
+    };
+    let date = match media_type {
+        MediaType::Movie => "primary_release_date",
+        MediaType::Tv => "first_air_date",
+    };
+    let genres: Vec<i32> = params
+        .get("with_genres")
+        .map(|ids| ids.split(',').filter_map(|id| id.parse().ok()).collect())
+        .unwrap_or_default();
+    let from = year_param(&params, &format!("{date}.gte"));
+    let to = year_param(&params, &format!("{date}.lte"));
+    let country = params.get("with_origin_country");
+    let max_runtime: Option<i32> = params.get("with_runtime.lte").and_then(|m| m.parse().ok());
+    let mut found: Vec<&titles::FakeTitle> = CATALOGUE
+        .iter()
+        .filter(|title| title.media_type == media_type)
+        .filter(|title| genres.iter().all(|id| title.genre_ids.contains(id)))
+        .filter(|title| {
+            from.is_none_or(|year| title.year >= year) && to.is_none_or(|year| title.year <= year)
+        })
+        .filter(|title| country.is_none_or(|c| c == title.origin_country))
+        .filter(|title| max_runtime.is_none_or(|minutes| title.runtime <= minutes))
+        .collect();
+    if params
+        .get("sort_by")
+        .is_some_and(|sort| sort.starts_with("vote_average"))
+    {
+        found.sort_by(|a, b| b.rating.total_cmp(&a.rating));
+    }
+    page(
+        found
+            .into_iter()
+            .map(|title| title.search_result(false))
+            .collect(),
+    )
+}
+
+/// Titles of the same kind that share a genre with the one asked for.
+async fn related(
+    State(fake): State<TmdbFake>,
+    headers: HeaderMap,
+    Path((media_type, id, relation)): Path<(String, String, String)>,
+) -> Response {
+    if let Some(refusal) = fake.refusal(&headers) {
+        return refusal;
+    }
+    if relation != "similar" && relation != "recommendations" {
+        return not_found();
+    }
+    let source = MediaType::parse(&media_type)
+        .zip(id.parse().ok())
+        .and_then(|(media_type, id)| titles::find(media_type, id));
+    let Some(source) = source else {
+        return not_found();
+    };
+    page(
+        CATALOGUE
+            .iter()
+            .filter(|title| title.media_type == source.media_type && title.tmdb_id != source.tmdb_id)
+            .filter(|title| title.genre_ids.iter().any(|id| source.genre_ids.contains(id)))
+            .map(|title| title.search_result(false))
+            .collect(),
+    )
 }
 
 fn details(fake: &TmdbFake, headers: &HeaderMap, media_type: MediaType, id: &str) -> Response {

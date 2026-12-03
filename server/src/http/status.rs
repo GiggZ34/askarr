@@ -108,8 +108,7 @@ pub async fn server_status(
         options: vec![rag_option(&state.config.rag)],
         limits: Limits {
             daily_message_limit: general.daily_message_limit,
-            // Messages arrive with the agent (step 3).
-            messages_today: 0,
+            messages_today: state.agent.messages_today().await?,
         },
     }))
 }
