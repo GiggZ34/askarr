@@ -51,7 +51,8 @@ export function Screen({
       <ScrollView
         style={styles.flex}
         contentContainerStyle={[styles.screen, inset && { paddingTop: insets.top + spacing.xl }]}
-        contentInsetAdjustmentBehavior="automatic"
+        // With `inset` the top margin is set here; letting iOS add its own would double it.
+        contentInsetAdjustmentBehavior={inset ? 'never' : 'automatic'}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           onRefresh ? (
