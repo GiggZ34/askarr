@@ -135,6 +135,13 @@ async fn serve(dev: bool) -> Result<(), String> {
             "development mode: fake services, pairing code {}",
             askarr::auth::DEV_PAIRING_CODE
         );
+        // Its port changes at every start, and the app asks for the address to sign in.
+        tracing::info!(
+            url = %fakes.jellyfin_url,
+            user = devfakes::JELLYFIN_USER,
+            password = devfakes::JELLYFIN_PASSWORD,
+            "fake Jellyfin, to try the sign-in from the app"
+        );
     }
     state.announce_pairing_code().await.map_err(|e| e.to_string())?;
 
