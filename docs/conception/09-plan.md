@@ -85,9 +85,23 @@ depuis l'historique. Le texte d'une réponse s'affiche après ses cartes : le se
 garde qu'un texte par réponse. La commande de connexion se sélectionne mais n'a pas de
 bouton « copier », qui demanderait un module natif.
 
-Reste pour l'étape 3 : les scénarios 1, 2, 5, 6, 7 et 9 avec un vrai fournisseur et un
-vrai catalogue, la reprise d'une réponse après un passage en arrière-plan sur un vrai
-téléphone, et Android.
+**Étape 3, scénarios — 2026-12-03** : rejoués avec Claude Code 2.1.330, modèle Haiku,
+sur le vrai TMDB, Radarr et Sonarr non réglés (l'état en bibliothèque est donc inconnu).
+
+| Scénario | Résultat |
+|---|---|
+| 1. Anime de SF court, dans l'esprit de Cowboy Bebop | 3 propositions (Akudama Drive, Trigun, Moonrise), 9 appels d'outils, 15 s |
+| 2. Film de moins de 1 h 45, pas d'horreur | 5 propositions, toutes dans la durée demandée, aucune d'horreur, 12 s |
+| 5. « Un truc bien. » | Une question, aucun outil, aucune proposition, 3 s |
+| 6. « Le film Dune de 2021. » | Une seule proposition, la bonne |
+| 9. État en bibliothèque illisible | L'agent propose quand même et dit qu'il n'a pas pu vérifier la bibliothèque |
+| Demande du propriétaire : « un manga des années 90, SF, en film ou en série » | 4 propositions (Ghost in the Shell, Memories, un film Dragon Ball Z, Hunter × Hunter), chacune avec sa raison, 14 s |
+
+Chaque titre proposé venait d'un outil. Non rejoué : le scénario 7 (tous les bons
+résultats déjà présents), qui demande une bibliothèque réelle.
+
+Reste pour l'étape 3 : le scénario 7, la reprise d'une réponse après un passage en
+arrière-plan sur un vrai téléphone, et Android.
 
 **Étape 4, serveur, première tranche — 2026-12-03** : faite. Table et routes des fiches
 (note sur 10 par demi-points, avis, date de visionnage), liste filtrée et triée, et la
