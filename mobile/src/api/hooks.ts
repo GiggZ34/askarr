@@ -34,6 +34,9 @@ const keys = {
   title: (mediaType: Schemas['MediaType'], tmdbId: number) => ['titles', 'detail', mediaType, tmdbId] as const,
   additions: ['additions'] as const,
   fiche: (id: string) => ['fiches', 'one', id] as const,
+  // Under `titles`: an addition or a rating changes these lists too.
+  library: (mediaType: Schemas['MediaType'], filter: LibraryFilter) => ['titles', 'library', mediaType, filter] as const,
+  elsewhere: (mediaType: Schemas['MediaType']) => ['titles', 'elsewhere', mediaType] as const,
 };
 
 function isMoving(title: Schemas['Title']): boolean {
@@ -225,6 +228,46 @@ export function useDeleteFiche() {
       queryClient.removeQueries({ queryKey: keys.fiche(id) });
       void queryClient.invalidateQueries({ queryKey: keys.titles });
     },
+  });
+}
+
+/** How the library is narrowed: everything, not watched yet, watched, or watched without a rating. */
+export type LibraryFilter = 'all' | 'unwatched' | 'watched' | 'unrated';
+
+const LIBRARY_QUERY: Record<LibraryFilter, { watch?: string; rated?: boolean }> = {
+  all: {},
+  unwatched: { watch: 'unwatched' },
+  watched: { watch: 'watched' },
+  unrated: { watch: 'watched', rated: false },
+};
+
+/** The films or the series Radarr and Sonarr hold, the last added first, page after page. */
+export function useLibrary(mediaType: Schemas['MediaType'], filter: LibraryFilter, enabled = true) {
+  const call = useApiCall();
+  return useInfiniteQuery({
+    queryKey: keys.library(mediaType, filter),
+    queryFn: ({ pageParam }) =>
+      call((api) =>
+        api.GET('/api/v1/library', { params: { query: { type: mediaType, ...LIBRARY_QUERY[filter], page: pageParam } } }),
+      ),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
+    enabled,
+    refetchInterval: (current) =>
+      current.state.data?.pages.some((page) => page.items.some(isMoving)) ? MOVING_REFRESH_MS : false,
+  });
+}
+
+/** The films or the series rated or watched that the library does not hold, page after page. */
+export function useElsewhere(mediaType: Schemas['MediaType'], enabled = true) {
+  const call = useApiCall();
+  return useInfiniteQuery({
+    queryKey: keys.elsewhere(mediaType),
+    queryFn: ({ pageParam }) =>
+      call((api) => api.GET('/api/v1/fiches', { params: { query: { type: mediaType, owned: false, page: pageParam } } })),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
+    enabled,
   });
 }
 
