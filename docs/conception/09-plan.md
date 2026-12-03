@@ -131,8 +131,14 @@ deux outils.
 **Étape 4, serveur, troisième tranche — 2026-12-04** : faite. `GET /library` liste les
 titres de Radarr et de Sonarr avec leur état, leur fiche et leur date d'ajout, filtrés
 par type, par visionnage et par note ; `GET /fiches?owned=false` rend les titres « vus
-ailleurs ». Reste pour l'étape 4 : l'onglet « Bibliothèque », l'import Jellyfin, le
-profil de goûts et ses deux outils.
+ailleurs ».
+
+**Étape 4, application, deuxième tranche — 2026-12-04** : faite. L'onglet « Bibliothèque »
+montre les films puis les séries en tuiles carrées, avec leur état, « Vu » et la note
+donnée ; cinq filtres (tous, à voir, vus, à noter, vus ailleurs) et « Tout voir » pour la
+liste complète d'un type. Vérifié dans le simulateur iOS, en clair et en sombre. Le
+serveur de développement démarre avec quatre films et trois séries. Reste pour l'étape
+4 : l'import Jellyfin, le profil de goûts et ses deux outils.
 
 ### Essai n° 1 — Claude Code piloté depuis Rust, dans un conteneur
 
