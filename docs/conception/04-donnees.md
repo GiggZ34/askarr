@@ -158,7 +158,7 @@ CREATE TABLE tmdb_cache (
 CREATE TABLE fiches (
   id               TEXT PRIMARY KEY,
   title_id         TEXT NOT NULL UNIQUE REFERENCES titles(id),
-  rating_half      INTEGER CHECK (rating_half BETWEEN 0 AND 20),  -- note sur 10 × 2 ; NULL = pas encore noté
+  rating           INTEGER CHECK (rating BETWEEN 1 AND 10),  -- note entière sur 10 ; NULL = pas encore noté
   review           TEXT,
   watch_status     TEXT NOT NULL CHECK (watch_status IN ('watched','in_progress')),
   watched_at       TEXT,                  -- dernière lecture complète
@@ -172,8 +172,9 @@ CREATE TABLE fiches (
 
 Règles :
 
-- la note est stockée en demi-points entiers (7,5 → 15) pour éviter les arrondis ;
-- l'import Jellyfin ne touche jamais à `rating_half` ni à `review` ;
+- la note est un entier de 1 à 10 (révisé le 2026-12-03 : elle allait par demi-points,
+  stockée doublée ; une migration a arrondi les demi-points au point supérieur) ;
+- l'import Jellyfin ne touche jamais à `rating` ni à `review` ;
 - une fiche saisie à la main et retrouvée ensuite dans Jellyfin garde `source = 'manual'`
   et reçoit `jellyfin_item_id`.
 

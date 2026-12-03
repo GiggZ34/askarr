@@ -287,7 +287,7 @@ profil ou le dossier au moment de confirmer.
 | `GET /library?type=&watch=&rated=&sort=&page=` | Titres possédés, lus dans Radarr et Sonarr. Chacun porte son état, son statut de visionnage et sa fiche éventuelle. `watch` : `watched`, `in_progress` ou `unwatched` |
 | `GET /fiches?type=&rated=&owned=&sort=&page=` | Liste des fiches. `owned=false` rend les titres « vus ailleurs » : notés ou vus, mais absents de la bibliothèque |
 | `GET /fiches/{id}` | Détail |
-| `PUT /titles/{mediaType}/{tmdbId}/fiche` | Crée ou met à jour. Corps : `rating` (0 à 10 par pas de 0,5, ou `null`), `review`, `watchedAt` |
+| `PUT /titles/{mediaType}/{tmdbId}/fiche` | Crée ou met à jour. Corps : `rating` (entier de 1 à 10, ou `null`), `review`, `watchedAt` |
 | `DELETE /fiches/{id}` | Supprime |
 | `POST /jellyfin/sync` | Lance un import ; rend le nombre de fiches créées et mises à jour |
 | `GET /taste-profile` | Le profil de goûts tel que l'agent le reçoit |

@@ -115,7 +115,9 @@ bande-annonce, slogan, date de sortie, pays, langue d'origine, nombre de votes e
 portraits de la distribution. Le faux TMDB sert les vraies images de ses onze titres,
 pour que l'application de développement montre des pages réalistes. Décision du
 propriétaire le même jour : l'écran « Ce que l'agent sait de vous » est retiré ; le
-profil de goûts reste un outil de l'agent, sans écran.
+profil de goûts reste un outil de l'agent, sans écran. Autre décision du même jour : la
+note est un entier de 1 à 10, choisi sur une roue, chaque note ayant son icône et son
+nom ; les demi-points sont retirés.
 
 ### Essai n° 1 — Claude Code piloté depuis Rust, dans un conteneur
 
