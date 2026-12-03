@@ -1640,6 +1640,12 @@
           },
           "name": {
             "type": "string"
+          },
+          "photoUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -1985,11 +1991,11 @@
           },
           "rating": {
             "type": [
-              "number",
+              "integer",
               "null"
             ],
-            "format": "double",
-            "description": "Out of 10, by half points. Absent: not rated yet."
+            "format": "int32",
+            "description": "A whole number from 1 to 10. Absent: not rated yet."
           },
           "review": {
             "type": [
@@ -2026,14 +2032,14 @@
         "properties": {
           "rating": {
             "type": [
-              "number",
+              "integer",
               "null"
             ],
-            "format": "double",
-            "description": "Out of 10, by half points.",
-            "example": 7.5,
+            "format": "int32",
+            "description": "A whole number from 1 to 10.",
+            "example": 8,
             "maximum": 10,
-            "minimum": 0
+            "minimum": 1
           },
           "review": {
             "type": [
@@ -2102,11 +2108,11 @@
           },
           "rating": {
             "type": [
-              "number",
+              "integer",
               "null"
             ],
-            "format": "double",
-            "description": "Out of 10, by half points. Absent: not rated yet."
+            "format": "int32",
+            "description": "A whole number from 1 to 10. Absent: not rated yet."
           },
           "watchStatus": {
             "$ref": "#/components/schemas/WatchStatus"
@@ -3275,15 +3281,32 @@
           {
             "type": "object",
             "required": [
+              "countries",
+              "images",
               "cast",
               "directors"
             ],
             "properties": {
+              "backdropUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Wide picture for the top of the page."
+              },
               "cast": {
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/CastMember"
-                }
+                },
+                "description": "At most 12 people."
+              },
+              "countries": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Two-letter country codes, such as `JP`."
               },
               "directors": {
                 "type": "array",
@@ -3292,6 +3315,28 @@
                 },
                 "description": "Directors of a film; creators of a series, or its directors when it has none."
               },
+              "images": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Wide pictures of the title, without its backdrop; at most 10."
+              },
+              "originalLanguage": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Two-letter language code, such as `ja`."
+              },
+              "releaseDate": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "First release of a film, first broadcast of a series."
+              },
               "runtimeMinutes": {
                 "type": [
                   "integer",
@@ -3299,6 +3344,30 @@
                 ],
                 "format": "int32",
                 "description": "Films only."
+              },
+              "tagline": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tmdbVotes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "How many votes `tmdbRating` rests on."
+              },
+              "trailer": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Trailer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             }
           }
@@ -3447,6 +3516,29 @@
               "null"
             ],
             "description": "A few words, such as `14 titles`."
+          }
+        }
+      },
+      "Trailer": {
+        "type": "object",
+        "description": "The trailer of a title, on YouTube.",
+        "required": [
+          "url",
+          "thumbnailUrl"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "thumbnailUrl": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "Page of the video."
           }
         }
       },

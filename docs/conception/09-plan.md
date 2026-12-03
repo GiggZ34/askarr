@@ -109,6 +109,16 @@ fiche d'un titre dans la recherche et dans son détail. Reste pour l'étape 4 : 
 de la bibliothèque (`GET /library`) et le filtre « Vus ailleurs », l'import Jellyfin, le
 profil de goûts et ses deux outils, puis les écrans de l'application.
 
+**Étape 4, serveur, deuxième tranche — 2026-12-03** : faite. Le détail d'un titre porte
+de quoi remplir une page à la manière d'une boutique de jeux : image de fond, images,
+bande-annonce, slogan, date de sortie, pays, langue d'origine, nombre de votes et
+portraits de la distribution. Le faux TMDB sert les vraies images de ses onze titres,
+pour que l'application de développement montre des pages réalistes. Décision du
+propriétaire le même jour : l'écran « Ce que l'agent sait de vous » est retiré ; le
+profil de goûts reste un outil de l'agent, sans écran. Autre décision du même jour : la
+note est un entier de 1 à 10, choisi sur une roue, chaque note ayant son icône et son
+nom ; les demi-points sont retirés.
+
 ### Essai n° 1 — Claude Code piloté depuis Rust, dans un conteneur
 
 Un petit programme Rust lance `claude -p` et lit sa sortie. Questions :
@@ -225,10 +235,11 @@ Terminé quand :
 
 Contenu : import Jellyfin, liste de la bibliothèque (titres de Radarr et de Sonarr, avec
 leur statut de visionnage), onglet « Bibliothèque » et son filtre « Vus ailleurs », note
-et avis, profil de goûts, outils `get_taste_profile` et `get_watch_history`, écran « ce
-que l'agent sait de moi ».
+et avis, profil de goûts, outils `get_taste_profile` et `get_watch_history`, page d'un
+titre avec ses images, sa bande-annonce et sa distribution.
 
 Révisé le 2026-12-03 : l'onglet s'appelait « Fiches » et ne listait que les titres vus.
+L'écran « ce que l'agent sait de moi » est retiré.
 
 Terminé quand :
 

@@ -318,8 +318,8 @@ pub mod fiche {
         pub id: String,
         /// One record per title.
         pub title_id: String,
-        /// Rating out of 10, doubled. Empty: not rated yet.
-        pub rating_half: Option<i32>,
+        /// Whole number from 1 to 10. Empty: not rated yet.
+        pub rating: Option<i32>,
         #[sea_orm(column_type = "Text", nullable)]
         pub review: Option<String>,
         /// `watched` or `in_progress`.

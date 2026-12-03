@@ -84,6 +84,7 @@ pub struct ExternalIds {
 pub struct CastMember {
     pub name: String,
     pub character: Option<String>,
+    pub profile_path: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -105,7 +106,48 @@ pub struct Person {
     pub name: String,
 }
 
-/// Detail of a film or a series, with its external ids and credits.
+#[derive(Debug, Deserialize)]
+pub struct Country {
+    /// Two letters, such as `JP`.
+    pub iso_3166_1: String,
+}
+
+/// A video of a title. Askarr keeps the trailers hosted by YouTube.
+#[derive(Debug, Deserialize)]
+pub struct Video {
+    /// Identifier of the video on its site.
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub site: String,
+    /// `Trailer`, `Teaser`, `Featurette`…
+    #[serde(default, rename = "type")]
+    pub kind: String,
+    pub name: Option<String>,
+    pub iso_639_1: Option<String>,
+    #[serde(default)]
+    pub official: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct Videos {
+    #[serde(default)]
+    pub results: Vec<Video>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Image {
+    pub file_path: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct Images {
+    /// Wide pictures of the title, best voted first.
+    #[serde(default)]
+    pub backdrops: Vec<Image>,
+}
+
+/// Detail of a film or a series, with its external ids, credits, videos and pictures.
 #[derive(Debug, Deserialize)]
 pub struct Details {
     pub id: i32,
@@ -121,8 +163,17 @@ pub struct Details {
     pub origin_country: Vec<String>,
     pub original_language: Option<String>,
     pub vote_average: Option<f64>,
+    pub vote_count: Option<i32>,
     pub poster_path: Option<String>,
+    pub backdrop_path: Option<String>,
     pub overview: Option<String>,
+    pub tagline: Option<String>,
+    #[serde(default)]
+    pub production_countries: Vec<Country>,
+    #[serde(default)]
+    pub videos: Videos,
+    #[serde(default)]
+    pub images: Images,
     /// Films: minutes.
     pub runtime: Option<i32>,
     pub number_of_seasons: Option<i32>,
@@ -284,11 +335,22 @@ impl TmdbClient {
         language: &str,
     ) -> Result<Details, ConnectorError> {
         let path = format!("/{}/{id}", media_type.as_str());
+        // Trailers in the language of the settings, and in English for the titles that
+        // have none.
+        let short = language.split('-').next().unwrap_or(language);
+        let video_languages = if short == "en" {
+            "en".to_owned()
+        } else {
+            format!("{short},en")
+        };
         self.read(
             &path,
             &[
                 ("language", language),
-                ("append_to_response", "external_ids,credits"),
+                ("append_to_response", "external_ids,credits,videos,images"),
+                // Pictures without a title or a slogan written on them.
+                ("include_image_language", "null"),
+                ("include_video_language", &video_languages),
             ],
         )
         .await

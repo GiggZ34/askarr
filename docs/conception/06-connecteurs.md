@@ -36,7 +36,7 @@ Deux précautions tirées de cette vérification ([10-essais.md](10-essais.md)) 
 | Recherche par texte | `GET /search/multi`, `/search/movie`, `/search/tv` |
 | Découverte par critères | `GET /discover/movie`, `/discover/tv` avec `with_genres`, `primary_release_date.gte/lte` ou `first_air_date.gte/lte`, `with_runtime.lte`, `with_origin_country`, `sort_by`, `vote_count.gte` |
 | Titres proches | `GET /{movie\|tv}/{id}/recommendations`, `/similar` |
-| Détail | `GET /{movie\|tv}/{id}?append_to_response=external_ids,keywords,credits` |
+| Détail | `GET /{movie\|tv}/{id}?append_to_response=external_ids,credits,videos,images`, avec `include_image_language=null` (images sans texte) et `include_video_language={langue},en` |
 | Identifiant TVDB | `external_ids.tvdb_id` du détail d'une série |
 | Retrouver un titre par TVDB ou IMDb | `GET /find/{id}?external_source=tvdb_id` |
 | Liste des genres | `GET /genre/movie/list`, `/genre/tv/list` (gardée 7 jours) |
@@ -47,6 +47,12 @@ Deux précautions tirées de cette vérification ([10-essais.md](10-essais.md)) 
 - **Qualité des résultats de découverte** : `vote_count.gte=50` par défaut, pour écarter
   les fiches presque vides.
 - **Affiches** : `https://image.tmdb.org/t/p/w342{poster_path}`, chargées par l'application.
+- **Autres images du détail** : image de fond en `w1280`, 10 images larges au plus en
+  `w780`, portraits de la distribution en `w185`.
+- **Bande-annonce** : parmi `videos.results`, une vidéo hébergée par YouTube, une
+  bande-annonce avant une annonce courte (`Teaser`), dans la langue du réglage avant
+  l'anglais, officielle avant non officielle. Askarr en donne l'adresse et la vignette
+  (`https://img.youtube.com/vi/{key}/hqdefault.jpg`) ; l'application ouvre YouTube.
 - **Cache** : 1 heure pour une recherche, 24 heures pour un détail.
 - **Mention obligatoire**, dans « À propos » : logo TMDB et la phrase « This product
   uses the TMDB API but is not endorsed or certified by TMDB. »

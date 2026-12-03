@@ -21,9 +21,9 @@ use crate::{
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FicheBody {
-    /// Out of 10, by half points.
-    #[schema(minimum = 0, maximum = 10, example = 7.5)]
-    pub rating: Option<f64>,
+    /// A whole number from 1 to 10.
+    #[schema(minimum = 1, maximum = 10, example = 8)]
+    pub rating: Option<i32>,
     pub review: Option<String>,
     /// When the title was watched, if the person says so.
     pub watched_at: Option<DateTime<Utc>>,

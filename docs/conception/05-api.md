@@ -185,8 +185,17 @@ Précisions :
 
 - `seasons` et `episodes` ne sont connus que dans le détail d'un titre ; ils valent
   `null` dans les résultats d'une recherche.
-- Le détail ajoute `runtimeMinutes` (films), `cast` (8 personnes au plus, avec leur
-  rôle) et `directors`.
+- Le détail ajoute de quoi remplir la page d'un titre :
+  - `runtimeMinutes` (films), `directors`, `tagline`, `releaseDate` (`AAAA-MM-JJ`),
+    `countries` (codes à deux lettres, `JP`), `originalLanguage` (code à deux lettres,
+    `ja`), `tmdbVotes` (nombre de votes derrière `tmdbRating`) ;
+  - `backdropUrl`, l'image large du haut de page, et `images`, 10 autres images larges
+    au plus ;
+  - `trailer`, `null` ou `{ "name", "url", "thumbnailUrl" }` : la bande-annonce sur
+    YouTube ;
+  - `cast`, 12 personnes au plus : `{ "name", "character", "photoUrl" }`.
+
+  Les noms de pays et de langue sont écrits par l'application, dans sa langue.
 - `fiche` apparaît à l'étape 4, avec les fiches.
 - La recherche rend `{ "items", "page", "totalPages" }`, 20 résultats par page.
 - `POST /library/additions` rend `201` avec l'entrée du journal : `id`, `title`,
@@ -278,7 +287,7 @@ profil ou le dossier au moment de confirmer.
 | `GET /library?type=&watch=&rated=&sort=&page=` | Titres possédés, lus dans Radarr et Sonarr. Chacun porte son état, son statut de visionnage et sa fiche éventuelle. `watch` : `watched`, `in_progress` ou `unwatched` |
 | `GET /fiches?type=&rated=&owned=&sort=&page=` | Liste des fiches. `owned=false` rend les titres « vus ailleurs » : notés ou vus, mais absents de la bibliothèque |
 | `GET /fiches/{id}` | Détail |
-| `PUT /titles/{mediaType}/{tmdbId}/fiche` | Crée ou met à jour. Corps : `rating` (0 à 10 par pas de 0,5, ou `null`), `review`, `watchedAt` |
+| `PUT /titles/{mediaType}/{tmdbId}/fiche` | Crée ou met à jour. Corps : `rating` (entier de 1 à 10, ou `null`), `review`, `watchedAt` |
 | `DELETE /fiches/{id}` | Supprime |
 | `POST /jellyfin/sync` | Lance un import ; rend le nombre de fiches créées et mises à jour |
 | `GET /taste-profile` | Le profil de goûts tel que l'agent le reçoit |

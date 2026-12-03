@@ -6,7 +6,7 @@ use axum::{
     extract::{Path, Query, State, rejection::QueryRejection},
     http::StatusCode,
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
@@ -18,7 +18,7 @@ use super::{
 use crate::{
     additions,
     app::AppState,
-    catalog::{self, CastMember, CatalogError, TitleDetails, TitleInfo},
+    catalog::{self, CastMember, CatalogError, TitleDetails, TitleInfo, Trailer},
     connectors::{ConnectorError, tmdb::MediaType},
     error::{ApiError, ApiResult, ErrorBody},
     library::{self, AddError, AddRequest, Title, TitleRef},
@@ -32,6 +32,21 @@ pub struct TitleDetail {
     pub title: Title,
     /// Films only.
     pub runtime_minutes: Option<i32>,
+    /// Wide picture for the top of the page.
+    pub backdrop_url: Option<String>,
+    pub tagline: Option<String>,
+    /// First release of a film, first broadcast of a series.
+    pub release_date: Option<NaiveDate>,
+    /// Two-letter country codes, such as `JP`.
+    pub countries: Vec<String>,
+    /// Two-letter language code, such as `ja`.
+    pub original_language: Option<String>,
+    /// How many votes `tmdbRating` rests on.
+    pub tmdb_votes: Option<i32>,
+    pub trailer: Option<Trailer>,
+    /// Wide pictures of the title, without its backdrop; at most 10.
+    pub images: Vec<String>,
+    /// At most 12 people.
     pub cast: Vec<CastMember>,
     /// Directors of a film; creators of a series, or its directors when it has none.
     pub directors: Vec<String>,
@@ -262,6 +277,14 @@ pub async fn title_detail(
             fiche,
         },
         runtime_minutes: details.runtime_minutes,
+        backdrop_url: details.backdrop_url,
+        tagline: details.tagline,
+        release_date: details.release_date,
+        countries: details.countries,
+        original_language: details.original_language,
+        tmdb_votes: details.tmdb_votes,
+        trailer: details.trailer,
+        images: details.images,
         cast: details.cast,
         directors: details.directors,
     }))

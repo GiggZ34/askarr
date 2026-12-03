@@ -52,11 +52,11 @@ async fn a_record_is_created_then_changed() {
         &token,
         "movie",
         MATRIX,
-        json!({ "rating": 7.5, "review": "  Un classique.  " }),
+        json!({ "rating": 8, "review": "  Un classique.  " }),
     )
     .await;
     assert_eq!(created.status, StatusCode::OK, "{}", created.text);
-    assert_eq!(created.body["rating"], 7.5);
+    assert_eq!(created.body["rating"], 8);
     assert_eq!(created.body["review"], "Un classique.");
     assert_eq!(created.body["watchStatus"], "watched");
     assert_eq!(created.body["source"], "manual");
@@ -67,10 +67,10 @@ async fn a_record_is_created_then_changed() {
     let found = app.get("/api/v1/titles/search?q=matrix", &token).await;
     let fiche = &found.body["items"][0]["fiche"];
     assert_eq!(fiche["id"], id.as_str());
-    assert_eq!(fiche["rating"], 7.5);
+    assert_eq!(fiche["rating"], 8);
     assert_eq!(fiche["hasReview"], true);
     let detail = app.get(&format!("/api/v1/titles/movie/{MATRIX}"), &token).await;
-    assert_eq!(detail.body["fiche"]["rating"], 7.5);
+    assert_eq!(detail.body["fiche"]["rating"], 8);
     let other = app
         .get(&format!("/api/v1/titles/movie/{INCEPTION}"), &token)
         .await;
@@ -80,20 +80,21 @@ async fn a_record_is_created_then_changed() {
     let changed = write(&app, &token, "movie", MATRIX, json!({ "rating": 9 })).await;
     assert_eq!(changed.status, StatusCode::OK, "{}", changed.text);
     assert_eq!(changed.body["id"], id.as_str());
-    assert_eq!(changed.body["rating"], 9.0);
+    assert_eq!(changed.body["rating"], 9);
     assert_eq!(changed.body["review"], Value::Null);
     assert_eq!(listed(&app, &token, "").await, ["Matrix"]);
 
     let read = app.get(&format!("/api/v1/fiches/{id}"), &token).await;
     assert_eq!(read.status, StatusCode::OK, "{}", read.text);
-    assert_eq!(read.body["rating"], 9.0);
+    assert_eq!(read.body["rating"], 9);
 }
 
 #[tokio::test]
 async fn what_is_written_is_checked() {
     let (app, token) = ready().await;
 
-    for rating in [7.3, 10.5, -1.0] {
+    // Half points are no longer taken, and the scale starts at 1.
+    for rating in [7.5, 0.0, 11.0, -1.0] {
         let refused = write(&app, &token, "movie", MATRIX, json!({ "rating": rating })).await;
         assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{rating}");
         assert_eq!(refused.body["error"]["code"], "validation_failed");
