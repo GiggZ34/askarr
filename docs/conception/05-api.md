@@ -289,7 +289,7 @@ profil ou le dossier au moment de confirmer.
 | `GET /fiches/{id}` | Détail |
 | `PUT /titles/{mediaType}/{tmdbId}/fiche` | Crée ou met à jour. Corps : `rating` (entier de 1 à 10, ou `null`), `review`, `watchedAt` |
 | `DELETE /fiches/{id}` | Supprime |
-| `POST /jellyfin/sync` | Lance un import ; rend le nombre de fiches créées et mises à jour |
+| `POST /jellyfin/sync` | Lance un import et attend sa fin. Rend `{ "created", "updated", "ignored", "lastSyncAt" }` : fiches créées, fiches mises à jour, éléments vus laissés de côté faute d'identifiant connu de TMDB. `422 setting_missing` si Jellyfin n'est pas connecté, `502 jellyfin_unauthorized` si le jeton n'est plus valable |
 | `GET /taste-profile` | Le profil de goûts tel que l'agent le reçoit |
 | `POST /rag/reindex` | Recalcule tous les vecteurs. `422 option_disabled` si le RAG n'est pas activé sur le serveur |
 
