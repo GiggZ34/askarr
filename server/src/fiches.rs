@@ -28,8 +28,9 @@ use crate::{
 /// Records per page of a list.
 pub const PAGE_SIZE: u64 = 20;
 pub const MAX_REVIEW_CHARS: usize = 5000;
-/// A rating goes from 0 to 10 by half points, stored doubled.
-const MAX_RATING_HALF: i32 = 20;
+/// A rating is a whole number from 1 to 10.
+const MIN_RATING: i32 = 1;
+const MAX_RATING: i32 = 10;
 
 const WATCHED: &str = "watched";
 const IN_PROGRESS: &str = "in_progress";
@@ -58,8 +59,8 @@ pub enum FicheSource {
 #[serde(rename_all = "camelCase")]
 pub struct FicheSummary {
     pub id: String,
-    /// Out of 10, by half points. Absent: not rated yet.
-    pub rating: Option<f64>,
+    /// A whole number from 1 to 10. Absent: not rated yet.
+    pub rating: Option<i32>,
     pub has_review: bool,
     pub watch_status: WatchStatus,
     pub watched_at: Option<DateTime<Utc>>,
@@ -70,8 +71,8 @@ pub struct FicheSummary {
 pub struct Fiche {
     pub id: String,
     pub title: TitleInfo,
-    /// Out of 10, by half points. Absent: not rated yet.
-    pub rating: Option<f64>,
+    /// A whole number from 1 to 10. Absent: not rated yet.
+    pub rating: Option<i32>,
     pub review: Option<String>,
     pub watch_status: WatchStatus,
     /// Last complete viewing.
@@ -86,7 +87,7 @@ pub struct Fiche {
 /// What the person writes in a record. Each field replaces the stored one.
 #[derive(Debug, Clone, Default)]
 pub struct FicheInput {
-    pub rating: Option<f64>,
+    pub rating: Option<i32>,
     pub review: Option<String>,
     pub watched_at: Option<DateTime<Utc>>,
 }
@@ -126,25 +127,16 @@ pub struct Fiches {
     catalog: Catalog,
 }
 
-/// A rating out of 10 as stored. Refuses what is not a half point between 0 and 10.
-fn rating_half(rating: f64) -> Result<i32, FicheError> {
-    let doubled = rating * 2.0;
-    if !doubled.is_finite()
-        || doubled.fract() != 0.0
-        || !(0.0..=f64::from(MAX_RATING_HALF)).contains(&doubled)
-    {
-        return Err(FicheError::Invalid {
+/// Refuses a rating that is not from 1 to 10.
+fn checked_rating(rating: i32) -> Result<i32, FicheError> {
+    if (MIN_RATING..=MAX_RATING).contains(&rating) {
+        Ok(rating)
+    } else {
+        Err(FicheError::Invalid {
             field: "rating",
-            reason: "expected 0 to 10, by half points".into(),
-        });
+            reason: format!("expected a whole number from {MIN_RATING} to {MAX_RATING}"),
+        })
     }
-    // Checked above: a whole number between 0 and 20.
-    #[allow(clippy::cast_possible_truncation)]
-    Ok(doubled as i32)
-}
-
-fn rating_of(row: &fiche::Model) -> Option<f64> {
-    row.rating_half.map(|half| f64::from(half) / 2.0)
 }
 
 fn watch_status(row: &fiche::Model) -> WatchStatus {
@@ -158,7 +150,7 @@ fn watch_status(row: &fiche::Model) -> WatchStatus {
 fn summary(row: &fiche::Model) -> FicheSummary {
     FicheSummary {
         id: row.id.clone(),
-        rating: rating_of(row),
+        rating: row.rating,
         has_review: row.review.is_some(),
         watch_status: watch_status(row),
         watched_at: row.watched_at.map(|at| at.and_utc()),
@@ -167,7 +159,7 @@ fn summary(row: &fiche::Model) -> FicheSummary {
 
 fn view(row: fiche::Model, title: TitleInfo) -> Fiche {
     Fiche {
-        rating: rating_of(&row),
+        rating: row.rating,
         watch_status: watch_status(&row),
         source: if row.source == JELLYFIN {
             FicheSource::Jellyfin
@@ -197,7 +189,7 @@ impl Fiches {
         tmdb_id: i32,
         input: FicheInput,
     ) -> Result<Fiche, FicheError> {
-        let rating = input.rating.map(rating_half).transpose()?;
+        let rating = input.rating.map(checked_rating).transpose()?;
         let review = input
             .review
             .map(|review| review.trim().to_owned())
@@ -223,7 +215,7 @@ impl Fiches {
         let row = match existing {
             Some(existing) => {
                 let mut changed: fiche::ActiveModel = existing.into();
-                changed.rating_half = Set(rating);
+                changed.rating = Set(rating);
                 changed.review = Set(review);
                 changed.watched_at = Set(watched_at);
                 changed.updated_at = Set(now);
@@ -233,7 +225,7 @@ impl Fiches {
                 fiche::ActiveModel {
                     id: Set(store::new_id()),
                     title_id: Set(stored.id),
-                    rating_half: Set(rating),
+                    rating: Set(rating),
                     review: Set(review),
                     watch_status: Set(WATCHED.to_owned()),
                     watched_at: Set(watched_at),
@@ -287,15 +279,15 @@ impl Fiches {
             );
         }
         query = match filter.rated {
-            Some(true) => query.filter(fiche::Column::RatingHalf.is_not_null()),
-            Some(false) => query.filter(fiche::Column::RatingHalf.is_null()),
+            Some(true) => query.filter(fiche::Column::Rating.is_not_null()),
+            Some(false) => query.filter(fiche::Column::Rating.is_null()),
             None => query,
         };
         if filter.sort == FicheSort::Rating {
             // Databases do not agree on where empty values sort: they are put last here.
             query = query
-                .order_by(Expr::col(fiche::Column::RatingHalf).is_null(), Order::Asc)
-                .order_by_desc(fiche::Column::RatingHalf);
+                .order_by(Expr::col(fiche::Column::Rating).is_null(), Order::Asc)
+                .order_by_desc(fiche::Column::Rating);
         }
         let pages = query
             .order_by_desc(fiche::Column::UpdatedAt)
@@ -359,12 +351,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ratings_go_by_half_points_from_0_to_10() {
-        assert_eq!(rating_half(0.0).ok(), Some(0));
-        assert_eq!(rating_half(7.5).ok(), Some(15));
-        assert_eq!(rating_half(10.0).ok(), Some(20));
-        for refused in [-0.5, 10.5, 7.3, f64::NAN, f64::INFINITY] {
-            assert!(rating_half(refused).is_err(), "{refused}");
+    fn ratings_are_whole_numbers_from_1_to_10() {
+        for accepted in [1, 7, 10] {
+            assert_eq!(checked_rating(accepted).ok(), Some(accepted));
+        }
+        for refused in [-1, 0, 11] {
+            assert!(checked_rating(refused).is_err(), "{refused}");
         }
     }
 }

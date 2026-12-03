@@ -11,6 +11,7 @@ mod m20261203_000001_access_and_settings;
 mod m20261203_000002_titles_and_additions;
 mod m20261203_000003_conversations_and_proposals;
 mod m20261203_000004_fiches;
+mod m20261203_000005_whole_ratings;
 
 pub struct Migrator;
 
@@ -22,6 +23,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261203_000002_titles_and_additions::Migration),
             Box::new(m20261203_000003_conversations_and_proposals::Migration),
             Box::new(m20261203_000004_fiches::Migration),
+            Box::new(m20261203_000005_whole_ratings::Migration),
         ]
     }
 }
