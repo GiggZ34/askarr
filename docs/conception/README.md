@@ -47,6 +47,7 @@ lecture restent l'affaire de la pile existante (client torrent, Jellyfin).
 | Serveur | **[Décidé]** Un seul serveur, entièrement en Rust. L'application mobile reste en TypeScript (Expo). |
 | Surfaces | **[Décidé]** Une application iOS et Android, et un serveur chez le propriétaire. Pas de site web. |
 | Fiches | **[Décidé]** Une fiche par film, série ou anime : note sur 10 (demi-points) + avis. |
+| Bibliothèque | **[Décidé]** L'onglet « Bibliothèque » liste les titres possédés (ceux de Radarr et de Sonarr), vus ou non. Un titre noté sans être possédé garde sa fiche, sous le filtre « Vus ailleurs ». |
 | Titres déjà présents | **[Décidé]** Proposés avec la mention « déjà disponible », sans bouton d'ajout ; ils comptent dans les 5. Les titres déjà vus sont écartés sauf demande contraire. |
 | Séries | **[Décidé]** À l'ajout, Sonarr surveille toujours la première saison seulement. |
 | Profil de qualité | **[Décidé]** Un profil par défaut choisi dans les paramètres ; pas de choix à la confirmation. |

@@ -40,7 +40,7 @@ propositions n'existant pas ; la clé de `tmdb_cache` est l'empreinte du chemin 
 ses paramètres, MySQL ne sachant pas indexer un texte sans limite.
 
 **Étape 2, partie application — 2026-12-03** : faite. Barre d'onglets (Recherche et
-Réglages, en attendant Discussion et Fiches), recherche avec filtre par type, cartes de
+Réglages, en attendant Discussion et Bibliothèque), recherche avec filtre par type, cartes de
 résultat avec leur état, détail d'un titre, volet de confirmation avant tout ajout,
 journal des ajouts, vue « serveur injoignable ». Vérifiée dans le simulateur iOS contre
 le serveur de développement : ajout d'un film et d'une série, passage de « attendu » à
@@ -159,13 +159,20 @@ Terminé quand :
   du serveur comme de l'application ;
 - une réponse commencée avant un passage en arrière-plan est complète au retour.
 
-### Étape 4 — Fiches et goûts
+### Étape 4 — Bibliothèque, fiches et goûts
 
-Contenu : import Jellyfin, onglet des fiches, note et avis, profil de goûts, outils
-`get_taste_profile` et `get_watch_history`, écran « ce que l'agent sait de moi ».
+Contenu : import Jellyfin, liste de la bibliothèque (titres de Radarr et de Sonarr, avec
+leur statut de visionnage), onglet « Bibliothèque » et son filtre « Vus ailleurs », note
+et avis, profil de goûts, outils `get_taste_profile` et `get_watch_history`, écran « ce
+que l'agent sait de moi ».
+
+Révisé le 2026-12-03 : l'onglet s'appelait « Fiches » et ne listait que les titres vus.
 
 Terminé quand :
 
+- l'onglet liste les titres de Radarr et de Sonarr, vus ou non ;
+- un titre noté puis retiré de la bibliothèque reste visible sous « Vus ailleurs », avec
+  sa note ;
 - l'import crée les fiches attendues et ne touche à aucune note ;
 - les scénarios 3, 4 et 8 donnent un résultat correct ;
 - un titre vu n'est plus proposé, sauf demande explicite.
