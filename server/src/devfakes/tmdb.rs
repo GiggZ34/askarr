@@ -230,18 +230,21 @@ async fn find(
         return refusal;
     }
     let source = params.get("external_source").map(String::as_str);
-    let series: Vec<Value> = CATALOGUE
-        .iter()
-        .filter(|title| title.media_type == MediaType::Tv)
-        .filter(|title| match source {
-            Some("tvdb_id") => title.tvdb_id.to_string() == external_id,
-            Some("imdb_id") => title.imdb_id() == external_id,
-            _ => false,
-        })
-        .map(|title| title.search_result(true))
-        .collect();
+    let found = |media_type: MediaType| -> Vec<Value> {
+        CATALOGUE
+            .iter()
+            .filter(|title| title.media_type == media_type)
+            .filter(|title| match source {
+                Some("tvdb_id") => media_type == MediaType::Tv && title.tvdb_id.to_string() == external_id,
+                Some("imdb_id") => title.imdb_id() == external_id,
+                _ => false,
+            })
+            .map(|title| title.search_result(true))
+            .collect()
+    };
+    let series = found(MediaType::Tv);
     Json(json!({
-        "movie_results": [],
+        "movie_results": found(MediaType::Movie),
         "person_results": [],
         "tv_results": series,
         "tv_episode_results": [],

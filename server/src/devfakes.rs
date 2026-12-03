@@ -6,26 +6,23 @@
 //! library in memory, so that an addition changes what the next read returns.
 
 mod arr;
+mod jellyfin;
 mod titles;
 mod tmdb;
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
-
 use axum::{
-    Json, Router,
-    extract::State,
-    http::{HeaderMap, StatusCode},
+    Router,
+    http::StatusCode,
     response::{IntoResponse, Response},
-    routing::{get, post},
 };
-use serde::Deserialize;
-use serde_json::json;
+use chrono::{Duration, Utc};
 use tokio::net::TcpListener;
 
-pub use self::{arr::ArrFake, tmdb::TmdbFake};
+pub use self::{
+    arr::ArrFake,
+    jellyfin::{Ids, JellyfinFake},
+    tmdb::TmdbFake,
+};
 use crate::settings::{RadarrSettings, SettingsError, SettingsStore, SonarrSettings, secret_names};
 
 pub const TMDB_TOKEN: &str = "dev-tmdb-token";
@@ -61,6 +58,7 @@ pub struct FakeServices {
     pub tmdb: TmdbFake,
     pub radarr: ArrFake,
     pub sonarr: ArrFake,
+    pub jellyfin: JellyfinFake,
 }
 
 /// Starts the four fakes on free local ports. They run until the process ends. A title
@@ -103,14 +101,25 @@ async fn start_fakes(simulate_downloads: bool) -> std::io::Result<FakeServices> 
             sonarr.seed(tmdb_id);
         }
     }
+    let jellyfin = JellyfinFake::default();
+    if simulate_downloads {
+        // What the development Jellyfin says was watched: two films, a series to the
+        // end and one in progress.
+        let days_ago = |days: i64| (Utc::now() - Duration::days(days)).to_rfc3339();
+        jellyfin.movie(129, true, &days_ago(20), Ids::All);
+        jellyfin.movie(496_243, true, &days_ago(3), Ids::All);
+        jellyfin.series(1399, 73, 73, &days_ago(40), Ids::All);
+        jellyfin.series(66_732, 8, 34, &days_ago(1), Ids::All);
+    }
     Ok(FakeServices {
         tmdb_base_url: format!("{}/3", spawn(tmdb::router(tmdb.clone())).await?),
         radarr_url: spawn(arr::router(radarr.clone())).await?,
         sonarr_url: spawn(arr::router(sonarr.clone())).await?,
-        jellyfin_url: spawn(jellyfin()).await?,
+        jellyfin_url: spawn(jellyfin::router(jellyfin.clone())).await?,
         tmdb,
         radarr,
         sonarr,
+        jellyfin,
     })
 }
 
@@ -157,81 +166,4 @@ async fn spawn(router: Router) -> std::io::Result<String> {
 
 fn unauthorized() -> Response {
     StatusCode::UNAUTHORIZED.into_response()
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct Credentials {
-    username: String,
-    pw: String,
-}
-
-fn jellyfin() -> Router {
-    let signed_in = Arc::new(AtomicBool::new(false));
-    fn has_token(headers: &HeaderMap) -> bool {
-        headers
-            .get("authorization")
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|v| v.contains(&format!(r#"Token="{JELLYFIN_TOKEN}""#)))
-    }
-    Router::new()
-        .route(
-            "/System/Info/Public",
-            get(|| async {
-                Json(json!({
-                    "LocalAddress": "http://127.0.0.1:8096",
-                    "ServerName": "dev",
-                    "Version": JELLYFIN_VERSION,
-                    "ProductName": "Jellyfin Server",
-                    "Id": "0f6b3a52c5c84d6f9d8f0a5d2b3c4e5f",
-                    "StartupWizardCompleted": true
-                }))
-            }),
-        )
-        .route(
-            "/Users/AuthenticateByName",
-            post(
-                |State(signed_in): State<Arc<AtomicBool>>, Json(c): Json<Credentials>| async move {
-                    if c.username != JELLYFIN_USER || c.pw != JELLYFIN_PASSWORD {
-                        return unauthorized();
-                    }
-                    signed_in.store(true, Ordering::SeqCst);
-                    Json(json!({
-                        "AccessToken": JELLYFIN_TOKEN,
-                        "ServerId": "0f6b3a52c5c84d6f9d8f0a5d2b3c4e5f",
-                        "User": {
-                            "Id": "5e2f0c7a9b1d4e3f8a6b2c1d0e9f8a7b",
-                            "Name": JELLYFIN_USER,
-                            "Policy": { "IsAdministrator": false }
-                        }
-                    }))
-                    .into_response()
-                },
-            ),
-        )
-        .route(
-            "/Users/Me",
-            get(
-                |State(signed_in): State<Arc<AtomicBool>>, headers: HeaderMap| async move {
-                    if !has_token(&headers) || !signed_in.load(Ordering::SeqCst) {
-                        return unauthorized();
-                    }
-                    Json(json!({ "Name": JELLYFIN_USER, "Id": "5e2f0c7a9b1d4e3f8a6b2c1d0e9f8a7b" }))
-                        .into_response()
-                },
-            ),
-        )
-        .route(
-            "/Sessions/Logout",
-            post(
-                |State(signed_in): State<Arc<AtomicBool>>, headers: HeaderMap| async move {
-                    if !has_token(&headers) {
-                        return unauthorized();
-                    }
-                    signed_in.store(false, Ordering::SeqCst);
-                    StatusCode::NO_CONTENT.into_response()
-                },
-            ),
-        )
-        .with_state(signed_in)
 }

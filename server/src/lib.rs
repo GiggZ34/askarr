@@ -14,6 +14,7 @@ pub mod devfakes;
 pub mod error;
 pub mod fiches;
 pub mod http;
+pub mod jellyfin_import;
 pub mod library;
 pub mod proposals;
 pub mod secrets;

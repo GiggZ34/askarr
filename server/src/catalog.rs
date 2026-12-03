@@ -315,22 +315,46 @@ impl Catalog {
     /// know the first. Sonarr names its series by TVDB and does not always know TMDB's id.
     pub async fn series_tmdb_id(
         &self,
-        tvdb_id: i32,
+        tvdb_id: Option<i32>,
         imdb_id: Option<&str>,
     ) -> Result<Option<i32>, CatalogError> {
-        let (client, _) = self.client().await?;
+        let tvdb_id = tvdb_id.filter(|id| *id > 0);
         let imdb_id = imdb_id.filter(|id| is_imdb_id(id));
-        let key = format!("find|tv|{tvdb_id}|{}", imdb_id.unwrap_or_default());
+        if tvdb_id.is_none() && imdb_id.is_none() {
+            return Ok(None);
+        }
+        let (client, _) = self.client().await?;
+        let key = format!(
+            "find|tv|{}|{}",
+            tvdb_id.unwrap_or_default(),
+            imdb_id.unwrap_or_default()
+        );
         self.cached(&key, Duration::hours(FIND_TTL_HOURS), || async {
-            let by_tvdb = client.find(&tvdb_id.to_string(), ExternalSource::Tvdb).await?;
-            if let Some(found) = by_tvdb.tv_results.first() {
-                return Ok(Some(found.id));
+            if let Some(tvdb_id) = tvdb_id {
+                let by_tvdb = client.find(&tvdb_id.to_string(), ExternalSource::Tvdb).await?;
+                if let Some(found) = by_tvdb.tv_results.first() {
+                    return Ok(Some(found.id));
+                }
             }
             let Some(imdb_id) = imdb_id else {
                 return Ok(None);
             };
             let by_imdb = client.find(imdb_id, ExternalSource::Imdb).await?;
             Ok(by_imdb.tv_results.first().map(|found| found.id))
+        })
+        .await
+    }
+
+    /// The TMDB id of a film from its IMDb id.
+    pub async fn movie_tmdb_id(&self, imdb_id: &str) -> Result<Option<i32>, CatalogError> {
+        if !is_imdb_id(imdb_id) {
+            return Ok(None);
+        }
+        let (client, _) = self.client().await?;
+        let key = format!("find|movie|{imdb_id}");
+        self.cached(&key, Duration::hours(FIND_TTL_HOURS), || async {
+            let by_imdb = client.find(imdb_id, ExternalSource::Imdb).await?;
+            Ok(by_imdb.movie_results.first().map(|found| found.id))
         })
         .await
     }

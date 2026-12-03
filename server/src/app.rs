@@ -22,6 +22,7 @@ use crate::{
     connectors,
     fiches::Fiches,
     http,
+    jellyfin_import::{ImportError, JellyfinImport},
     library::Library,
     proposals::Proposals,
     secrets::{CryptoError, MasterKey},
@@ -33,6 +34,8 @@ use crate::{
 /// Service checks shown on the status screen are reused for this long.
 const STATUS_TTL: Duration = Duration::from_secs(60);
 const DAILY: Duration = Duration::from_secs(24 * 60 * 60);
+/// How often the server looks whether an import of the watch history is due.
+const IMPORT_CHECK: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Debug, Error)]
 pub enum StartError {
@@ -58,6 +61,7 @@ pub struct AppInner {
     pub additions: Additions,
     pub proposals: Proposals,
     pub fiches: Fiches,
+    pub jellyfin_import: Arc<JellyfinImport>,
     pub tools: Arc<ToolBox>,
     pub agent: Arc<Agent>,
     pub server_id: String,
@@ -95,6 +99,8 @@ impl AppState {
             server_id.clone(),
         );
         let catalog = Catalog::new(db.clone(), settings.clone(), http.clone(), tmdb_base_url);
+        let fiches = Fiches::new(db.clone(), catalog.clone());
+        let import_http = http.clone();
         let library = Arc::new(Library::new(settings.clone(), http, Arc::new(catalog.clone())));
         // The agent side only gets the library as a reader: it has no way to add.
         let proposals = Proposals::new(db.clone(), catalog.clone(), settings.clone(), library.clone());
@@ -115,7 +121,14 @@ impl AppState {
             auth: Auth::new(db.clone(), config.dev),
             library,
             additions: Additions::new(db.clone()),
-            fiches: Fiches::new(db.clone(), catalog.clone()),
+            jellyfin_import: Arc::new(JellyfinImport::new(
+                settings.clone(),
+                import_http,
+                server_id.clone(),
+                catalog.clone(),
+                fiches.clone(),
+            )),
+            fiches,
             proposals,
             tools,
             agent,
@@ -199,6 +212,7 @@ pub async fn load_or_create_server_id(db: &Db) -> Result<String, sea_orm::DbErr>
 /// Serves the API until SIGTERM or Ctrl-C.
 pub async fn serve(state: AppState, listener: TcpListener) -> std::io::Result<()> {
     tokio::spawn(purge_daily(state.catalog.clone(), state.agent.clone()));
+    tokio::spawn(import_watch_history(state.jellyfin_import.clone()));
     serve_tools(&state).await?;
     let app = http::router(state).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app)
@@ -237,6 +251,23 @@ async fn purge_daily(catalog: Catalog, agent: Arc<Agent>) {
             Ok(0) => {}
             Ok(deleted) => tracing::info!(deleted, "old conversations purged"),
             Err(error) => tracing::warn!(%error, "could not purge the conversations"),
+        }
+    }
+}
+
+/// Imports the Jellyfin watch history when it is asked for, and whenever the last import
+/// is older than the interval of the settings. A failure is logged and tried again at
+/// the next pass: it never stops the server.
+async fn import_watch_history(import: Arc<JellyfinImport>) {
+    let mut passes = tokio::time::interval(IMPORT_CHECK);
+    loop {
+        let outcome = tokio::select! {
+            _ = passes.tick() => import.run_if_due().await,
+            () = import.requested() => import.run().await.map(Some),
+        };
+        match outcome {
+            Ok(_) | Err(ImportError::NotConnected) => {}
+            Err(error) => tracing::warn!(%error, "could not import the Jellyfin watch history"),
         }
     }
 }
