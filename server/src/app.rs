@@ -1,0 +1,185 @@
+//! Application state and start-up: database, master key, server identity, services.
+
+use std::{
+    net::SocketAddr,
+    ops::Deref,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use chrono::{DateTime, Utc};
+use sea_orm::{ActiveModelTrait, EntityTrait, Set};
+use thiserror::Error;
+use tokio::{net::TcpListener, sync::Mutex};
+
+use crate::{
+    auth::Auth,
+    config::Config,
+    connections::{Connections, ServicesStatus},
+    connectors, http,
+    secrets::{CryptoError, MasterKey},
+    settings::SettingsStore,
+    store::{self, DatabaseKind, Db, entities::server_identity},
+};
+
+/// Service checks shown on the status screen are reused for this long.
+const STATUS_TTL: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Error)]
+pub enum StartError {
+    #[error("database: {0}")]
+    Database(#[from] sea_orm::DbErr),
+    #[error(transparent)]
+    Crypto(#[from] CryptoError),
+    #[error("data directory: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("HTTP client: {0}")]
+    Http(#[from] reqwest::Error),
+}
+
+pub struct AppInner {
+    pub config: Config,
+    pub db: Db,
+    pub db_kind: DatabaseKind,
+    pub auth: Auth,
+    pub settings: SettingsStore,
+    pub connections: Connections,
+    pub server_id: String,
+    pub started_at: DateTime<Utc>,
+    status_cache: Mutex<Option<(Instant, ServicesStatus)>>,
+}
+
+#[derive(Clone)]
+pub struct AppState(Arc<AppInner>);
+
+impl Deref for AppState {
+    type Target = AppInner;
+
+    fn deref(&self) -> &AppInner {
+        &self.0
+    }
+}
+
+impl AppState {
+    /// Opens the database (applying migrations), loads the master key and prepares the
+    /// services. `tmdb_base_url` is TMDB's address, or a fake one in development.
+    pub async fn build(config: Config, tmdb_base_url: String) -> Result<Self, StartError> {
+        std::fs::create_dir_all(&config.data_dir)?;
+        let db_kind = DatabaseKind::from_url(&config.database_url)
+            .ok_or_else(|| sea_orm::DbErr::Custom("unsupported database URL".into()))?;
+        let db = store::connect(&config.database_url).await?;
+        let key = MasterKey::load_or_create(config.secret_key.as_deref(), &config.data_dir)?;
+        let server_id = load_or_create_server_id(&db).await?;
+        let settings = SettingsStore::new(db.clone(), key);
+        let connections = Connections::new(
+            settings.clone(),
+            connectors::http_client()?,
+            tmdb_base_url,
+            server_id.clone(),
+        );
+        Ok(Self(Arc::new(AppInner {
+            auth: Auth::new(db.clone(), config.dev),
+            config,
+            db,
+            db_kind,
+            settings,
+            connections,
+            server_id,
+            started_at: Utc::now(),
+            status_cache: Mutex::new(None),
+        })))
+    }
+
+    /// Status of the services, checked at most once a minute unless `refresh`.
+    pub async fn services_status(&self, refresh: bool) -> ServicesStatus {
+        let mut cache = self.status_cache.lock().await;
+        if !refresh
+            && let Some((at, status)) = cache.as_ref()
+            && at.elapsed() < STATUS_TTL
+        {
+            return status.clone();
+        }
+        let status = self.connections.statuses().await;
+        *cache = Some((Instant::now(), status.clone()));
+        status
+    }
+
+    /// Forgets the cached status, after a settings change.
+    pub async fn invalidate_status(&self) {
+        *self.status_cache.lock().await = None;
+    }
+
+    /// Shows a pairing code in the logs when no device is paired yet.
+    pub async fn announce_pairing_code(&self) -> Result<(), crate::auth::AuthError> {
+        if self.auth.has_active_devices().await? {
+            return Ok(());
+        }
+        if self.config.dev {
+            tracing::info!(
+                code = crate::auth::DEV_PAIRING_CODE,
+                "development pairing code (always accepted)"
+            );
+            return Ok(());
+        }
+        let code = self.auth.create_code("startup").await?;
+        let link = self
+            .config
+            .public_url
+            .as_deref()
+            .map(|url| http::pairing_link(url, &code.code));
+        tracing::info!(
+            code = %code.code,
+            expires_at = %code.expires_at.and_utc(),
+            link,
+            "no device is paired yet: enter this code in the Askarr app (valid 10 minutes, once)"
+        );
+        Ok(())
+    }
+}
+
+/// The installation's stable id, created on first start.
+pub async fn load_or_create_server_id(db: &Db) -> Result<String, sea_orm::DbErr> {
+    if let Some(row) = server_identity::Entity::find_by_id(1).one(db).await? {
+        return Ok(row.server_id);
+    }
+    let row = server_identity::ActiveModel {
+        id: Set(1),
+        server_id: Set(store::new_id()),
+        created_at: Set(store::now()),
+    }
+    .insert(db)
+    .await?;
+    Ok(row.server_id)
+}
+
+/// Serves the API until SIGTERM or Ctrl-C.
+pub async fn serve(state: AppState, listener: TcpListener) -> std::io::Result<()> {
+    let app = http::router(state).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
+    tracing::info!("shutting down");
+}

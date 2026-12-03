@@ -30,7 +30,7 @@ anglais destiné aux journaux et au débogage.
 
 | Statut | Usage |
 |---|---|
-| `400` | Corps invalide (`validation_failed`, avec le détail par champ) |
+| `400` | Corps invalide (`validation_failed`, avec le détail par champ) ; code d'appairage refusé (`pairing_code_invalid`) |
 | `401` | Jeton d'appareil absent, inconnu ou retiré |
 | `426` | Application trop ancienne pour ce serveur |
 | `404` | Ressource inconnue |
@@ -61,7 +61,12 @@ anglais destiné aux journaux et au débogage.
 4. Elle envoie le code à `POST /pairing` et reçoit son jeton, qu'elle range dans le
    coffre du système avec `serverId`.
 5. Le code est consommé. Après 5 essais faux, il est annulé ; les essais sont aussi
-   limités par adresse.
+   limités par adresse (5 par minute, puis `429 too_many_attempts`). Un code faux,
+   expiré, déjà utilisé ou annulé rend la même réponse, `400 pairing_code_invalid`, pour
+   ne rien apprendre à qui essaie. Un essai faux compte contre tous les codes en cours.
+
+Le serveur de développement (`askarr serve --dev`) accepte en plus le code fixe
+`ASKR-DEV2`, sans limite d'usage.
 
 Réponse de `POST /pairing` :
 
@@ -87,8 +92,8 @@ son jeton.
 | Méthode et chemin | Rôle |
 |---|---|
 | `GET /settings` | Tous les réglages, sans secret ; pour chaque secret, `{ "isSet": true }` |
-| `PATCH /settings/{section}` | Modifie une section (`general`, `tmdb`, `radarr`, `sonarr`, `agent`). Un secret envoyé est chiffré ; `null` l'efface |
-| `POST /connections/{service}/test` | `service` : `tmdb`, `radarr`, `sonarr`, `jellyfin`. Teste les valeurs envoyées, ou à défaut celles enregistrées. Rend `ok`, la version du service et un message |
+| `PATCH /settings/{section}` | Modifie une section (`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent`) par fusion (JSON Merge Patch) : seuls les champs envoyés changent, `null` remet la valeur par défaut. Le champ `apiKey` porte la clé de `tmdb`, `radarr` et `sonarr` : une chaîne est chiffrée, `null` l'efface. Pour `jellyfin`, seul `syncIntervalHours` se modifie ici. Une clé appartient à une adresse : changer l'adresse sans envoyer de clé efface la clé enregistrée. Rend tous les réglages |
+| `POST /connections/{service}/test` | `service` : `tmdb`, `radarr`, `sonarr`, `jellyfin`. Corps facultatif `url`, `apiKey` : teste ces valeurs sans les enregistrer, ou à défaut celles enregistrées. La clé enregistrée n'est jamais envoyée à une adresse fournie dans la requête : pour tester une autre adresse, il faut envoyer sa clé. Rend toujours `200` avec `ok`, la version du service, un message et, en cas d'échec, un code d'erreur (`radarr_unauthorized`, `sonarr_wrong_service`, `setting_missing`…) |
 | `GET /server/status` | État du serveur et options disponibles (voir ci-dessous) |
 | `GET /connections/{radarr\|sonarr}/options` | Profils de qualité et dossiers racine avec leur espace libre, lus en direct |
 | `POST /connections/jellyfin/connect` | Corps : `url`, `username`, `password`. Authentifie auprès de Jellyfin, garde le jeton, oublie le mot de passe |

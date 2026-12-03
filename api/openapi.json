@@ -1,0 +1,1633 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Askarr API",
+    "description": "API between the Askarr app and its server. Every route except `/server`, `/health` and `POST /pairing` needs a device token.",
+    "license": {
+      "name": "MIT"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/connections/jellyfin": {
+      "delete": {
+        "tags": [
+          "settings"
+        ],
+        "description": "Closes the Jellyfin session and forgets the token.",
+        "operationId": "jellyfin_disconnect",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JellyfinView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/jellyfin/connect": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "description": "Signs in to Jellyfin, keeps the access token and forgets the password.",
+        "operationId": "jellyfin_connect",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JellyfinConnectBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JellyfinView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`jellyfin_unauthorized`, `jellyfin_unreachable`, …",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/{service}/options": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "description": "Quality profiles and root folders with their free space, read live.",
+        "operationId": "arr_options",
+        "parameters": [
+          {
+            "name": "service",
+            "in": "path",
+            "description": "`radarr` or `sonarr`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrOptions"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`setting_missing`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "e.g. `radarr_unreachable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/{service}/test": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "description": "Tests a service with the values sent, or the stored ones. A failing service gives `ok: false`, not an error status.",
+        "operationId": "test_connection",
+        "parameters": [
+          {
+            "name": "service",
+            "in": "path",
+            "description": "`tmdb`, `radarr`, `sonarr` or `jellyfin`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Optional values to test instead of the stored ones",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ConnectionTestRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionTest"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/devices": {
+      "get": {
+        "tags": [
+          "pairing"
+        ],
+        "operationId": "list_devices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceList"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{id}": {
+      "delete": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "Revokes a device. Its token stops working at once.",
+        "operationId": "revoke_device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "pairing"
+        ],
+        "operationId": "rename_device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "Health probe of the server and its database. No token needed, no detail.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/pairing": {
+      "post": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "Exchanges a one-time pairing code for a device token.",
+        "operationId": "pair",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairingBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`pairing_code_invalid` or `validation_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_attempts`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/pairing/codes": {
+      "post": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "Creates a code to pair another device. Valid 10 minutes, once.",
+        "operationId": "create_code",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingCode"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/server": {
+      "get": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "Identifies the server. No token needed: the app calls it to check an address.",
+        "operationId": "server_info",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerInfo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/v1/server/status": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "operationId": "server_status",
+        "parameters": [
+          {
+            "name": "refresh",
+            "in": "query",
+            "description": "Check the services now instead of using the last check (at most a minute old).",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "description": "Every setting, without secrets: for each secret, only whether it is set.",
+        "operationId": "get_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings/{section}": {
+      "patch": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "patch_section",
+        "parameters": [
+          {
+            "name": "section",
+            "in": "path",
+            "description": "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin` or `agent`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "All settings after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AgentSettings": {
+        "type": "object",
+        "properties": {
+          "defaultProvider": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProviderId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "additionalProperties": false
+      },
+      "ArrOptions": {
+        "type": "object",
+        "description": "What the app shows when picking a quality profile and a root folder.",
+        "required": [
+          "qualityProfiles",
+          "rootFolders"
+        ],
+        "properties": {
+          "qualityProfiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QualityProfile"
+            }
+          },
+          "rootFolders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RootFolderOption"
+            }
+          }
+        }
+      },
+      "ConnectionTest": {
+        "type": "object",
+        "required": [
+          "ok",
+          "message"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stable code when `ok` is false, e.g. `radarr_unauthorized` or `setting_missing`."
+          },
+          "message": {
+            "type": "string",
+            "description": "English text for logs; the app translates `error`."
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Version reported by the service, when it has one."
+          }
+        }
+      },
+      "ConnectionTestRequest": {
+        "type": "object",
+        "description": "Values to test instead of the stored ones. Missing fields fall back to the settings.",
+        "properties": {
+          "apiKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "TMDB, Radarr or Sonarr key. Ignored for Jellyfin."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "DatabaseKind": {
+        "type": "string",
+        "enum": [
+          "sqlite",
+          "postgres",
+          "mysql"
+        ]
+      },
+      "Device": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "platform",
+          "appVersion",
+          "createdAt",
+          "lastSeenAt",
+          "current"
+        ],
+        "properties": {
+          "appVersion": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "True for the device making the request."
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastSeenAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          }
+        }
+      },
+      "DeviceList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Device"
+            }
+          }
+        }
+      },
+      "ErrorBody": {
+        "type": "object",
+        "description": "Body of every error response.",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          }
+        }
+      },
+      "ErrorDetail": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "details"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable code, used by the app as a translation key.",
+            "example": "radarr_unreachable"
+          },
+          "details": {
+            "type": "object",
+            "description": "Extra data, e.g. per-field validation errors."
+          },
+          "message": {
+            "type": "string",
+            "description": "English text for logs and debugging. Not shown to the user as is."
+          }
+        }
+      },
+      "GeneralSettings": {
+        "type": "object",
+        "properties": {
+          "conversationRetentionDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Conversations idle this long are deleted. 0 keeps them forever.",
+            "default": 90,
+            "maximum": 3650,
+            "minimum": 0
+          },
+          "dailyMessageLimit": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Messages per day for the whole installation.",
+            "default": 50,
+            "maximum": 10000,
+            "minimum": 1
+          },
+          "language": {
+            "$ref": "#/components/schemas/Language",
+            "description": "Language of the agent's answers.",
+            "default": "fr"
+          },
+          "proposalTtlDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Unconfirmed proposals expire after this many days.",
+            "default": 7,
+            "maximum": 90,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "Health": {
+        "type": "object",
+        "required": [
+          "status",
+          "database"
+        ],
+        "properties": {
+          "database": {
+            "type": "string",
+            "example": "ok"
+          },
+          "status": {
+            "type": "string",
+            "example": "ok"
+          }
+        }
+      },
+      "JellyfinConnectBody": {
+        "type": "object",
+        "description": "Jellyfin credentials. The password is used once and never stored.",
+        "required": [
+          "url",
+          "username",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "format": "password"
+          },
+          "url": {
+            "type": "string",
+            "example": "http://media:8096"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "JellyfinSettings": {
+        "type": "object",
+        "description": "Jellyfin is connected through `POST /connections/jellyfin/connect`; only the sync\ninterval is edited through `PATCH`.",
+        "properties": {
+          "lastSyncAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "default": null
+          },
+          "syncIntervalHours": {
+            "type": "integer",
+            "format": "int32",
+            "default": 6,
+            "maximum": 168,
+            "minimum": 1
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "userId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "userName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "additionalProperties": false
+      },
+      "JellyfinView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/JellyfinSettings"
+          },
+          {
+            "type": "object",
+            "required": [
+              "connected"
+            ],
+            "properties": {
+              "connected": {
+                "type": "boolean",
+                "description": "A Jellyfin access token is stored."
+              }
+            }
+          }
+        ]
+      },
+      "Language": {
+        "type": "string",
+        "enum": [
+          "fr",
+          "en"
+        ]
+      },
+      "Limits": {
+        "type": "object",
+        "required": [
+          "dailyMessageLimit",
+          "messagesToday"
+        ],
+        "properties": {
+          "dailyMessageLimit": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "messagesToday": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "PairedServer": {
+        "type": "object",
+        "required": [
+          "serverId",
+          "version"
+        ],
+        "properties": {
+          "serverId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "PairingBody": {
+        "type": "object",
+        "required": [
+          "code",
+          "deviceName",
+          "platform",
+          "appVersion"
+        ],
+        "properties": {
+          "appVersion": {
+            "type": "string",
+            "example": "1.0.0"
+          },
+          "code": {
+            "type": "string",
+            "description": "The 8-symbol code, with or without the dash.",
+            "example": "K7M2-9QXD"
+          },
+          "deviceName": {
+            "type": "string",
+            "example": "iPhone"
+          },
+          "platform": {
+            "$ref": "#/components/schemas/Platform"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PairingCode": {
+        "type": "object",
+        "required": [
+          "code",
+          "expiresAt",
+          "qrContent"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "K7M2-9QXD"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "qrContent": {
+            "type": "string",
+            "description": "Content of the QR code: `askarr://pair?url=<address>&code=<code>`."
+          }
+        }
+      },
+      "PairingResponse": {
+        "type": "object",
+        "required": [
+          "device",
+          "token",
+          "server"
+        ],
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/Device"
+          },
+          "server": {
+            "$ref": "#/components/schemas/PairedServer"
+          },
+          "token": {
+            "type": "string",
+            "description": "Device token. Returned once; store it in the system keychain."
+          }
+        }
+      },
+      "Platform": {
+        "type": "string",
+        "enum": [
+          "ios",
+          "android"
+        ]
+      },
+      "ProviderId": {
+        "type": "string",
+        "enum": [
+          "claude",
+          "openai"
+        ]
+      },
+      "ProviderStatus": {
+        "type": "object",
+        "required": [
+          "installed",
+          "connected"
+        ],
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "defaultModel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "installed": {
+            "type": "boolean",
+            "description": "The provider's program is present on the server."
+          },
+          "mode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Providers": {
+        "type": "object",
+        "required": [
+          "claude",
+          "openai"
+        ],
+        "properties": {
+          "claude": {
+            "$ref": "#/components/schemas/ProviderStatus"
+          },
+          "openai": {
+            "$ref": "#/components/schemas/ProviderStatus"
+          }
+        }
+      },
+      "QualityProfile": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "RadarrSettings": {
+        "type": "object",
+        "properties": {
+          "minFreeSpaceGb": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Additions are refused below this much free space.",
+            "default": 50,
+            "minimum": 0
+          },
+          "qualityProfileId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "default": null
+          },
+          "rootFolderPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "example": "http://media:7878"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RadarrView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RadarrSettings"
+          },
+          {
+            "type": "object",
+            "required": [
+              "apiKey"
+            ],
+            "properties": {
+              "apiKey": {
+                "$ref": "#/components/schemas/SecretState"
+              }
+            }
+          }
+        ]
+      },
+      "RenameBody": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RootFolderOption": {
+        "type": "object",
+        "required": [
+          "path",
+          "accessible"
+        ],
+        "properties": {
+          "accessible": {
+            "type": "boolean"
+          },
+          "freeSpaceGb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
+      "SecretState": {
+        "type": "object",
+        "description": "A secret is never returned; only whether it is set.",
+        "required": [
+          "isSet"
+        ],
+        "properties": {
+          "isSet": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ServerInfo": {
+        "type": "object",
+        "required": [
+          "serverId",
+          "version",
+          "minAppVersion"
+        ],
+        "properties": {
+          "minAppVersion": {
+            "type": "string"
+          },
+          "serverId": {
+            "type": "string",
+            "description": "Stable id of this installation. The app checks it before sending its token."
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "ServerOption": {
+        "type": "object",
+        "description": "An installation option, defined on the server and shown read-only by the app.",
+        "required": [
+          "id",
+          "enabled",
+          "definedBy",
+          "details"
+        ],
+        "properties": {
+          "definedBy": {
+            "type": "string",
+            "description": "Always `server`: the app cannot change it.",
+            "example": "server"
+          },
+          "details": {
+            "type": "object"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "example": "rag"
+          }
+        }
+      },
+      "ServerSection": {
+        "type": "object",
+        "required": [
+          "version",
+          "startedAt",
+          "minAppVersion",
+          "database"
+        ],
+        "properties": {
+          "database": {
+            "$ref": "#/components/schemas/DatabaseKind",
+            "description": "Kind of database only; never its address."
+          },
+          "minAppVersion": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "ServerStatus": {
+        "type": "object",
+        "required": [
+          "server",
+          "services",
+          "providers",
+          "options",
+          "limits"
+        ],
+        "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/Limits"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerOption"
+            }
+          },
+          "providers": {
+            "$ref": "#/components/schemas/Providers"
+          },
+          "server": {
+            "$ref": "#/components/schemas/ServerSection"
+          },
+          "services": {
+            "$ref": "#/components/schemas/ServicesStatus"
+          }
+        }
+      },
+      "ServiceStatus": {
+        "type": "object",
+        "required": [
+          "configured"
+        ],
+        "properties": {
+          "checkedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "configured": {
+            "type": "boolean",
+            "description": "Address and credentials are set."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stable error code when the check failed."
+          },
+          "freeSpaceGb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Free space of the configured root folder (Radarr, Sonarr).",
+            "minimum": 0
+          },
+          "lastSyncAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Last Jellyfin import."
+          },
+          "reachable": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`null` when not configured, so not checked."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ServicesStatus": {
+        "type": "object",
+        "required": [
+          "tmdb",
+          "radarr",
+          "sonarr",
+          "jellyfin"
+        ],
+        "properties": {
+          "jellyfin": {
+            "$ref": "#/components/schemas/ServiceStatus"
+          },
+          "radarr": {
+            "$ref": "#/components/schemas/ServiceStatus"
+          },
+          "sonarr": {
+            "$ref": "#/components/schemas/ServiceStatus"
+          },
+          "tmdb": {
+            "$ref": "#/components/schemas/ServiceStatus"
+          }
+        }
+      },
+      "SettingsPatch": {
+        "type": "object",
+        "description": "Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;\n`null` resets a field. For `tmdb`, `radarr` and `sonarr`, `apiKey` sets the key and\n`null` removes it. For `jellyfin`, only `syncIntervalHours` can be changed.",
+        "properties": {
+          "animeQualityProfileId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "animeRootFolderPath": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "apiKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "conversationRetentionDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "dailyMessageLimit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "defaultProvider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "minFreeSpaceGb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "proposalTtlDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "qualityProfileId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rootFolderPath": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "syncIntervalHours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SettingsView": {
+        "type": "object",
+        "required": [
+          "general",
+          "tmdb",
+          "radarr",
+          "sonarr",
+          "jellyfin",
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/AgentSettings"
+          },
+          "general": {
+            "$ref": "#/components/schemas/GeneralSettings"
+          },
+          "jellyfin": {
+            "$ref": "#/components/schemas/JellyfinView"
+          },
+          "radarr": {
+            "$ref": "#/components/schemas/RadarrView"
+          },
+          "sonarr": {
+            "$ref": "#/components/schemas/SonarrView"
+          },
+          "tmdb": {
+            "$ref": "#/components/schemas/TmdbView"
+          }
+        }
+      },
+      "SonarrSettings": {
+        "type": "object",
+        "properties": {
+          "animeQualityProfileId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Used for anime when set; otherwise `qualityProfileId`.",
+            "default": null
+          },
+          "animeRootFolderPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Used for anime when set; otherwise `rootFolderPath`.",
+            "default": null
+          },
+          "minFreeSpaceGb": {
+            "type": "integer",
+            "format": "int32",
+            "default": 50,
+            "minimum": 0
+          },
+          "qualityProfileId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "default": null
+          },
+          "rootFolderPath": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "example": "http://media:8989"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SonarrView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SonarrSettings"
+          },
+          {
+            "type": "object",
+            "required": [
+              "apiKey"
+            ],
+            "properties": {
+              "apiKey": {
+                "$ref": "#/components/schemas/SecretState"
+              }
+            }
+          }
+        ]
+      },
+      "TmdbSettings": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "TMDB language, e.g. `fr-FR`.",
+            "default": "fr-FR",
+            "example": "fr-FR"
+          },
+          "region": {
+            "type": "string",
+            "description": "Two-letter country code, e.g. `FR`.",
+            "default": "FR",
+            "example": "FR"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TmdbView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TmdbSettings"
+          },
+          {
+            "type": "object",
+            "required": [
+              "apiKey"
+            ],
+            "properties": {
+              "apiKey": {
+                "$ref": "#/components/schemas/SecretState"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "securitySchemes": {
+      "deviceToken": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "security": [
+    {
+      "deviceToken": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "pairing",
+      "description": "Server identity, pairing and devices"
+    },
+    {
+      "name": "settings",
+      "description": "Settings and connections to the services"
+    },
+    {
+      "name": "server",
+      "description": "Server status and installation options"
+    }
+  ]
+}

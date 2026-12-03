@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: server
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  server:
+    name: Server (fmt, clippy, tests on SQLite, OpenAPI)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # rust-toolchain.toml pins the version; rustup installs it on first use.
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --workspace -- -D warnings
+      - run: cargo test --workspace
+        # Includes the check that api/openapi.json matches the server.
+
+  databases:
+    name: API tests on ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: PostgreSQL
+            image: postgres:17-alpine
+            port: 5432
+            env: '{"POSTGRES_PASSWORD":"askarr"}'
+            url: postgres://postgres:askarr@127.0.0.1:5432/postgres
+          - name: MySQL
+            image: mysql:8.4
+            port: 3306
+            env: '{"MYSQL_ROOT_PASSWORD":"askarr"}'
+            url: mysql://root:askarr@127.0.0.1:3306/mysql
+          - name: MariaDB
+            image: mariadb:11.4
+            port: 3306
+            env: '{"MARIADB_ROOT_PASSWORD":"askarr"}'
+            url: mysql://root:askarr@127.0.0.1:3306/mysql
+    services:
+      db:
+        image: ${{ matrix.image }}
+        env: ${{ fromJSON(matrix.env) }}
+        ports:
+          - ${{ matrix.port }}:${{ matrix.port }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - name: Build the tests while the database starts
+        run: cargo test --test api --no-run
+      - name: Wait for the database
+        shell: bash
+        run: |
+          for i in $(seq 1 60); do
+            (echo > /dev/tcp/127.0.0.1/${{ matrix.port }}) 2>/dev/null && sleep 5 && exit 0
+            sleep 2
+          done
+          exit 1
+      - run: cargo test --test api
+        env:
+          ASKARR_TEST_DATABASE_URL: ${{ matrix.url }}
+
+  deny:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: server/Cargo.toml
+
+  image:
+    name: Server image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

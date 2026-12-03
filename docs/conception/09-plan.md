@@ -18,6 +18,14 @@ ou non.
 | n° 3 | Réussi |
 | n° 4 | À faire avec les deux téléphones |
 
+**Étape 1, partie serveur — 2026-12-03** : faite (`server/`, `docker/`, `justfile`,
+intégration continue). Appairage, appareils, réglages chiffrés, test des connexions
+TMDB, Radarr, Sonarr et Jellyfin, état du serveur, description OpenAPI
+(`api/openapi.json`), serveur de développement sans compte tiers. Les mêmes tests
+d'API passent sur SQLite, PostgreSQL 17, MySQL 8.4 et MariaDB 11.4. Reste pour l'étape 1
+: l'application Expo (appairage, assistant, réglages, écran « Serveur », deux langues)
+et ses types générés.
+
 ### Essai n° 1 — Claude Code piloté depuis Rust, dans un conteneur
 
 Un petit programme Rust lance `claude -p` et lit sa sortie. Questions :

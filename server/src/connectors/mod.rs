@@ -1,0 +1,254 @@
+//! Clients for TMDB, Radarr, Sonarr and Jellyfin.
+//!
+//! Connectors hold no business rule. Each one translates the service's answers into
+//! Askarr types and turns failures into a typed [`ConnectorError`] named after the
+//! service (docs/conception/06-connecteurs.md, section 1).
+
+pub mod arr;
+pub mod jellyfin;
+pub mod tmdb;
+
+use std::time::{Duration, Instant};
+
+use reqwest::{RequestBuilder, Response, StatusCode, redirect::Policy};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use thiserror::Error;
+use utoipa::ToSchema;
+
+/// Timeout of a read call.
+pub const READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// Timeout of a call that changes something (an addition, a login).
+pub const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Service {
+    Tmdb,
+    Radarr,
+    Sonarr,
+    Jellyfin,
+}
+
+impl Service {
+    pub const ALL: [Service; 4] = [Service::Tmdb, Service::Radarr, Service::Sonarr, Service::Jellyfin];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Service::Tmdb => "tmdb",
+            Service::Radarr => "radarr",
+            Service::Sonarr => "sonarr",
+            Service::Jellyfin => "jellyfin",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.as_str() == raw)
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Service::Tmdb => "TMDB",
+            Service::Radarr => "Radarr",
+            Service::Sonarr => "Sonarr",
+            Service::Jellyfin => "Jellyfin",
+        }
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum ConnectorError {
+    #[error("{} did not respond: {detail}", service.display_name())]
+    Unreachable { service: Service, detail: String },
+    #[error("{} refused the credentials", service.display_name())]
+    Unauthorized { service: Service },
+    #[error("{} has no such resource", service.display_name())]
+    NotFound { service: Service },
+    #[error("{} returned an unexpected response: {detail}", service.display_name())]
+    InvalidResponse { service: Service, detail: String },
+    #[error("the address does not point to {} (found {found:?})", service.display_name())]
+    WrongService { service: Service, found: String },
+}
+
+impl ConnectorError {
+    pub fn service(&self) -> Service {
+        match self {
+            Self::Unreachable { service, .. }
+            | Self::Unauthorized { service }
+            | Self::NotFound { service }
+            | Self::InvalidResponse { service, .. }
+            | Self::WrongService { service, .. } => *service,
+        }
+    }
+
+    /// Stable error code, e.g. `radarr_unreachable`.
+    pub fn code(&self) -> String {
+        let suffix = match self {
+            Self::Unreachable { .. } => "unreachable",
+            Self::Unauthorized { .. } => "unauthorized",
+            Self::NotFound { .. } => "not_found",
+            Self::InvalidResponse { .. } => "invalid_response",
+            Self::WrongService { .. } => "wrong_service",
+        };
+        format!("{}_{suffix}", self.service().as_str())
+    }
+}
+
+/// The HTTP client shared by every connector. Redirects are not followed: a service
+/// that redirects is misconfigured, and following could send an API key elsewhere.
+pub fn http_client() -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .redirect(Policy::none())
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(READ_TIMEOUT)
+        .user_agent(concat!("Askarr/", env!("CARGO_PKG_VERSION")))
+        .build()
+}
+
+/// Joins a base URL from the settings (which may carry a path, e.g. `/radarr`) and an
+/// API path.
+pub(crate) fn join(base: &str, path: &str) -> String {
+    format!("{}{}", base.trim_end_matches('/'), path)
+}
+
+/// Sends a read request. Retries once on a network failure or a 502/503/504, never on
+/// anything else. `path` is logged; the URL is not, since TMDB v3 keys travel in it.
+pub(crate) async fn send_read(
+    service: Service,
+    path: &str,
+    build: impl Fn() -> RequestBuilder,
+) -> Result<Response, ConnectorError> {
+    let mut last_error = String::new();
+    for attempt in 0..2 {
+        let started = Instant::now();
+        match build().send().await {
+            Ok(response) => {
+                log_call(service, path, Some(response.status()), started);
+                let retryable = matches!(
+                    response.status(),
+                    StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT
+                );
+                if retryable && attempt == 0 {
+                    last_error = format!("HTTP {}", response.status());
+                    continue;
+                }
+                return Ok(response);
+            }
+            Err(err) => {
+                log_call(service, path, None, started);
+                last_error = describe(&err);
+            }
+        }
+    }
+    Err(ConnectorError::Unreachable {
+        service,
+        detail: last_error,
+    })
+}
+
+/// Sends a request that changes something. Never retried.
+pub(crate) async fn send_write(
+    service: Service,
+    path: &str,
+    request: RequestBuilder,
+) -> Result<Response, ConnectorError> {
+    let started = Instant::now();
+    let result = request.timeout(WRITE_TIMEOUT).send().await;
+    log_call(service, path, result.as_ref().ok().map(Response::status), started);
+    result.map_err(|err| ConnectorError::Unreachable {
+        service,
+        detail: describe(&err),
+    })
+}
+
+/// Checks the status, then decodes the JSON body.
+pub(crate) async fn read_json<T: DeserializeOwned>(
+    service: Service,
+    response: Response,
+) -> Result<T, ConnectorError> {
+    let response = check_status(service, response)?;
+    response
+        .json::<T>()
+        .await
+        .map_err(|err| ConnectorError::InvalidResponse {
+            service,
+            detail: describe(&err),
+        })
+}
+
+pub(crate) fn check_status(service: Service, response: Response) -> Result<Response, ConnectorError> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
+    }
+    Err(match status {
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => ConnectorError::Unauthorized { service },
+        StatusCode::NOT_FOUND => ConnectorError::NotFound { service },
+        s if s.is_server_error() => ConnectorError::Unreachable {
+            service,
+            detail: format!("HTTP {s}"),
+        },
+        s if s.is_redirection() => ConnectorError::InvalidResponse {
+            service,
+            detail: format!("HTTP {s} redirect; check the address"),
+        },
+        s => ConnectorError::InvalidResponse {
+            service,
+            detail: format!("HTTP {s}"),
+        },
+    })
+}
+
+fn log_call(service: Service, path: &str, status: Option<StatusCode>, started: Instant) {
+    tracing::debug!(
+        service = service.as_str(),
+        path,
+        status = status.map(|s| s.as_u16()),
+        duration_ms = started.elapsed().as_millis() as u64,
+        "external call"
+    );
+}
+
+/// Error text without the URL, which may hold a TMDB v3 key.
+fn describe(err: &reqwest::Error) -> String {
+    let kind = if err.is_timeout() {
+        "timed out"
+    } else if err.is_connect() {
+        "connection failed"
+    } else if err.is_decode() {
+        "could not decode the response"
+    } else if err.is_body() {
+        "could not read the response"
+    } else {
+        "request failed"
+    };
+    kind.to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn join_keeps_base_path() {
+        assert_eq!(join("http://h:7878/", "/api/v3/x"), "http://h:7878/api/v3/x");
+        assert_eq!(join("http://h/radarr", "/api/v3/x"), "http://h/radarr/api/v3/x");
+    }
+
+    #[test]
+    fn error_codes_are_stable() {
+        let e = ConnectorError::Unreachable {
+            service: Service::Radarr,
+            detail: String::new(),
+        };
+        assert_eq!(e.code(), "radarr_unreachable");
+        assert_eq!(
+            ConnectorError::Unauthorized {
+                service: Service::Tmdb
+            }
+            .code(),
+            "tmdb_unauthorized"
+        );
+        assert_eq!(Service::parse("sonarr"), Some(Service::Sonarr));
+        assert_eq!(Service::parse("plex"), None);
+    }
+}

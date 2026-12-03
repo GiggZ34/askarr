@@ -27,7 +27,7 @@ Le schéma s'en tient à ce que les trois bases font de la même façon.
 | Besoin | Choix |
 |---|---|
 | Identifiants | UUID v7 en texte de 36 caractères |
-| Dates | Horodatage UTC ; SeaORM choisit le type de chaque base |
+| Dates | Date et heure UTC sans fuseau (`DATETIME` en MySQL, `timestamp` en PostgreSQL, texte en SQLite) ; le serveur écrit toujours de l'UTC. Pas de `TIMESTAMP` MySQL, limité à 2038 |
 | Listes et objets (genres, réglages) | JSON rangé dans une colonne de texte, lu et validé par le serveur |
 | Valeurs à choix fermé (états, types) | Texte court ; la liste des valeurs permises est contrôlée par le serveur, pas par une contrainte de la base |
 | Colonnes indexées ou uniques | Texte de longueur bornée (MySQL ne sait pas indexer un texte sans limite) |
