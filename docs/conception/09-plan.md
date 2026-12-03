@@ -160,7 +160,20 @@ profil de goûts et ses deux outils.
 quelle note il a reçue, et les consignes demandent d'écarter les titres déjà vus. Vérifié
 avec le faux fournisseur et les vrais outils ; pas encore rejoué avec un vrai modèle.
 **L'étape 4 est terminée côté code.** Restent à vérifier : les séries sur un vrai
-Jellyfin, Android, et les scénarios de l'agent qui s'appuient sur les goûts.
+Jellyfin et Android.
+
+**Étape 4, goûts avec un vrai modèle — 2026-12-04** : trois demandes rejouées avec Claude
+Code 2.1.330, modèle Haiku, sur le vrai TMDB, avec huit fiches d'essai (cinq films de
+science-fiction notés 8 ou 9, deux films d'horreur notés 2 et 3, un film vu sans note).
+
+| Demande | Résultat |
+|---|---|
+| « Propose-moi un film pour ce soir, selon mes goûts. » | L'agent lit les goûts puis l'historique, cherche, et propose 4 films (Moon, Eternal Sunshine of the Spotless Mind, Le Prestige, Spider-Man : New Generation). Chaque raison cite un titre noté. Aucun titre déjà vu, aucun film d'horreur. 12 s |
+| « Un film de science-fiction culte des années 90, plutôt cyberpunk. » | 5 propositions (Dark City, Strange Days, eXistenZ, Johnny Mnemonic, Total Recall). L'agent dit avoir écarté Matrix et Ghost in the Shell, déjà vus. 15 s |
+| « Qu'est-ce que j'ai regardé dernièrement ? » | Un seul outil, l'historique ; la liste des huit titres avec leur note, sans proposition. 4 s |
+
+Une limite vue à cet essai : pour une fiche sans date de visionnage, l'historique donne
+le jour où la fiche a changé, et le modèle le présente comme le jour de la note.
 
 ### Essai n° 1 — Claude Code piloté depuis Rust, dans un conteneur
 
