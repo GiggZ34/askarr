@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 724" role="img" aria-labelledby="archTitle archDesc" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="11">
+  <title id="archTitle">Architecture d'Askarr</title>
+  <desc id="archDesc">L'application mobile parle au serveur Askarr par HTTP avec un jeton d'appareil. Le serveur contient l'agent, la bibliothèque, les fiches, le catalogue, les programmes Claude Code et Codex et l'option de recherche dans les avis. Il appelle Radarr, Sonarr et Jellyfin sur le réseau de la maison, et TMDB, Anthropic, OpenAI, Voyage AI ou Mistral sur Internet. Seule une confirmation de l'utilisateur déclenche un ajout dans Radarr ou Sonarr.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .t { fill: #1f2933; }
+    .m { fill: #52606d; }
+    .h { font-weight: 600; font-size: 12.5px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; }
+    .box { fill: #ffffff; stroke: #9aa5b1; stroke-width: 1; }
+    .srv { fill: #f5f7fa; stroke: #7b8794; stroke-width: 1.2; }
+    .zone { fill: #f5f7fa; stroke: #cbd2d9; stroke-width: 1; }
+    .opt { stroke-dasharray: 5 4; }
+    .ln { fill: none; stroke: #3e4c59; stroke-width: 1.4; }
+    .ro { fill: none; stroke: #7b8794; stroke-width: 1.3; stroke-dasharray: 4 3; }
+    .add { fill: none; stroke: #c2410c; stroke-width: 1.8; }
+    .addt { fill: #c2410c; font-weight: 600; }
+    .mk { fill: #3e4c59; }
+    .mkr { fill: #7b8794; }
+    .mka { fill: #c2410c; }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0 0 L8 4 L0 8 z"/></marker>
+    <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path class="mkr" d="M0 0 L8 4 L0 8 z"/></marker>
+    <marker id="aa" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path class="mka" d="M0 0 L8 4 L0 8 z"/></marker>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="760" height="724"/>
+
+  <!-- Téléphone -->
+  <rect class="box" x="60" y="10" width="460" height="90" rx="10"/>
+  <text class="t h" x="76" y="32">Application mobile</text>
+  <text class="m" x="76" y="50">iOS et Android (Expo, TypeScript) · Discussion, Recherche, Fiches, Réglages</text>
+  <text class="m" x="76" y="67">Garde seulement : adresse du serveur, jeton d'appareil, langue</text>
+  <text class="m" x="76" y="84">Charge les affiches directement chez TMDB</text>
+
+  <!-- Liaison téléphone – serveur -->
+  <text class="t" x="412" y="126">HTTP + flux d'événements</text>
+  <text class="t" x="412" y="142">jeton d'appareil</text>
+  <text class="m" x="412" y="158">Wi-Fi de la maison ou Tailscale</text>
+  <text class="m" x="388" y="134" text-anchor="end">Appairage par code</text>
+  <text class="m" x="388" y="150" text-anchor="end">à usage unique</text>
+
+  <!-- Serveur -->
+  <rect class="srv" x="10" y="175" width="560" height="507" rx="12"/>
+  <text class="t h" x="25" y="197">Serveur Askarr</text>
+  <text class="m" x="124" y="197">un conteneur chez toi · Rust</text>
+
+  <rect class="box" x="25" y="210" width="530" height="36" rx="6"/>
+  <text class="t h" x="290" y="233" text-anchor="middle">API · jetons d'appareil · flux d'événements</text>
+
+  <path class="ln" d="M400 104 L400 206" marker-start="url(#a)" marker-end="url(#a)"/>
+
+  <!-- API vers agent -->
+  <path class="ln" d="M137 246 L137 286" marker-end="url(#a)"/>
+  <text class="m" x="147" y="271">message</text>
+
+  <!-- Confirmation vers bibliothèque -->
+  <path class="add" d="M428 246 L428 286" marker-end="url(#aa)"/>
+  <text class="addt" x="438" y="271">ajout, après confirmation</text>
+
+  <!-- Agent -->
+  <rect class="box" x="25" y="290" width="225" height="262" rx="8"/>
+  <text class="t h" x="39" y="311">Agent</text>
+  <text class="m" x="39" y="327">discussions et propositions</text>
+  <rect class="zone" x="37" y="338" width="201" height="150" rx="6"/>
+  <text class="t" x="49" y="356" font-weight="600">Outils donnés au modèle</text>
+  <text class="t mono" x="49" y="376">search_titles</text>
+  <text class="t mono" x="49" y="392">get_title</text>
+  <text class="t mono" x="49" y="408">check_library</text>
+  <text class="t mono" x="49" y="424">get_taste_profile</text>
+  <text class="t mono" x="49" y="440">get_watch_history</text>
+  <text class="t mono" x="49" y="456">search_reviews (si RAG)</text>
+  <text class="t mono" x="49" y="472">propose_titles (5 au plus)</text>
+  <text class="addt" x="39" y="508">Aucun outil d'ajout</text>
+  <text class="m" x="39" y="525">Il enregistre des propositions ;</text>
+  <text class="m" x="39" y="540">l'utilisateur confirme.</text>
+
+  <!-- Agent vers modules -->
+  <path class="ro" d="M250 315 L296 315" marker-end="url(#ar)"/>
+  <path class="ro" d="M250 377 L296 377" marker-end="url(#ar)"/>
+  <path class="ro" d="M250 465 L296 465" marker-end="url(#ar)"/>
+  <path class="ln" d="M250 527 L296 527" marker-end="url(#a)"/>
+
+  <!-- Modules -->
+  <rect class="box" x="300" y="290" width="255" height="50" rx="8"/>
+  <text class="t h" x="314" y="311">Bibliothèque</text>
+  <text class="m" x="314" y="328">état des titres · ajout</text>
+
+  <rect class="box" x="300" y="352" width="255" height="50" rx="8"/>
+  <text class="t h" x="314" y="373">Fiches et goûts</text>
+  <text class="m" x="314" y="390">import de l'historique, en tâche de fond</text>
+
+  <rect class="box" x="300" y="440" width="255" height="50" rx="8"/>
+  <text class="t h" x="314" y="461">Catalogue</text>
+  <text class="m" x="314" y="478">recherche et détail des titres</text>
+
+  <rect class="box" x="300" y="502" width="255" height="50" rx="8"/>
+  <text class="t h" x="314" y="523">Claude Code · Codex</text>
+  <text class="m" x="314" y="540">programmes d'agent, outils d'origine retirés</text>
+
+  <rect class="box opt" x="300" y="564" width="255" height="50" rx="8"/>
+  <text class="t h" x="314" y="585">Recherche dans les avis (RAG)</text>
+  <text class="m" x="314" y="602">option définie sur le serveur</text>
+
+  <rect class="box" x="25" y="632" width="530" height="36" rx="6"/>
+  <text class="t h" x="39" y="655">Base de données</text>
+  <text class="m" x="152" y="655">SQLite par défaut, PostgreSQL ou MySQL · fiches, discussions, vecteurs</text>
+
+  <!-- Réseau de la maison -->
+  <rect class="zone" x="600" y="262" width="156" height="150" rx="10"/>
+  <text class="m" x="610" y="279" font-weight="600">Réseau de la maison</text>
+  <rect class="box" x="610" y="290" width="136" height="50" rx="8"/>
+  <text class="t h" x="620" y="311">Radarr · Sonarr</text>
+  <text class="m" x="620" y="328">films et séries</text>
+  <rect class="box" x="610" y="352" width="136" height="50" rx="8"/>
+  <text class="t h" x="620" y="373">Jellyfin</text>
+  <text class="m" x="620" y="390">historique vu</text>
+
+  <!-- Internet -->
+  <rect class="zone" x="600" y="418" width="156" height="206" rx="10"/>
+  <text class="m" x="610" y="434" font-weight="600">Internet</text>
+  <rect class="box" x="610" y="440" width="136" height="50" rx="8"/>
+  <text class="t h" x="620" y="461">TMDB</text>
+  <text class="m" x="620" y="478">titres, affiches</text>
+  <rect class="box" x="610" y="502" width="136" height="50" rx="8"/>
+  <text class="t h" x="620" y="523">Anthropic · OpenAI</text>
+  <text class="m" x="620" y="540">abonnement ou clé</text>
+  <rect class="box opt" x="610" y="564" width="136" height="50" rx="8"/>
+  <text class="t h" x="620" y="585">Voyage AI · Mistral</text>
+  <text class="m" x="620" y="602">vecteurs (option)</text>
+
+  <!-- Modules vers services -->
+  <path class="ln" d="M555 307 L606 307" marker-end="url(#a)"/>
+  <path class="add" d="M555 324 L606 324" marker-end="url(#aa)"/>
+  <path class="ln" d="M555 377 L606 377" marker-end="url(#a)"/>
+  <path class="ln" d="M555 465 L606 465" marker-end="url(#a)"/>
+  <path class="ln" d="M555 527 L606 527" marker-end="url(#a)"/>
+  <path class="ln opt" d="M555 589 L606 589" marker-end="url(#a)"/>
+
+  <!-- Légende -->
+  <path class="add" d="M25 704 L61 704" marker-end="url(#aa)"/>
+  <text class="t" x="70" y="708">ajout dans Radarr ou Sonarr</text>
+  <path class="ro" d="M262 704 L298 704" marker-end="url(#ar)"/>
+  <text class="t" x="307" y="708">lecture seule</text>
+  <path class="ln" d="M412 704 L448 704" marker-end="url(#a)"/>
+  <text class="t" x="457" y="708">appel</text>
+  <rect class="box opt" x="524" y="696" width="30" height="16" rx="4"/>
+  <text class="t" x="562" y="708">option</text>
+</svg>

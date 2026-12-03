@@ -1,0 +1,66 @@
+//! OpenAPI description of the API, the source of the app's TypeScript types.
+//! Written to `api/openapi.json` by `askarr openapi`; a test keeps that file current.
+
+use utoipa::{
+    Modify, OpenApi,
+    openapi::security::{Http, HttpAuthScheme, SecurityScheme},
+};
+
+use super::{pairing, settings, status};
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Askarr API",
+        description = "API between the Askarr app and its server. Every route except `/server`, `/health` and `POST /pairing` needs a device token.",
+        license(name = "MIT"),
+    ),
+    paths(
+        pairing::server_info,
+        pairing::health,
+        pairing::pair,
+        pairing::create_code,
+        pairing::list_devices,
+        pairing::rename_device,
+        pairing::revoke_device,
+        settings::get_settings,
+        settings::patch_section,
+        settings::test_connection,
+        settings::arr_options,
+        settings::jellyfin_connect,
+        settings::jellyfin_disconnect,
+        status::server_status,
+    ),
+    components(schemas(crate::error::ErrorBody)),
+    modifiers(&DeviceToken),
+    security(("deviceToken" = [])),
+    tags(
+        (name = "pairing", description = "Server identity, pairing and devices"),
+        (name = "settings", description = "Settings and connections to the services"),
+        (name = "server", description = "Server status and installation options"),
+    )
+)]
+pub struct ApiDoc;
+
+struct DeviceToken;
+
+impl Modify for DeviceToken {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        let components = openapi.components.get_or_insert_with(Default::default);
+        components.add_security_scheme(
+            "deviceToken",
+            SecurityScheme::Http(Http::new(HttpAuthScheme::Bearer)),
+        );
+    }
+}
+
+/// The description as pretty JSON with a final newline, as stored in the repository.
+pub fn openapi_json() -> String {
+    let mut doc = ApiDoc::openapi();
+    doc.info.version = super::SERVER_VERSION.to_owned();
+    let mut json = doc
+        .to_pretty_json()
+        .unwrap_or_else(|_| unreachable!("the OpenAPI document serializes"));
+    json.push('\n');
+    json
+}

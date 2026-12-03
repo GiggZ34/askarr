@@ -1,0 +1,80 @@
+//! HTTP API under `/api/v1` (docs/conception/05-api.md).
+
+pub mod extract;
+pub mod openapi;
+pub mod pairing;
+pub mod settings;
+pub mod status;
+
+use axum::{
+    Router,
+    extract::DefaultBodyLimit,
+    middleware::{from_fn, from_fn_with_state},
+    routing::{delete, get, patch, post},
+};
+use tower_http::trace::TraceLayer;
+
+use crate::{app::AppState, error::ApiError};
+
+pub const API_PREFIX: &str = "/api/v1";
+pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Oldest app version this server accepts. Raised only for a breaking change.
+pub const MIN_APP_VERSION: &str = "0.1.0";
+const MAX_BODY_BYTES: usize = 64 * 1024;
+
+pub fn min_app_version() -> semver::Version {
+    semver::Version::parse(MIN_APP_VERSION).unwrap_or_else(|_| unreachable!("valid constant"))
+}
+
+/// `askarr://pair?url=<address>&code=<code>`, the content of a pairing QR code.
+pub fn pairing_link(address: &str, code: &str) -> String {
+    let mut link = url::Url::parse("askarr://pair").unwrap_or_else(|_| unreachable!("valid constant"));
+    link.query_pairs_mut()
+        .append_pair("url", address)
+        .append_pair("code", code);
+    link.to_string()
+}
+
+pub fn router(state: AppState) -> Router {
+    let public = Router::new()
+        .route("/server", get(pairing::server_info))
+        .route("/health", get(pairing::health))
+        .route("/pairing", post(pairing::pair));
+
+    let protected = Router::new()
+        .route("/pairing/codes", post(pairing::create_code))
+        .route("/devices", get(pairing::list_devices))
+        .route(
+            "/devices/{id}",
+            patch(pairing::rename_device).delete(pairing::revoke_device),
+        )
+        .route("/settings", get(settings::get_settings))
+        .route("/settings/{section}", patch(settings::patch_section))
+        .route("/connections/{service}/test", post(settings::test_connection))
+        .route("/connections/{service}/options", get(settings::arr_options))
+        .route("/connections/jellyfin/connect", post(settings::jellyfin_connect))
+        .route("/connections/jellyfin", delete(settings::jellyfin_disconnect))
+        .route("/server/status", get(status::server_status))
+        .route_layer(from_fn_with_state(state.clone(), extract::require_device));
+
+    Router::new()
+        .nest(API_PREFIX, public.merge(protected))
+        .fallback(|| async { ApiError::not_found("Route") })
+        .layer(from_fn(extract::check_app_version))
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pairing_link_encodes_the_address() {
+        assert_eq!(
+            pairing_link("http://media:5056", "K7M2-9QXD"),
+            "askarr://pair?url=http%3A%2F%2Fmedia%3A5056&code=K7M2-9QXD"
+        );
+    }
+}

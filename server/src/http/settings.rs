@@ -1,0 +1,282 @@
+//! Settings and connections (docs/conception/05-api.md, section 3).
+
+use axum::{
+    Json,
+    body::Bytes,
+    extract::{Path, State},
+};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use super::extract::{ApiJson, CurrentDevice};
+use crate::{
+    app::AppState,
+    connections::{ArrOptions, ConnectionTest, ConnectionTestRequest},
+    connectors::{Service, arr::ArrKind},
+    error::{ApiError, ApiResult, ErrorBody},
+    settings::{
+        AgentSettings, GeneralSettings, JellyfinSettings, RadarrSettings, Section, SettingsStore,
+        SonarrSettings, TmdbSettings, secret_names,
+    },
+};
+
+/// A secret is never returned; only whether it is set.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretState {
+    pub is_set: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TmdbView {
+    #[serde(flatten)]
+    pub settings: TmdbSettings,
+    pub api_key: SecretState,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RadarrView {
+    #[serde(flatten)]
+    pub settings: RadarrSettings,
+    pub api_key: SecretState,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SonarrView {
+    #[serde(flatten)]
+    pub settings: SonarrSettings,
+    pub api_key: SecretState,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct JellyfinView {
+    #[serde(flatten)]
+    pub settings: JellyfinSettings,
+    /// A Jellyfin access token is stored.
+    pub connected: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SettingsView {
+    pub general: GeneralSettings,
+    pub tmdb: TmdbView,
+    pub radarr: RadarrView,
+    pub sonarr: SonarrView,
+    pub jellyfin: JellyfinView,
+    pub agent: AgentSettings,
+}
+
+/// Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;
+/// `null` resets a field. For `tmdb`, `radarr` and `sonarr`, `apiKey` sets the key and
+/// `null` removes it. For `jellyfin`, only `syncIntervalHours` can be changed.
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // Documentation only: the body is handled as a merge patch.
+pub struct SettingsPatch {
+    pub language: Option<String>,
+    pub daily_message_limit: Option<u32>,
+    pub conversation_retention_days: Option<u32>,
+    pub proposal_ttl_days: Option<u32>,
+    pub region: Option<String>,
+    pub url: Option<String>,
+    pub api_key: Option<String>,
+    pub quality_profile_id: Option<i32>,
+    pub root_folder_path: Option<String>,
+    pub anime_quality_profile_id: Option<i32>,
+    pub anime_root_folder_path: Option<String>,
+    pub min_free_space_gb: Option<u32>,
+    pub sync_interval_hours: Option<u32>,
+    pub default_provider: Option<String>,
+}
+
+/// Jellyfin credentials. The password is used once and never stored.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JellyfinConnectBody {
+    #[schema(example = "http://media:8096")]
+    pub url: String,
+    pub username: String,
+    #[schema(format = Password)]
+    pub password: String,
+}
+
+async fn view(settings: &SettingsStore) -> ApiResult<SettingsView> {
+    let is_set = |name: &'static str| async move {
+        settings
+            .secret_is_set(name)
+            .await
+            .map(|is_set| SecretState { is_set })
+    };
+    Ok(SettingsView {
+        general: settings.load().await?,
+        tmdb: TmdbView {
+            settings: settings.load().await?,
+            api_key: is_set(secret_names::TMDB_API_KEY).await?,
+        },
+        radarr: RadarrView {
+            settings: settings.load().await?,
+            api_key: is_set(secret_names::RADARR_API_KEY).await?,
+        },
+        sonarr: SonarrView {
+            settings: settings.load().await?,
+            api_key: is_set(secret_names::SONARR_API_KEY).await?,
+        },
+        jellyfin: jellyfin_view(settings, settings.load().await?).await?,
+        agent: settings.load().await?,
+    })
+}
+
+async fn jellyfin_view(settings: &SettingsStore, section: JellyfinSettings) -> ApiResult<JellyfinView> {
+    Ok(JellyfinView {
+        settings: section,
+        connected: settings
+            .secret_is_set(secret_names::JELLYFIN_ACCESS_TOKEN)
+            .await?,
+    })
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/settings", tag = "settings",
+    description = "Every setting, without secrets: for each secret, only whether it is set.",
+    responses((status = 200, body = SettingsView), (status = 401, body = ErrorBody))
+)]
+pub async fn get_settings(
+    State(state): State<AppState>,
+    _device: CurrentDevice,
+) -> ApiResult<Json<SettingsView>> {
+    Ok(Json(view(&state.settings).await?))
+}
+
+#[utoipa::path(
+    patch, path = "/api/v1/settings/{section}", tag = "settings",
+    params(("section" = String, Path, description = "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin` or `agent`")),
+    request_body = SettingsPatch,
+    responses(
+        (status = 200, body = SettingsView, description = "All settings after the change"),
+        (status = 400, body = ErrorBody, description = "`validation_failed`"),
+        (status = 404, body = ErrorBody),
+    )
+)]
+pub async fn patch_section(
+    State(state): State<AppState>,
+    CurrentDevice(device): CurrentDevice,
+    Path(section): Path<String>,
+    ApiJson(patch): ApiJson<serde_json::Value>,
+) -> ApiResult<Json<SettingsView>> {
+    let settings = &state.settings;
+    match section.as_str() {
+        "general" => apply::<GeneralSettings>(settings, patch).await?,
+        "tmdb" => apply::<TmdbSettings>(settings, patch).await?,
+        "radarr" => apply::<RadarrSettings>(settings, patch).await?,
+        "sonarr" => apply::<SonarrSettings>(settings, patch).await?,
+        "jellyfin" => apply::<JellyfinSettings>(settings, patch).await?,
+        "agent" => apply::<AgentSettings>(settings, patch).await?,
+        _ => return Err(ApiError::not_found("Settings section")),
+    }
+    tracing::info!(section, device_id = %device.id, "settings changed");
+    state.invalidate_status().await;
+    Ok(Json(view(settings).await?))
+}
+
+async fn apply<S: Section>(settings: &SettingsStore, patch: serde_json::Value) -> ApiResult<()> {
+    settings.patch::<S>(patch).await?;
+    Ok(())
+}
+
+fn parse_service(raw: &str) -> ApiResult<Service> {
+    Service::parse(raw).ok_or_else(|| ApiError::not_found("Service"))
+}
+
+fn parse_arr(raw: &str) -> ApiResult<ArrKind> {
+    match parse_service(raw)? {
+        Service::Radarr => Ok(ArrKind::Radarr),
+        Service::Sonarr => Ok(ArrKind::Sonarr),
+        _ => Err(ApiError::not_found("Service")),
+    }
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/connections/{service}/test", tag = "settings",
+    description = "Tests a service with the values sent, or the stored ones. A failing service gives `ok: false`, not an error status.",
+    params(("service" = String, Path, description = "`tmdb`, `radarr`, `sonarr` or `jellyfin`")),
+    request_body(content = Option<ConnectionTestRequest>, description = "Optional values to test instead of the stored ones"),
+    responses((status = 200, body = ConnectionTest), (status = 400, body = ErrorBody), (status = 404, body = ErrorBody))
+)]
+pub async fn test_connection(
+    State(state): State<AppState>,
+    _device: CurrentDevice,
+    Path(service): Path<String>,
+    body: Bytes,
+) -> ApiResult<Json<ConnectionTest>> {
+    let service = parse_service(&service)?;
+    let request = if body.iter().all(u8::is_ascii_whitespace) {
+        ConnectionTestRequest::default()
+    } else {
+        serde_json::from_slice(&body)
+            .map_err(|e| ApiError::validation("body", crate::settings::serde_message(&e)))?
+    };
+    Ok(Json(state.connections.test(service, request).await?))
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/connections/{service}/options", tag = "settings",
+    description = "Quality profiles and root folders with their free space, read live.",
+    params(("service" = String, Path, description = "`radarr` or `sonarr`")),
+    responses(
+        (status = 200, body = ArrOptions),
+        (status = 422, body = ErrorBody, description = "`setting_missing`"),
+        (status = 502, body = ErrorBody, description = "e.g. `radarr_unreachable`"),
+    )
+)]
+pub async fn arr_options(
+    State(state): State<AppState>,
+    _device: CurrentDevice,
+    Path(service): Path<String>,
+) -> ApiResult<Json<ArrOptions>> {
+    let kind = parse_arr(&service)?;
+    Ok(Json(state.connections.arr_options(kind).await?))
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/connections/jellyfin/connect", tag = "settings",
+    description = "Signs in to Jellyfin, keeps the access token and forgets the password.",
+    request_body = JellyfinConnectBody,
+    responses(
+        (status = 200, body = JellyfinView),
+        (status = 400, body = ErrorBody),
+        (status = 502, body = ErrorBody, description = "`jellyfin_unauthorized`, `jellyfin_unreachable`, …"),
+    )
+)]
+pub async fn jellyfin_connect(
+    State(state): State<AppState>,
+    _device: CurrentDevice,
+    ApiJson(body): ApiJson<JellyfinConnectBody>,
+) -> ApiResult<Json<JellyfinView>> {
+    if body.username.trim().is_empty() {
+        return Err(ApiError::validation("username", "required"));
+    }
+    let section = state
+        .connections
+        .jellyfin_connect(&body.url, body.username.trim(), &body.password)
+        .await?;
+    state.invalidate_status().await;
+    Ok(Json(jellyfin_view(&state.settings, section).await?))
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/connections/jellyfin", tag = "settings",
+    description = "Closes the Jellyfin session and forgets the token.",
+    responses((status = 200, body = JellyfinView))
+)]
+pub async fn jellyfin_disconnect(
+    State(state): State<AppState>,
+    _device: CurrentDevice,
+) -> ApiResult<Json<JellyfinView>> {
+    let section = state.connections.jellyfin_disconnect().await?;
+    state.invalidate_status().await;
+    Ok(Json(jellyfin_view(&state.settings, section).await?))
+}

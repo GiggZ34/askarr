@@ -1,0 +1,19 @@
+//! Database migrations for Askarr.
+//!
+//! Every migration must run unchanged on SQLite, PostgreSQL and MySQL/MariaDB: only
+//! portable column types are used (see docs/conception/04-donnees.md, "Règles pour rester
+//! portable"). Indexed text columns always have a bounded length because MySQL cannot
+//! index unbounded text.
+
+pub use sea_orm_migration::prelude::*;
+
+mod m20261203_000001_access_and_settings;
+
+pub struct Migrator;
+
+#[async_trait::async_trait]
+impl MigratorTrait for Migrator {
+    fn migrations() -> Vec<Box<dyn MigrationTrait>> {
+        vec![Box::new(m20261203_000001_access_and_settings::Migration)]
+    }
+}

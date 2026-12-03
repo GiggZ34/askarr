@@ -1,0 +1,272 @@
+# API
+
+API entre l'application mobile et le serveur. Préfixe : `/api/v1`. Corps en JSON.
+
+Le serveur (Rust) est la référence : il produit la description OpenAPI de ses routes et
+de ses événements à partir de ses propres types. Les types TypeScript de l'application
+sont générés depuis cette description ; l'intégration continue échoue s'ils ne sont plus
+à jour.
+
+## 1. Règles communes
+
+### Authentification
+
+- Chaque téléphone appairé détient un **jeton d'appareil** opaque (32 octets aléatoires),
+  envoyé par `Authorization: Bearer <jeton>`.
+- Pas de cookie, pas de mot de passe.
+- Sans jeton valide, ou avec le jeton d'un appareil retiré : `401`. L'application
+  revient alors à l'écran d'appairage.
+- Chaque requête porte `X-Askarr-App-Version`. Si la version est trop ancienne pour le
+  serveur : `426 app_too_old`.
+
+### Erreurs
+
+```json
+{ "error": { "code": "radarr_unreachable", "message": "Radarr did not respond.", "details": {} } }
+```
+
+`code` est stable et sert de clé de traduction côté client ; `message` est un texte en
+anglais destiné aux journaux et au débogage.
+
+| Statut | Usage |
+|---|---|
+| `400` | Corps invalide (`validation_failed`, avec le détail par champ) ; code d'appairage refusé (`pairing_code_invalid`) |
+| `401` | Jeton d'appareil absent, inconnu ou retiré |
+| `426` | Application trop ancienne pour ce serveur |
+| `404` | Ressource inconnue |
+| `409` | État incompatible (`already_in_library`, `proposal_expired`, `turn_in_progress`) |
+| `422` | Règle refusée (`not_enough_disk_space`, `setting_missing`) |
+| `429` | Limite atteinte (`daily_limit_reached`, `too_many_attempts`) |
+| `502` | Un service externe a échoué (`radarr_unreachable`, `tmdb_unauthorized`, …) |
+
+## 2. Appairage et appareils
+
+| Méthode et chemin | Rôle |
+|---|---|
+| `GET /server` | Sans authentification. Rend `serverId`, `version`, `minAppVersion`. Sert à vérifier que l'adresse saisie est bien un serveur Askarr |
+| `POST /pairing` | Sans authentification. Corps : `code`, `deviceName`, `platform`, `appVersion`. Rend le jeton d'appareil, une seule fois |
+| `POST /pairing/codes` | Depuis un appareil déjà appairé : crée un code pour en appairer un autre. Rend `code`, `expiresAt` et le contenu du code QR |
+| `GET /devices` | Appareils appairés, avec leur dernière activité |
+| `PATCH /devices/{id}` | Renomme un appareil |
+| `DELETE /devices/{id}` | Retire un appareil ; son jeton cesse de fonctionner aussitôt |
+| `GET /health` | État du serveur. Sans authentification, sans détail sensible |
+
+### Déroulé de l'appairage
+
+1. Le serveur crée un code : au premier démarrage (affiché dans ses journaux), par la
+   commande `askarr pair`, ou à la demande d'un appareil déjà appairé.
+2. Le code fait 8 caractères, sans lettres ni chiffres ambigus, par exemple `K7M2-9QXD`.
+   Il vaut 10 minutes et ne sert qu'une fois.
+3. L'application saisit l'adresse du serveur et appelle `GET /server`.
+4. Elle envoie le code à `POST /pairing` et reçoit son jeton, qu'elle range dans le
+   coffre du système avec `serverId`.
+5. Le code est consommé. Après 5 essais faux, il est annulé ; les essais sont aussi
+   limités par adresse (5 par minute, puis `429 too_many_attempts`). Un code faux,
+   expiré, déjà utilisé ou annulé rend la même réponse, `400 pairing_code_invalid`, pour
+   ne rien apprendre à qui essaie. Un essai faux compte contre tous les codes en cours.
+
+Le serveur de développement (`askarr serve --dev`) accepte en plus le code fixe
+`ASKR-DEV2`, sans limite d'usage.
+
+Réponse de `POST /pairing` :
+
+```json
+{
+  "device": { "id": "…", "name": "iPhone", "platform": "ios" },
+  "token": "…",
+  "server": { "serverId": "…", "version": "1.0.0" }
+}
+```
+
+**Code QR** : il contient `askarr://pair?url=<adresse>&code=<code>`. Un appareil déjà
+appairé l'affiche avec l'adresse qu'il utilise lui-même. La commande `askarr pair`
+l'affiche dans le terminal quand la variable `ASKARR_PUBLIC_URL` est définie ; sinon elle
+n'affiche que le code, et l'adresse se saisit à la main.
+
+**Changement de serveur** : si `serverId` ne correspond plus à celui que le téléphone a
+enregistré, l'application le signale et demande un nouvel appairage au lieu d'envoyer
+son jeton.
+
+## 3. Paramètres et connexions
+
+| Méthode et chemin | Rôle |
+|---|---|
+| `GET /settings` | Tous les réglages, sans secret ; pour chaque secret, `{ "isSet": true }` |
+| `PATCH /settings/{section}` | Modifie une section (`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent`) par fusion (JSON Merge Patch) : seuls les champs envoyés changent, `null` remet la valeur par défaut. Le champ `apiKey` porte la clé de `tmdb`, `radarr` et `sonarr` : une chaîne est chiffrée, `null` l'efface. Pour `jellyfin`, seul `syncIntervalHours` se modifie ici. Une clé appartient à une adresse : changer l'adresse sans envoyer de clé efface la clé enregistrée. Rend tous les réglages |
+| `POST /connections/{service}/test` | `service` : `tmdb`, `radarr`, `sonarr`, `jellyfin`. Corps facultatif `url`, `apiKey` : teste ces valeurs sans les enregistrer, ou à défaut celles enregistrées. La clé enregistrée n'est jamais envoyée à une adresse fournie dans la requête : pour tester une autre adresse, il faut envoyer sa clé. Rend toujours `200` avec `ok`, la version du service, un message et, en cas d'échec, un code d'erreur (`radarr_unauthorized`, `sonarr_wrong_service`, `setting_missing`…) |
+| `GET /server/status` | État du serveur et options disponibles (voir ci-dessous) |
+| `GET /connections/{radarr\|sonarr}/options` | Profils de qualité et dossiers racine avec leur espace libre, lus en direct |
+| `POST /connections/jellyfin/connect` | Corps : `url`, `username`, `password`. Authentifie auprès de Jellyfin, garde le jeton, oublie le mot de passe |
+| `DELETE /connections/jellyfin` | Ferme la session Jellyfin et efface le jeton |
+| `GET /providers` | Pour chaque fournisseur : installé, version, mode, connecté ou non, modèle par défaut |
+| `PATCH /providers/{claude\|openai}` | Mode, clé d'API, modèle par défaut, effort |
+| `POST /providers/{id}/check` | Vérifie la connexion par un tour minimal |
+| `GET /providers/{id}/models` | Modèles proposés par le fournisseur |
+| `GET /usage?from=&to=` | Consommation par jour |
+| `DELETE /data/personal` | Efface fiches, discussions et vecteurs. Corps : `confirm: "DELETE"` ; l'application demande une confirmation explicite avant |
+
+### État du serveur
+
+`GET /server/status` alimente l'écran « Serveur » de l'application. Il ne rend aucun
+secret.
+
+```json
+{
+  "server": { "version": "1.0.0", "startedAt": "2026-12-02T18:00:00Z", "minAppVersion": "1.0.0", "database": "sqlite" },
+  "services": {
+    "tmdb":     { "configured": true, "reachable": true, "checkedAt": "…" },
+    "radarr":   { "configured": true, "reachable": true, "version": "7.0.3", "freeSpaceGb": 494, "checkedAt": "…" },
+    "sonarr":   { "configured": true, "reachable": false, "error": "sonarr_unreachable", "checkedAt": "…" },
+    "jellyfin": { "configured": true, "reachable": true, "version": "12.4.0", "lastSyncAt": "…" }
+  },
+  "providers": {
+    "claude": { "installed": true, "connected": true, "mode": "subscription", "defaultModel": "claude-opus-5-5" },
+    "openai": { "installed": true, "connected": false, "mode": null, "defaultModel": null }
+  },
+  "options": [
+    {
+      "id": "rag",
+      "enabled": true,
+      "definedBy": "server",
+      "details": { "provider": "voyage", "model": "…", "indexedReviews": 132, "pendingReviews": 0 },
+      "error": null
+    }
+  ],
+  "limits": { "dailyMessageLimit": 50, "messagesToday": 7 }
+}
+```
+
+- L'état des services est vérifié au plus une fois par minute ; l'application peut
+  forcer une vérification avec `?refresh=true`.
+- `options` est une liste : l'application affiche toute option déclarée, avec un libellé
+  générique si elle ne la connaît pas encore.
+- `definedBy: "server"` signifie que l'option ne se change pas depuis l'application.
+- Une option désactivée est rendue avec `enabled: false`, pour que l'application puisse
+  dire qu'elle existe et comment l'activer.
+
+## 4. Titres et bibliothèque
+
+| Méthode et chemin | Rôle |
+|---|---|
+| `GET /titles/search?q=&type=&page=` | Recherche TMDB à la main. Chaque résultat porte son état en bibliothèque et sa fiche éventuelle |
+| `GET /titles/{mediaType}/{tmdbId}` | Détail d'un titre, état, fiche |
+| `POST /library/additions` | Ajout à la main. Corps : `mediaType`, `tmdbId` |
+| `GET /library/additions?page=` | Journal des ajouts |
+
+Forme d'un titre dans les réponses :
+
+```json
+{
+  "mediaType": "tv",
+  "tmdbId": 30991,
+  "title": "Cowboy Bebop",
+  "originalTitle": "カウボーイビバップ",
+  "year": 1998,
+  "isAnime": true,
+  "genres": ["Animation", "Science-Fiction"],
+  "seasons": 1,
+  "episodes": 26,
+  "tmdbRating": 8.5,
+  "posterUrl": "https://image.tmdb.org/t/p/w342/….jpg",
+  "overview": "…",
+  "library": { "status": "absent", "progress": null },
+  "fiche": null
+}
+```
+
+`library.status` : `absent`, `available`, `downloading`, `wanted`, `unknown` (service
+injoignable).
+
+## 5. Discussions
+
+| Méthode et chemin | Rôle |
+|---|---|
+| `GET /conversations?page=` | Liste, la plus récente d'abord |
+| `POST /conversations` | Crée une discussion vide. Corps optionnel : `provider`, `model` |
+| `GET /conversations/{id}` | Messages, activité des outils, propositions avec leur état courant |
+| `DELETE /conversations/{id}` | Supprime la discussion et sa session d'agent |
+| `POST /conversations/{id}/messages` | Envoie un message. **La réponse est un flux d'événements** |
+| `POST /conversations/{id}/cancel` | Interrompt le tour en cours |
+
+### Flux d'un tour
+
+`POST /conversations/{id}/messages` avec `{ "text": "…" }` répond en
+`text/event-stream`. L'application le lit avec le `fetch` d'Expo.
+
+| Événement | Données | Sens |
+|---|---|---|
+| `message.started` | `userMessageId`, `assistantMessageId` | Le tour commence |
+| `text.delta` | `text` | Morceau de texte à ajouter à la réponse |
+| `tool.started` | `callId`, `name` | Un outil démarre ; l'application affiche un libellé traduit selon `name` |
+| `tool.finished` | `callId`, `ok`, `summary` | L'outil a fini |
+| `proposals` | `items` : propositions complètes (titre, raison, rang, état) | Remplace toute série déjà reçue dans ce tour |
+| `message.completed` | `usage` | Fin normale |
+| `message.failed` | `code`, `retryable` | Fin en erreur ; le texte et les propositions déjà reçus restent valables |
+
+Un commentaire vide est envoyé toutes les 15 secondes pour garder la connexion ouverte.
+
+Si la connexion tombe pendant un tour, ou si l'application passe en arrière-plan, le
+tour continue côté serveur. Au retour, l'application recharge
+`GET /conversations/{id}` : le message y figure avec `status: "streaming"` puis son état
+final. Pas de reprise de flux dans la première version **[Proposé]**.
+
+Refus avant le flux : `409 turn_in_progress`, `429 daily_limit_reached`,
+`422 setting_missing` (aucun fournisseur connecté).
+
+## 6. Propositions
+
+| Méthode et chemin | Rôle |
+|---|---|
+| `GET /proposals/{id}` | État courant |
+| `POST /proposals/{id}/confirm` | **Ajoute le titre.** Sans corps |
+| `POST /proposals/{id}/dismiss` | Écarte la proposition |
+
+Réponse de `confirm` :
+
+```json
+{
+  "proposal": { "id": "…", "status": "added" },
+  "addition": { "service": "sonarr", "serviceId": 12, "monitored": "firstSeason" }
+}
+```
+
+Contrôles de `confirm`, dans l'ordre ; le premier qui échoue arrête tout :
+
+1. la proposition existe, est `proposed` ou `failed`, et n'est pas expirée → sinon `409` ;
+2. le service visé est réglé (adresse, clé, profil, dossier) → sinon `422 setting_missing` ;
+3. le titre est toujours absent → sinon `409 already_in_library`, et la proposition passe
+   à l'état constaté ;
+4. l'espace libre du dossier dépasse le seuil → sinon `422 not_enough_disk_space` ;
+5. pour une série, l'identifiant TVDB est trouvé → sinon `422 tvdb_id_missing` ;
+6. l'ajout est envoyé ; le résultat est écrit dans `additions`.
+
+`POST /library/additions` applique les contrôles 2 à 6.
+
+Une proposition ne porte qu'un identifiant : le client ne peut pas changer le titre, le
+profil ou le dossier au moment de confirmer.
+
+## 7. Fiches
+
+| Méthode et chemin | Rôle |
+|---|---|
+| `GET /fiches?type=&rated=&sort=&page=` | Liste |
+| `GET /fiches/{id}` | Détail |
+| `PUT /titles/{mediaType}/{tmdbId}/fiche` | Crée ou met à jour. Corps : `rating` (0 à 10 par pas de 0,5, ou `null`), `review`, `watchedAt` |
+| `DELETE /fiches/{id}` | Supprime |
+| `POST /jellyfin/sync` | Lance un import ; rend le nombre de fiches créées et mises à jour |
+| `GET /taste-profile` | Le profil de goûts tel que l'agent le reçoit |
+| `POST /rag/reindex` | Recalcule tous les vecteurs. `422 option_disabled` si le RAG n'est pas activé sur le serveur |
+
+`GET /taste-profile` montre à l'utilisateur exactement ce que l'agent lit sur lui.
+
+## 8. Évolution
+
+Une application installée depuis un magasin ne se met pas à jour en même temps que le
+serveur. L'API doit donc rester compatible avec les versions d'application encore en
+circulation.
+
+- Le serveur annonce `minAppVersion` ; il n'est relevé que pour une rupture.
+- Le préfixe `/v1` ne change que pour une rupture.
+- Un champ ajouté n'est pas une rupture : les clients ignorent les champs inconnus.
+- Un nouveau type d'événement dans le flux n'est pas une rupture : les clients ignorent
+  les événements inconnus.

@@ -1,0 +1,279 @@
+//! Server identity, health, pairing and devices (docs/conception/05-api.md, section 2).
+
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode, header::HOST},
+};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use super::extract::{ApiJson, ClientIp, CurrentDevice};
+use crate::{
+    app::AppState,
+    auth::PairingRequest,
+    error::{ApiResult, ErrorBody},
+    store::entities::device,
+};
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerInfo {
+    /// Stable id of this installation. The app checks it before sending its token.
+    pub server_id: String,
+    pub version: String,
+    pub min_app_version: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Health {
+    #[schema(example = "ok")]
+    pub status: String,
+    #[schema(example = "ok")]
+    pub database: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Platform {
+    Ios,
+    Android,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PairingBody {
+    /// The 8-symbol code, with or without the dash.
+    #[schema(example = "K7M2-9QXD")]
+    pub code: String,
+    #[schema(example = "iPhone")]
+    pub device_name: String,
+    pub platform: Platform,
+    #[schema(example = "1.0.0")]
+    pub app_version: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+    pub platform: String,
+    pub app_version: String,
+    pub created_at: DateTime<Utc>,
+    pub last_seen_at: DateTime<Utc>,
+    /// True for the device making the request.
+    pub current: bool,
+}
+
+impl Device {
+    fn from_model(model: device::Model, current_id: Option<&str>) -> Self {
+        Self {
+            current: current_id == Some(model.id.as_str()),
+            id: model.id,
+            name: model.name,
+            platform: model.platform,
+            app_version: model.app_version,
+            created_at: model.created_at.and_utc(),
+            last_seen_at: model.last_seen_at.and_utc(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PairedServer {
+    pub server_id: String,
+    pub version: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PairingResponse {
+    pub device: Device,
+    /// Device token. Returned once; store it in the system keychain.
+    pub token: String,
+    pub server: PairedServer,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingCode {
+    #[schema(example = "K7M2-9QXD")]
+    pub code: String,
+    pub expires_at: DateTime<Utc>,
+    /// Content of the QR code: `askarr://pair?url=<address>&code=<code>`.
+    pub qr_content: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RenameBody {
+    pub name: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DeviceList {
+    pub items: Vec<Device>,
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/server", tag = "pairing",
+    description = "Identifies the server. No token needed: the app calls it to check an address.",
+    security(()),
+    responses((status = 200, body = ServerInfo))
+)]
+pub async fn server_info(State(state): State<AppState>) -> Json<ServerInfo> {
+    Json(ServerInfo {
+        server_id: state.server_id.clone(),
+        version: super::SERVER_VERSION.to_owned(),
+        min_app_version: super::MIN_APP_VERSION.to_owned(),
+    })
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/health", tag = "pairing",
+    description = "Health probe of the server and its database. No token needed, no detail.",
+    security(()),
+    responses((status = 200, body = Health), (status = 503, body = Health))
+)]
+pub async fn health(State(state): State<AppState>) -> (StatusCode, Json<Health>) {
+    match state.db.ping().await {
+        Ok(()) => (
+            StatusCode::OK,
+            Json(Health {
+                status: "ok".into(),
+                database: "ok".into(),
+            }),
+        ),
+        Err(e) => {
+            tracing::error!(error = %e, "database ping failed");
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(Health {
+                    status: "degraded".into(),
+                    database: "unreachable".into(),
+                }),
+            )
+        }
+    }
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/pairing", tag = "pairing",
+    description = "Exchanges a one-time pairing code for a device token.",
+    security(()),
+    request_body = PairingBody,
+    responses(
+        (status = 200, body = PairingResponse),
+        (status = 400, body = ErrorBody, description = "`pairing_code_invalid` or `validation_failed`"),
+        (status = 429, body = ErrorBody, description = "`too_many_attempts`"),
+    )
+)]
+pub async fn pair(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    ApiJson(body): ApiJson<PairingBody>,
+) -> ApiResult<Json<PairingResponse>> {
+    let platform = match body.platform {
+        Platform::Ios => "ios",
+        Platform::Android => "android",
+    };
+    let (device, token) = state
+        .auth
+        .pair(
+            PairingRequest {
+                code: body.code,
+                device_name: body.device_name,
+                platform: platform.to_owned(),
+                app_version: body.app_version,
+            },
+            ip,
+        )
+        .await?;
+    tracing::info!(device_id = %device.id, platform, "device paired");
+    Ok(Json(PairingResponse {
+        device: Device::from_model(device, None),
+        token,
+        server: PairedServer {
+            server_id: state.server_id.clone(),
+            version: super::SERVER_VERSION.to_owned(),
+        },
+    }))
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/pairing/codes", tag = "pairing",
+    description = "Creates a code to pair another device. Valid 10 minutes, once.",
+    responses((status = 200, body = PairingCode), (status = 401, body = ErrorBody))
+)]
+pub async fn create_code(
+    State(state): State<AppState>,
+    CurrentDevice(current): CurrentDevice,
+    headers: HeaderMap,
+) -> ApiResult<Json<PairingCode>> {
+    let code = state.auth.create_code(&current.id).await?;
+    tracing::info!(device_id = %current.id, "pairing code created by a device");
+    // The address the phone itself uses, unless the server knows its public address.
+    let address = state.config.public_url.clone().unwrap_or_else(|| {
+        let host = headers
+            .get(HOST)
+            .and_then(|h| h.to_str().ok())
+            .unwrap_or("localhost");
+        format!("http://{host}")
+    });
+    Ok(Json(PairingCode {
+        qr_content: super::pairing_link(&address, &code.code),
+        code: code.code,
+        expires_at: code.expires_at.and_utc(),
+    }))
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/devices", tag = "pairing",
+    responses((status = 200, body = DeviceList), (status = 401, body = ErrorBody))
+)]
+pub async fn list_devices(
+    State(state): State<AppState>,
+    CurrentDevice(current): CurrentDevice,
+) -> ApiResult<Json<DeviceList>> {
+    let devices = state.auth.list_devices().await?;
+    Ok(Json(DeviceList {
+        items: devices
+            .into_iter()
+            .map(|d| Device::from_model(d, Some(&current.id)))
+            .collect(),
+    }))
+}
+
+#[utoipa::path(
+    patch, path = "/api/v1/devices/{id}", tag = "pairing",
+    params(("id" = String, Path)),
+    request_body = RenameBody,
+    responses((status = 200, body = Device), (status = 404, body = ErrorBody))
+)]
+pub async fn rename_device(
+    State(state): State<AppState>,
+    CurrentDevice(current): CurrentDevice,
+    Path(id): Path<String>,
+    ApiJson(body): ApiJson<RenameBody>,
+) -> ApiResult<Json<Device>> {
+    let device = state.auth.rename_device(&id, &body.name).await?;
+    Ok(Json(Device::from_model(device, Some(&current.id))))
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/devices/{id}", tag = "pairing",
+    description = "Revokes a device. Its token stops working at once.",
+    params(("id" = String, Path)),
+    responses((status = 204), (status = 404, body = ErrorBody))
+)]
+pub async fn revoke_device(
+    State(state): State<AppState>,
+    CurrentDevice(current): CurrentDevice,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
+    state.auth.revoke_device(&id).await?;
+    tracing::info!(device_id = %id, by = %current.id, "device revoked");
+    Ok(StatusCode::NO_CONTENT)
+}

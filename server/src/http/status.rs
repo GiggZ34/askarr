@@ -1,0 +1,151 @@
+//! `GET /server/status`: what the app's "Server" screen shows. No secret, no address.
+
+use axum::{
+    Json,
+    extract::{Query, State},
+};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+
+use super::extract::CurrentDevice;
+use crate::{
+    app::AppState,
+    config::RagConfig,
+    connections::ServicesStatus,
+    error::{ApiResult, ErrorBody},
+    settings::GeneralSettings,
+    store::DatabaseKind,
+};
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerSection {
+    pub version: String,
+    pub started_at: DateTime<Utc>,
+    pub min_app_version: String,
+    /// Kind of database only; never its address.
+    pub database: DatabaseKind,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderStatus {
+    /// The provider's program is present on the server.
+    pub installed: bool,
+    pub connected: bool,
+    pub mode: Option<String>,
+    pub default_model: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Providers {
+    pub claude: ProviderStatus,
+    pub openai: ProviderStatus,
+}
+
+/// An installation option, defined on the server and shown read-only by the app.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerOption {
+    #[schema(example = "rag")]
+    pub id: String,
+    pub enabled: bool,
+    /// Always `server`: the app cannot change it.
+    #[schema(example = "server")]
+    pub defined_by: String,
+    #[schema(value_type = Object)]
+    pub details: serde_json::Value,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Limits {
+    pub daily_message_limit: u32,
+    pub messages_today: u32,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ServerStatus {
+    pub server: ServerSection,
+    pub services: ServicesStatus,
+    pub providers: Providers,
+    pub options: Vec<ServerOption>,
+    pub limits: Limits,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+pub struct StatusQuery {
+    /// Check the services now instead of using the last check (at most a minute old).
+    pub refresh: Option<bool>,
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/server/status", tag = "server",
+    params(StatusQuery),
+    responses((status = 200, body = ServerStatus), (status = 401, body = ErrorBody))
+)]
+pub async fn server_status(
+    State(state): State<AppState>,
+    _device: CurrentDevice,
+    Query(query): Query<StatusQuery>,
+) -> ApiResult<Json<ServerStatus>> {
+    let services = state.services_status(query.refresh.unwrap_or(false)).await;
+    let general = state.settings.load::<GeneralSettings>().await?;
+    Ok(Json(ServerStatus {
+        server: ServerSection {
+            version: super::SERVER_VERSION.to_owned(),
+            started_at: state.started_at,
+            min_app_version: super::MIN_APP_VERSION.to_owned(),
+            database: state.db_kind,
+        },
+        services,
+        providers: Providers {
+            claude: provider("claude"),
+            openai: provider("codex"),
+        },
+        options: vec![rag_option(&state.config.rag)],
+        limits: Limits {
+            daily_message_limit: general.daily_message_limit,
+            // Messages arrive with the agent (step 3).
+            messages_today: 0,
+        },
+    }))
+}
+
+/// Providers are wired in step 3; until then only the program's presence is known.
+fn provider(binary: &str) -> ProviderStatus {
+    ProviderStatus {
+        installed: binary_on_path(binary),
+        connected: false,
+        mode: None,
+        default_model: None,
+    }
+}
+
+fn rag_option(rag: &RagConfig) -> ServerOption {
+    let (enabled, details) = match rag {
+        RagConfig::Disabled => (false, serde_json::json!({})),
+        RagConfig::Enabled { provider, model, .. } => (
+            true,
+            serde_json::json!({ "provider": provider.as_str(), "model": model }),
+        ),
+    };
+    ServerOption {
+        id: "rag".into(),
+        enabled,
+        defined_by: "server".into(),
+        details,
+        error: None,
+    }
+}
+
+fn binary_on_path(name: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|paths| {
+        std::env::split_paths(&paths).any(|dir| {
+            let candidate = dir.join(name);
+            candidate.is_file()
+        })
+    })
+}
