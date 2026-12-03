@@ -30,7 +30,8 @@ export default function TabsLayout() {
         sceneStyle: { backgroundColor: colors.background },
       }}
     >
-      <Tabs.Screen name="index" options={{ title: t('tabs.search'), tabBarIcon: tabIcon('search') }} />
+      <Tabs.Screen name="index" options={{ title: t('tabs.discussion'), tabBarIcon: tabIcon('chat') }} />
+      <Tabs.Screen name="search" options={{ title: t('tabs.search'), tabBarIcon: tabIcon('search') }} />
       <Tabs.Screen name="settings" options={{ title: t('tabs.settings'), tabBarIcon: tabIcon('sliders') }} />
     </Tabs>
   );

@@ -1,0 +1,102 @@
+import { useTranslation } from 'react-i18next';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import type { Schemas } from '@/api/client';
+import { Star } from '@/components/icons';
+import { LibraryBadge } from '@/features/titles/library-state';
+import { titleMeta } from '@/features/titles/media';
+import { Poster } from '@/features/titles/poster';
+import { currentLanguage } from '@/i18n';
+import { formatRating } from '@/lib/format';
+import { fonts, radius, spacing, useColors } from '@/theme';
+
+type Proposal = Schemas['Proposal'];
+
+/**
+ * A title the agent proposes: what it is, why it was picked, and its state. Adding goes
+ * through the confirmation sheet, like everywhere else.
+ */
+export function ProposalCard({ proposal, onOpen, onAdd }: { proposal: Proposal; onOpen: () => void; onAdd: () => void }) {
+  const { t } = useTranslation();
+  const colors = useColors();
+  const { title } = proposal;
+  const rating = title.tmdbRating == null ? null : formatRating(title.tmdbRating, currentLanguage());
+  return (
+    <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      <View style={styles.head}>
+        <Poster title={title.title} posterUrl={title.posterUrl} size="small" />
+        <View style={styles.headText}>
+          <Text accessibilityRole="button" onPress={onOpen} style={[styles.title, { color: colors.text }]}>
+            {title.title}
+          </Text>
+          <Text style={[styles.meta, { color: colors.muted }]}>{titleMeta(t, title)}</Text>
+          <View style={styles.footer}>
+            {rating === null ? (
+              <View />
+            ) : (
+              <View accessible accessibilityLabel={t('media.rating', { rating })} style={styles.rating}>
+                <Star color={colors.accentText} size={14} />
+                <Text style={[styles.ratingText, { color: colors.text }]}>{rating}</Text>
+              </View>
+            )}
+            <ProposalAction proposal={proposal} onAdd={onAdd} />
+          </View>
+        </View>
+      </View>
+      <View style={[styles.why, { backgroundColor: colors.background }]}>
+        <Text style={[styles.whyLabel, { color: colors.accentText }]}>{t('discussion.why')}</Text>
+        <Text style={[styles.reason, { color: colors.text }]}>{proposal.reason}</Text>
+      </View>
+    </View>
+  );
+}
+
+/** The state of the title when it has one in the library; otherwise what can be done with the proposal. */
+function ProposalAction({ proposal, onAdd }: { proposal: Proposal; onAdd: () => void }) {
+  const { t } = useTranslation();
+  const colors = useColors();
+  const { status, title } = proposal;
+  if (title.library.status !== 'absent') return <LibraryBadge state={title.library} />;
+  if (status === 'adding') return <ActivityIndicator color={colors.muted} />;
+  if (status === 'proposed' || status === 'failed') {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('library.addTitle', { title: title.title })}
+        onPress={onAdd}
+        style={({ pressed }) => [styles.add, { backgroundColor: colors.accent }, pressed && styles.pressed]}
+      >
+        <Text style={[styles.addText, { color: colors.onAccent }]}>
+          {status === 'failed' ? t('common.retry') : t('library.add')}
+        </Text>
+      </Pressable>
+    );
+  }
+  const label = status === 'added' ? 'discussion.added' : status === 'expired' ? 'discussion.expired' : 'discussion.dismissed';
+  return <Text style={[styles.state, { color: status === 'added' ? colors.success : colors.muted }]}>{t(label)}</Text>;
+}
+
+const styles = StyleSheet.create({
+  card: { borderRadius: radius.card, borderWidth: 1, padding: spacing.m, gap: 10 },
+  head: { flexDirection: 'row', gap: spacing.m },
+  headText: { flex: 1, gap: 3 },
+  title: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 21 },
+  meta: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18 },
+  footer: {
+    marginTop: 'auto',
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.s,
+  },
+  rating: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  ratingText: { fontFamily: fonts.semibold, fontSize: 14 },
+  add: { height: 44, paddingHorizontal: 18, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
+  addText: { fontFamily: fonts.semibold, fontSize: 15 },
+  state: { fontFamily: fonts.regular, fontSize: 15 },
+  why: { borderRadius: 8, paddingVertical: 10, paddingHorizontal: spacing.m, gap: 4 },
+  whyLabel: { fontFamily: fonts.semibold, fontSize: 12 },
+  reason: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20 },
+  pressed: { opacity: 0.55 },
+});

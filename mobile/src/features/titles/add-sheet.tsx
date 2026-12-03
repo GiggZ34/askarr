@@ -4,7 +4,7 @@ import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
-import { type ArrService, useAddTitle } from '@/api/hooks';
+import { type ArrService, useAddTitle, useConfirmProposal } from '@/api/hooks';
 import { Button, ButtonRow, Notice } from '@/components/ui';
 import { errorText } from '@/i18n';
 import { fonts, radius, spacing, useColors } from '@/theme';
@@ -13,26 +13,44 @@ import { serviceFor, type Title } from './media';
 
 /**
  * Asks before adding a title: nothing reaches Radarr or Sonarr without this tap.
- * Shown while `title` is set.
+ * Shown while `title` is set. With `proposalId`, confirming adds the title of that
+ * proposal of the agent; without it, the title is added by hand.
  */
-export function AddSheet({ title, onClose }: { title: Title | null; onClose: () => void }) {
+export function AddSheet({
+  title,
+  proposalId,
+  onClose,
+}: {
+  title: Title | null;
+  proposalId?: string;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   return (
     <Modal visible={title !== null} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
       <View style={styles.modal}>
         <Pressable accessibilityRole="button" accessibilityLabel={t('common.cancel')} onPress={onClose} style={styles.backdrop} />
-        {title ? <Sheet key={`${title.mediaType}-${title.tmdbId}`} title={title} onClose={onClose} /> : null}
+        {title ? (
+          <Sheet key={`${title.mediaType}-${title.tmdbId}`} title={title} proposalId={proposalId} onClose={onClose} />
+        ) : null}
       </View>
     </Modal>
   );
 }
 
-function Sheet({ title, onClose }: { title: Title; onClose: () => void }) {
+function Sheet({ title, proposalId, onClose }: { title: Title; proposalId?: string; onClose: () => void }) {
   const { t } = useTranslation();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const add = useAddTitle();
+  const addByHand = useAddTitle();
+  const confirm = useConfirmProposal();
+  // A proposal is confirmed by its id alone: the server knows which title it names.
+  const add = proposalId ? confirm : addByHand;
+  const submit = () =>
+    proposalId
+      ? confirm.mutate(proposalId, { onSuccess: onClose })
+      : addByHand.mutate({ mediaType: title.mediaType, tmdbId: title.tmdbId }, { onSuccess: onClose });
   const service = serviceFor(title.mediaType);
   const serviceName = t(`services.${service}`);
   const series = title.mediaType === 'tv';
@@ -65,7 +83,7 @@ function Sheet({ title, onClose }: { title: Title; onClose: () => void }) {
           <Button
             title={t('library.add')}
             loading={add.isPending}
-            onPress={() => add.mutate({ mediaType: title.mediaType, tmdbId: title.tmdbId }, { onSuccess: onClose })}
+            onPress={submit}
           />
         </ButtonRow>
         <ButtonRow>

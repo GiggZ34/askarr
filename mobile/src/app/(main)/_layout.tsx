@@ -1,6 +1,7 @@
 import { Redirect, Stack } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
+import { CurrentConversationProvider } from '@/features/discussion/current';
 import { useSession } from '@/session/session';
 import { fonts, useColors } from '@/theme';
 
@@ -12,6 +13,7 @@ export default function MainLayout() {
   // Removed from another device, or never paired: back to the welcome pages.
   if (state.status !== 'paired') return <Redirect href="/welcome" />;
   return (
+    <CurrentConversationProvider>
     <Stack
       screenOptions={{
         headerStyle: { backgroundColor: colors.background },
@@ -26,6 +28,8 @@ export default function MainLayout() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="title/[mediaType]/[tmdbId]" options={{ title: '' }} />
       <Stack.Screen name="journal" options={{ title: t('journal.title') }} />
+      <Stack.Screen name="history" options={{ title: t('history.title') }} />
+      <Stack.Screen name="provider/claude" options={{ title: t('provider.claude') }} />
       <Stack.Screen name="setup" options={{ title: '' }} />
       <Stack.Screen name="connection/[service]" options={{ title: t('settings.connections') }} />
       <Stack.Screen name="general" options={{ title: t('settings.general') }} />
@@ -33,5 +37,6 @@ export default function MainLayout() {
       <Stack.Screen name="server" options={{ title: t('settings.server') }} />
       <Stack.Screen name="about" options={{ title: t('settings.about') }} />
     </Stack>
+    </CurrentConversationProvider>
   );
 }

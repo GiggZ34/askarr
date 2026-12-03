@@ -7,7 +7,7 @@ import type { Schemas } from './client';
 
 export type Service = 'tmdb' | 'radarr' | 'sonarr' | 'jellyfin';
 export type ArrService = 'radarr' | 'sonarr';
-export type SettingsSection = 'general' | 'tmdb' | 'radarr' | 'sonarr' | 'jellyfin' | 'agent';
+export type SettingsSection = 'general' | 'tmdb' | 'radarr' | 'sonarr' | 'jellyfin' | 'agent' | 'claude';
 /** What a search looks at: films, series, or both. */
 export type SearchScope = 'all' | Schemas['MediaType'];
 
@@ -15,6 +15,14 @@ export const SERVICES: readonly Service[] = ['tmdb', 'radarr', 'sonarr', 'jellyf
 
 /** How often a list is read again while one of its titles is waiting for or receiving its files. */
 const MOVING_REFRESH_MS = 20_000;
+/** How often a conversation is read again while an answer is written without this phone listening. */
+const ANSWER_REFRESH_MS = 2_000;
+
+export const conversationKeys = {
+  all: ['conversations'] as const,
+  list: ['conversations', 'list'] as const,
+  one: (id: string) => ['conversations', 'one', id] as const,
+};
 
 const keys = {
   settings: ['settings'] as const,
@@ -195,6 +203,70 @@ export function useAdditions() {
       current.state.data?.pages.some((page) => page.items.some((addition) => isMoving(addition.title)))
         ? MOVING_REFRESH_MS
         : false,
+  });
+}
+
+/** History of the conversations, the most recently active first, page after page. */
+export function useConversations() {
+  const call = useApiCall();
+  return useInfiniteQuery({
+    queryKey: conversationKeys.list,
+    queryFn: ({ pageParam }) => call((api) => api.GET('/api/v1/conversations', { params: { query: { page: pageParam } } })),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
+  });
+}
+
+/** One conversation with its messages and proposals. Nothing is asked while `id` is null. */
+export function useConversation(id: string | null) {
+  const call = useApiCall();
+  return useQuery({
+    queryKey: conversationKeys.one(id ?? ''),
+    queryFn: () => call((api) => api.GET('/api/v1/conversations/{id}', { params: { path: { id: id ?? '' } } })),
+    enabled: id !== null,
+    refetchInterval: (current) => {
+      const messages = current.state.data?.messages ?? [];
+      if (messages[messages.length - 1]?.status === 'streaming') return ANSWER_REFRESH_MS;
+      const moving = messages.some((message) => message.proposals.some((proposal) => isMoving(proposal.title)));
+      return moving ? MOVING_REFRESH_MS : false;
+    },
+  });
+}
+
+export function useCreateConversation() {
+  const call = useApiCall();
+  return useMutation({ mutationFn: () => call((api) => api.POST('/api/v1/conversations')) });
+}
+
+export function useDeleteConversation() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => call((api) => api.DELETE('/api/v1/conversations/{id}', { params: { path: { id } } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: conversationKeys.list }),
+  });
+}
+
+/** Stops the answer being written. What was already written and proposed is kept. */
+export function useCancelTurn() {
+  const call = useApiCall();
+  return useMutation({
+    mutationFn: (id: string) =>
+      call((api) => api.POST('/api/v1/conversations/{id}/cancel', { params: { path: { id } } })),
+  });
+}
+
+/** Adds the title of a proposal. Only called after the person confirmed. */
+export function useConfirmProposal() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => call((api) => api.POST('/api/v1/proposals/{id}/confirm', { params: { path: { id } } })),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: conversationKeys.all });
+      void queryClient.invalidateQueries({ queryKey: keys.titles });
+      void queryClient.invalidateQueries({ queryKey: keys.additions });
+    },
   });
 }
 
