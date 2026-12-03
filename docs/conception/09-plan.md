@@ -16,7 +16,7 @@ ou non.
 | n° 1 | Réussi, sur le poste de développement et dans un conteneur. Reste le mode clé d'API |
 | n° 2 | À faire à l'étape OpenAI |
 | n° 3 | Réussi |
-| n° 4 | À faire avec les deux téléphones |
+| n° 4 | Réussi sur un iPhone et un Samsung. Reste à confirmer : le jeton après un redémarrage complet du téléphone |
 
 **Étape 1, partie serveur — 2026-12-03** : faite (`server/`, `docker/`, `justfile`,
 intégration continue). Appairage, appareils, réglages chiffrés, test des connexions
@@ -245,5 +245,5 @@ publication sur les magasins plus tard.
 | Mode clé d'API de Claude Code | Reste de l'essai n° 1 |
 | Emplacement et suppression des sessions de Codex | Essai n° 2 |
 | Retrait du terminal de Codex ; moyen de lui donner des outils | Essai n° 2 |
-| HTTP simple et réseau local sur iOS et Android ; lecture du flux par Expo | Essai n° 4 |
+| Jeton d'appareil après un redémarrage complet du téléphone | Reste de l'essai n° 4 |
 | Identifiants et épisodes vus d'une série dans Jellyfin | Étape 4 |

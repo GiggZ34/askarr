@@ -127,7 +127,7 @@ Tous **[Proposé]**, sauf mention. Les versions exactes sont fixées à l'étape
 | Navigation | Expo Router | Navigation par fichiers, liens profonds |
 | Types de l'API | Générés depuis l'OpenAPI du serveur (`openapi-typescript`) | Le serveur est la seule référence ; pas de types écrits deux fois |
 | Données serveur | TanStack Query | Cache, rechargement, états de chargement |
-| Flux de réponse | `fetch` d'Expo, qui lit une réponse au fil de l'eau | **[À vérifier]** essai n° 4 |
+| Flux de réponse | `fetch` d'Expo, qui lit une réponse au fil de l'eau | **[Vérifié]** essai n° 4, sur iOS et Android |
 | Jeton d'appareil | `expo-secure-store` (Trousseau iOS, Keystore Android) | Hors des sauvegardes en clair |
 | Langues | i18next + `expo-localization`, fichiers `fr` et `en` | Deux langues dès le départ |
 | Images | `expo-image` | Cache des affiches |
@@ -154,7 +154,10 @@ Tous **[Proposé]**, sauf mention. Les versions exactes sont fixées à l'étape
   téléphone.
 - **HTTP sans chiffrement** sur le réseau local ou privé : cas normal d'un serveur
   domestique. iOS et Android le bloquent par défaut ; l'application déclare l'exception
-  nécessaire et demande l'accès au réseau local **[À vérifier]** essai n° 4. Sur
+  nécessaire et demande l'accès au réseau local. **[Vérifié]** essai n° 4 : sur iOS,
+  l'exception limitée au réseau local ne couvre pas Tailscale ; l'application autorise
+  donc le HTTP vers toute adresse (`NSAllowsArbitraryLoads`). Sur Android,
+  `usesCleartextTraffic` suffit. Sur
   Tailscale, le trafic est chiffré par le réseau lui-même. Qui veut du HTTPS place un
   proxy devant le serveur ou utilise `tailscale serve`.
 - **Flux de réponse** : lu par `fetch`, parce qu'il faut envoyer un `POST` et un en-tête
