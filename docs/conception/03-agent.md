@@ -44,7 +44,8 @@ minimal. La connexion ne se fait donc pas depuis le téléphone.
 
 Les programmes rangent leur connexion dans le volume de données, pour qu'elle survive à
 une mise à jour du conteneur : `/data/providers/claude` et `/data/providers/codex`,
-désignés par les variables `CLAUDE_CONFIG_DIR` et `CODEX_HOME` **[À vérifier]**.
+désignés par les variables `CLAUDE_CONFIG_DIR` (**[Vérifié]** dans un conteneur : la
+connexion survit à sa recréation) et `CODEX_HOME` **[À vérifier]**.
 L'état de la connexion de Claude se lit par `claude auth status`, qui rend du JSON
 **[Vérifié]** dans la documentation.
 
@@ -161,8 +162,12 @@ Le programme est toujours lancé dans le même dossier vide,
 `/data/providers/claude/work` : Claude Code range ses sessions par dossier de travail, et
 une discussion ne se reprend que depuis le dossier où elle a commencé.
 
+**[Vérifié]** dans un conteneur : le programme tourne sans Node, sous un second
+utilisateur, système de fichiers en lecture seule (`CLAUDE_CODE_TMPDIR` pointe dans son
+dossier du volume). Détail dans [10-essais.md](10-essais.md).
+
 **[À vérifier]**, reste de l'essai n° 1 : le passage de la clé d'API par la variable
-`ANTHROPIC_API_KEY` du sous-processus, et l'exécution dans le conteneur.
+`ANTHROPIC_API_KEY` du sous-processus.
 
 Le message de l'utilisateur est passé sur l'entrée standard, jamais en argument : il
 n'apparaît pas dans la liste des processus.

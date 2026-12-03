@@ -5,7 +5,7 @@ programmes d'essai étaient jetables ; ils ne sont pas conservés dans le dépô
 
 | Essai | État | Conclusion |
 |---|---|---|
-| n° 1 — Claude Code piloté depuis Rust | **Réussi** sur le poste de développement ; reste la partie conteneur et le mode clé d'API | La conception tient telle quelle |
+| n° 1 — Claude Code piloté depuis Rust | **Réussi**, sur le poste de développement puis dans un conteneur ; reste le mode clé d'API | La conception tient ; quatre précisions pour l'image |
 | n° 2 — Codex | À faire à l'étape OpenAI | — |
 | n° 3 — Ajout réel dans Radarr et Sonarr | **Réussi** | Deux corrections à la conception |
 | n° 4 — Liaison téléphone–serveur | À faire, avec les téléphones | — |
@@ -53,11 +53,46 @@ un abonnement, c'est décompté du forfait.
    l'utilisateur avant que le forfait soit épuisé.
 4. **Le jeton de tour passe par un fichier**, comme prévu, pas par la ligne de commande.
 
+### Dans un conteneur
+
+Image d'essai : Debian 12, sans Node, non conservée dans le dépôt. Le système de
+fichiers est en lecture seule, sauf le volume `/data`. Deux utilisateurs : `askarr` pour
+le serveur, `agent` pour Claude Code. Le propriétaire s'est connecté avec son abonnement
+par `docker exec -it -u agent <conteneur> claude auth login`.
+
+| Question | Réponse |
+|---|---|
+| Claude Code s'installe-t-il sans Node ? | **Oui.** L'installateur officiel pose un binaire unique, à une version choisie (2.1.330). Il pèse 363 Mo ; l'image d'essai fait 739 Mo |
+| La connexion par abonnement tient-elle dans le volume ? | **Oui.** Elle est rangée dans `CLAUDE_CONFIG_DIR` (`/data/providers/claude`), lisible par `agent` seul, et survit à la recréation du conteneur |
+| Les trois tours de l'essai passent-ils ? | **Oui**, à l'identique du poste de développement : deux recherches, 5 propositions, reprise de la discussion, consigne piégée ignorée |
+| L'agent tourne-t-il sous un second utilisateur ? | **Oui.** Le serveur le lance sous `agent`. Depuis cet utilisateur : lecture de `/data/askarr.db` et de `/data/secret.key` refusée, écriture refusée hors de son dossier, aucune capacité conservée |
+| L'interruption fonctionne-t-elle entre deux utilisateurs ? | **Oui**, en 15 ms, aucun processus restant |
+| Que se passe-t-il sans connexion ? | Le tour se termine aussitôt : événement `result` avec `is_error: true` (et `subtype: "success"`), code de sortie en échec. `claude auth status` rend `loggedIn: false` |
+| Le serveur démarre-t-il dans un conteneur durci ? | **Oui.** Avec `cap_drop: ALL`, il démarre et lance l'agent sous son propre utilisateur. Avec `no-new-privileges`, l'isolement a tenu quand le serveur est le programme principal du conteneur, pas quand il est lancé depuis un autre programme : il faut le constater au démarrage, pas le supposer |
+| Faut-il un `/tmp` inscriptible ? | **Oui, ou une variable.** Sans `/tmp`, Claude Code échoue (`EROFS … /tmp/claude-<uid>`). Avec `CLAUDE_CODE_TMPDIR` pointant dans son dossier du volume, il fonctionne en lecture seule complète |
+
+### Ce que la partie conteneur apprend à la conception
+
+1. **Changer d'utilisateur demande trois capacités Linux** sur le binaire du serveur :
+   `cap_setuid` et `cap_setgid` pour lancer l'agent sous `agent`, `cap_kill` pour
+   l'interrompre. Posées en mode « permises » seulement (`setcap …+p`) et activées par le
+   programme avant de créer ses fils d'exécution : ainsi le serveur démarre même si le
+   conteneur les retire, et sait dans quel cas il se trouve. Posées en mode « effectives »
+   (`+ep`), le binaire refuse de se lancer sous `cap_drop: ALL`.
+2. **Le serveur ne voit pas le dossier de l'agent.** L'état de la connexion
+   (`claude auth status`) et la suppression d'un fichier de session se font par un
+   programme lancé sous `agent`, pas par un accès direct.
+3. **Les fichiers d'un tour** (configuration MCP avec le jeton, consignes) sont écrits
+   dans `/data/run/claude`, qui appartient au serveur et que le groupe `agent` peut
+   seulement lire.
+4. **La commande de connexion se lance sous `agent`** :
+   `docker compose exec -u agent askarr claude auth login`. Lancée sous un autre
+   utilisateur, la connexion serait rangée avec le mauvais propriétaire.
+5. **`CLAUDE_CODE_TMPDIR`** est fixé dans l'image, pour ne pas dépendre de `/tmp`.
+6. **Taille de l'image** : Claude Code compte pour la moitié. Codex s'y ajoutera.
+
 ### Reste à faire
 
-- Installation de Claude Code dans le conteneur sans Node, connexion par
-  `claude auth login` rangée dans le volume, exécution sous un utilisateur qui ne lit pas
-  la base d'Askarr. **Demande la présence du propriétaire** pour la connexion.
 - Mode clé d'API (`ANTHROPIC_API_KEY` passée au sous-processus) : demande une clé.
 
 ## Essai n° 3 — Ajout réel dans Radarr et Sonarr
