@@ -4,6 +4,7 @@
 use std::process::ExitCode;
 
 use askarr::{
+    agent::fake::FakeBackend,
     app::{self, AppState},
     auth::Auth,
     config::Config,
@@ -131,8 +132,15 @@ async fn serve(dev: bool) -> Result<(), String> {
         devfakes::configure(&state.settings, fakes)
             .await
             .map_err(|e| e.to_string())?;
+        // The fake provider answers without a model: it searches for the message and
+        // proposes what it finds.
+        state
+            .agent
+            .register(std::sync::Arc::new(FakeBackend::for_development(
+                state.tools.clone(),
+            )));
         tracing::warn!(
-            "development mode: fake services, pairing code {}",
+            "development mode: fake services and fake model provider, pairing code {}",
             askarr::auth::DEV_PAIRING_CODE
         );
         // Its port changes at every start, and the app asks for the address to sign in.

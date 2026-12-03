@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use async_trait::async_trait;
 use serde::Serialize;
 use serde_json::{Value, json};
 use thiserror::Error;
@@ -18,6 +19,7 @@ use tokio::sync::Mutex;
 use utoipa::ToSchema;
 
 use crate::{
+    catalog::TitleInfo,
     connectors::{
         ConnectorError, Service,
         arr::{ArrAddError, ArrClient, ArrKind, LibraryMovie, LibrarySeries, QueueRecord},
@@ -47,6 +49,18 @@ pub enum LibraryStatus {
     Unknown,
 }
 
+impl LibraryStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LibraryStatus::Absent => "absent",
+            LibraryStatus::Available => "available",
+            LibraryStatus::Downloading => "downloading",
+            LibraryStatus::Wanted => "wanted",
+            LibraryStatus::Unknown => "unknown",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryProgress {
@@ -70,6 +84,30 @@ impl LibraryState {
             status,
             progress: None,
         }
+    }
+}
+
+/// A title as TMDB describes it, with its state in the library.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Title {
+    #[serde(flatten)]
+    pub info: TitleInfo,
+    pub library: LibraryState,
+}
+
+/// The reading side of the library. This is all the agent's tools receive: the trait has
+/// no way to add, so the compiler keeps a tool from adding a title
+/// (docs/conception/02-architecture.md, "La frontière qui porte le garde-fou").
+#[async_trait]
+pub trait LibraryReader: Send + Sync {
+    /// State of each title, in the same order.
+    async fn states(&self, titles: &[TitleRef]) -> Vec<LibraryState>;
+}
+
+#[async_trait]
+impl LibraryReader for Library {
+    async fn states(&self, titles: &[TitleRef]) -> Vec<LibraryState> {
+        Library::states(self, titles).await
     }
 }
 

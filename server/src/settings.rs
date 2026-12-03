@@ -94,7 +94,8 @@ impl Default for GeneralSettings {
         Self {
             language: Language::Fr,
             daily_message_limit: 50,
-            conversation_retention_days: 90,
+            // Conversations are kept unless the owner asks for a purge.
+            conversation_retention_days: 0,
             proposal_ttl_days: 7,
         }
     }
@@ -277,6 +278,15 @@ impl Section for JellyfinSettings {
 pub enum ProviderId {
     Claude,
     Openai,
+}
+
+impl ProviderId {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProviderId::Claude => "claude",
+            ProviderId::Openai => "openai",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ToSchema)]

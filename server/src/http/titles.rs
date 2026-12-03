@@ -21,17 +21,9 @@ use crate::{
     catalog::{self, CastMember, CatalogError, TitleDetails, TitleInfo},
     connectors::{ConnectorError, tmdb::MediaType},
     error::{ApiError, ApiResult, ErrorBody},
-    library::{self, AddError, AddRequest, LibraryState, TitleRef},
+    library::{self, AddError, AddRequest, Title, TitleRef},
     store::entities::addition,
 };
-
-/// A title as TMDB describes it, with its state in the library.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct Title {
-    #[serde(flatten)]
-    pub info: TitleInfo,
-    pub library: LibraryState,
-}
 
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -113,6 +105,7 @@ impl From<CatalogError> for ApiError {
         match err {
             CatalogError::MissingKey => ApiError::setting_missing("TMDB key"),
             CatalogError::NotFound => ApiError::not_found("Title"),
+            CatalogError::UnknownGenre { .. } => ApiError::validation("genres", err.to_string()),
             CatalogError::Connector(e) => e.into(),
             CatalogError::Settings(e) => e.into(),
             CatalogError::Db(e) => e.into(),
@@ -294,7 +287,7 @@ pub async fn add_title(
             let row = state.catalog.remember(&details).await?;
             let entry = state
                 .additions
-                .record(&row.id, service, Ok(added.service_id))
+                .record(&row.id, None, service, Ok(added.service_id))
                 .await?;
             tracing::info!(
                 service = service.as_str(),
@@ -320,7 +313,7 @@ pub async fn add_title(
             let row = state.catalog.remember(&details).await?;
             state
                 .additions
-                .record(&row.id, service, Err(&error.code()))
+                .record(&row.id, None, service, Err(&error.code()))
                 .await?;
             Err(error.into())
         }
