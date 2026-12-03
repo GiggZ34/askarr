@@ -35,7 +35,14 @@ export function AssistantText({ text }: { text: string }) {
   );
 }
 
-const KNOWN_TOOLS = ['search_titles', 'get_title', 'check_library', 'propose_titles'];
+const KNOWN_TOOLS = [
+  'search_titles',
+  'get_title',
+  'check_library',
+  'get_taste_profile',
+  'get_watch_history',
+  'propose_titles',
+];
 
 /** What the agent is doing, one line per tool it used so far. */
 export function Activity({ tools }: { tools: ToolActivity[] }) {

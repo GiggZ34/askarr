@@ -3728,7 +3728,7 @@
           },
           "name": {
             "type": "string",
-            "description": "`search_titles`, `get_title`, `check_library` or `propose_titles`."
+            "description": "`search_titles`, `get_title`, `check_library`, `get_taste_profile`,\n`get_watch_history` or `propose_titles`."
           },
           "ok": {
             "type": "boolean"
