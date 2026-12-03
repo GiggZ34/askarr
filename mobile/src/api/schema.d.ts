@@ -226,6 +226,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The titles Radarr and Sonarr hold, 20 per page, each with its state, its record and when it was added. Described by TMDB; a title TMDB cannot describe keeps the name its service gives it. */
+        get: operations["list_library"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/library/additions": {
         parameters: {
             query?: never;
@@ -725,6 +742,31 @@ export interface components {
         };
         /** @enum {string} */
         Language: "fr" | "en";
+        /** @description A title of the library. */
+        LibraryEntry: components["schemas"]["Title"] & {
+            /**
+             * Format: date-time
+             * @description When the title entered Radarr or Sonarr.
+             */
+            addedAt?: string | null;
+        };
+        LibraryList: {
+            items: components["schemas"]["LibraryEntry"][];
+            /** Format: int64 */
+            page: number;
+            /**
+             * Format: int64
+             * @description Titles the filters keep, on every page.
+             */
+            total: number;
+            /** Format: int64 */
+            totalPages: number;
+            /**
+             * @description `radarr`, `sonarr`: the services asked for that gave no title because they are
+             *     not set up or do not answer.
+             */
+            unread: string[];
+        };
         LibraryProgress: {
             /**
              * Format: int32
@@ -1619,6 +1661,8 @@ export interface operations {
                 type?: string;
                 /** @description `false`: only the records waiting for a rating */
                 rated?: boolean;
+                /** @description `false`: only the titles watched elsewhere, absent from Radarr and Sonarr; `true`: only those they hold. A title whose service does not answer is in neither list */
+                owned?: boolean;
                 /** @description `recent` (default) or `rating` */
                 sort?: string;
                 /** @description From 1 */
@@ -1727,6 +1771,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    list_library: {
+        parameters: {
+            query?: {
+                /** @description `movie` or `tv`; both when absent */
+                type?: string;
+                /** @description `watched`, `in_progress` or `unwatched` */
+                watch?: string;
+                /** @description `true`: only the rated titles; `false`: only those without a rating */
+                rated?: boolean;
+                /** @description `added` (default, last added first) or `title` */
+                sort?: string;
+                /** @description From 1 */
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryList"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

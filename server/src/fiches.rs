@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, Order, PaginatorTrait, QueryFilter, QueryOrder,
-    QuerySelect, Set,
+    QuerySelect, Select, Set,
     sea_query::{Expr, ExprTrait, Query},
 };
 use serde::Serialize;
@@ -264,8 +264,8 @@ impl Fiches {
         Ok(())
     }
 
-    /// One page of the records, and the number of pages. `page` starts at 1.
-    pub async fn list(&self, filter: FicheFilter, page: u64) -> Result<(Vec<Fiche>, u64), FicheError> {
+    /// The records a filter keeps, in its order.
+    fn selection(filter: FicheFilter) -> Select<fiche::Entity> {
         let mut query = fiche::Entity::find();
         if let Some(media_type) = filter.media_type {
             query = query.filter(
@@ -289,13 +289,27 @@ impl Fiches {
                 .order_by(Expr::col(fiche::Column::Rating).is_null(), Order::Asc)
                 .order_by_desc(fiche::Column::Rating);
         }
-        let pages = query
+        query
             .order_by_desc(fiche::Column::UpdatedAt)
             .order_by_desc(fiche::Column::Id)
-            .paginate(&self.db, PAGE_SIZE);
+    }
+
+    /// One page of the records, and the number of pages. `page` starts at 1.
+    pub async fn list(&self, filter: FicheFilter, page: u64) -> Result<(Vec<Fiche>, u64), FicheError> {
+        let pages = Self::selection(filter).paginate(&self.db, PAGE_SIZE);
         let total_pages = pages.num_pages().await?;
         let rows = pages.fetch_page(page.saturating_sub(1)).await?;
+        Ok((self.views(rows).await?, total_pages))
+    }
 
+    /// Every record a filter keeps: for the lists that sort them by what Radarr and
+    /// Sonarr hold, which the database does not know.
+    pub async fn all(&self, filter: FicheFilter) -> Result<Vec<Fiche>, FicheError> {
+        let rows = Self::selection(filter).all(&self.db).await?;
+        self.views(rows).await
+    }
+
+    async fn views(&self, rows: Vec<fiche::Model>) -> Result<Vec<Fiche>, FicheError> {
         let titles: HashMap<String, title::Model> = title::Entity::find()
             .filter(title::Column::Id.is_in(rows.iter().map(|row| row.title_id.clone())))
             .all(&self.db)
@@ -310,7 +324,7 @@ impl Fiches {
                 Some(view(row, title))
             })
             .collect();
-        Ok((fiches, total_pages))
+        Ok(fiches)
     }
 
     /// The records of these titles, for the lists that show them.

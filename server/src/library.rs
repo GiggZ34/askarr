@@ -12,6 +12,7 @@ use std::{
 };
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::{Value, json};
 use thiserror::Error;
@@ -97,6 +98,48 @@ pub struct Title {
     /// The person's record of this title: rating, review, watched or not. Absent when
     /// there is none, and in the lists that do not read the records.
     pub fiche: Option<FicheSummary>,
+}
+
+/// A title of the library, as Radarr or Sonarr lists it.
+#[derive(Debug, Clone)]
+pub struct OwnedTitle {
+    pub reference: TitleRef,
+    /// Name in the service, in its own language: used to sort, and shown when TMDB
+    /// cannot describe the title.
+    pub name: String,
+    pub year: Option<i32>,
+    /// When the title entered the service.
+    pub added_at: Option<DateTime<Utc>>,
+    pub state: LibraryState,
+}
+
+/// What became of the reading of one service.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reading {
+    Read,
+    /// No address or no key: the service holds nothing for Askarr.
+    NotConfigured,
+    /// Configured, but it did not answer.
+    Failed,
+}
+
+/// The titles of the library, and whether each service could be read.
+#[derive(Debug, Clone)]
+pub struct Owned {
+    pub titles: Vec<OwnedTitle>,
+    /// Radarr.
+    pub movies: Reading,
+    /// Sonarr.
+    pub series: Reading,
+}
+
+impl Owned {
+    pub fn reading(&self, media_type: MediaType) -> Reading {
+        match media_type {
+            MediaType::Movie => self.movies,
+            MediaType::Tv => self.series,
+        }
+    }
 }
 
 /// The reading side of the library. This is all the agent's tools receive: the trait has
@@ -270,6 +313,50 @@ impl Snapshot {
     }
 }
 
+impl Snapshot {
+    fn owned_movies(&self) -> impl Iterator<Item = OwnedTitle> {
+        self.movies.values().map(|movie| OwnedTitle {
+            reference: TitleRef {
+                media_type: MediaType::Movie,
+                tmdb_id: movie.tmdb_id,
+                tvdb_id: None,
+            },
+            name: movie.title.clone(),
+            year: movie.year.filter(|year| *year > 0),
+            added_at: added_at(movie.added.as_deref()),
+            state: self.movie_state(movie.tmdb_id),
+        })
+    }
+
+    /// A series Sonarr knows by TVDB only is left out: the app names titles by TMDB.
+    fn owned_series(&self) -> impl Iterator<Item = OwnedTitle> {
+        self.series
+            .iter()
+            .filter(|series| series.tmdb_id > 0)
+            .map(|series| {
+                let tvdb_id = Some(series.tvdb_id).filter(|id| *id > 0);
+                OwnedTitle {
+                    reference: TitleRef {
+                        media_type: MediaType::Tv,
+                        tmdb_id: series.tmdb_id,
+                        tvdb_id,
+                    },
+                    name: series.title.clone(),
+                    year: series.year.filter(|year| *year > 0),
+                    added_at: added_at(series.added.as_deref()),
+                    state: self.series_state(series.tmdb_id, tvdb_id),
+                }
+            })
+    }
+}
+
+/// The date a service gives for an addition. Radarr and Sonarr write year 1 for "never".
+fn added_at(raw: Option<&str>) -> Option<DateTime<Utc>> {
+    use chrono::Datelike;
+    let date = DateTime::parse_from_rfc3339(raw?).ok()?.with_timezone(&Utc);
+    (date.year() > 1970).then_some(date)
+}
+
 /// Sums the downloads of each film or series: a series may download several episodes.
 fn downloads(queue: &[QueueRecord], id: impl Fn(&QueueRecord) -> Option<i32>) -> HashMap<i32, Download> {
     let mut downloads: HashMap<i32, Download> = HashMap::new();
@@ -347,6 +434,35 @@ impl Library {
             .await
             .pop()
             .unwrap_or_else(|| LibraryState::plain(LibraryStatus::Unknown))
+    }
+
+    /// Every title of Radarr and of Sonarr, or of one of them, with its state. A service
+    /// that could not be read gives no title; `movies` and `series` say which.
+    pub async fn owned(&self, media_type: Option<MediaType>) -> Owned {
+        let (radarr, sonarr) = tokio::join!(self.snapshot(ArrKind::Radarr), self.snapshot(ArrKind::Sonarr));
+        let wanted = |kind| media_type.is_none_or(|asked| asked == kind);
+        let mut titles = Vec::new();
+        if let Some(snapshot) = radarr.as_deref().filter(|_| wanted(MediaType::Movie)) {
+            titles.extend(snapshot.owned_movies());
+        }
+        if let Some(snapshot) = sonarr.as_deref().filter(|_| wanted(MediaType::Tv)) {
+            titles.extend(snapshot.owned_series());
+        }
+        Owned {
+            titles,
+            movies: self.reading(ArrKind::Radarr, radarr.is_some()).await,
+            series: self.reading(ArrKind::Sonarr, sonarr.is_some()).await,
+        }
+    }
+
+    async fn reading(&self, kind: ArrKind, read: bool) -> Reading {
+        if read {
+            return Reading::Read;
+        }
+        match self.client(kind).await {
+            Ok(None) => Reading::NotConfigured,
+            Ok(Some(_)) | Err(_) => Reading::Failed,
+        }
     }
 
     /// Forgets what was read from Radarr and Sonarr: after an addition or a settings
@@ -607,6 +723,7 @@ mod tests {
             id,
             tmdb_id,
             has_file,
+            ..LibraryMovie::default()
         }
     }
 
@@ -619,6 +736,7 @@ mod tests {
                 episode_file_count: files,
                 episode_count: episodes,
             },
+            ..LibrarySeries::default()
         }
     }
 
@@ -629,6 +747,38 @@ mod tests {
             size,
             sizeleft,
         }
+    }
+
+    #[test]
+    fn the_owned_titles_carry_their_state_and_their_date() {
+        let mut matrix = movie(7, 603, true);
+        matrix.title = "The Matrix".into();
+        matrix.year = Some(1999);
+        matrix.added = Some("2024-05-01T18:30:00Z".into());
+        let mut unknown_date = movie(8, 27_205, false);
+        unknown_date.added = Some("0001-01-01T00:00:00Z".into());
+        let radarr = Snapshot::of_radarr(vec![matrix, unknown_date], &[]);
+        let mut movies: Vec<OwnedTitle> = radarr.owned_movies().collect();
+        movies.sort_by_key(|title| title.reference.tmdb_id);
+        assert_eq!(movies[0].name, "The Matrix");
+        assert_eq!(movies[0].year, Some(1999));
+        assert_eq!(movies[0].state.status, LibraryStatus::Available);
+        assert_eq!(
+            movies[0].added_at.map(|date| date.to_rfc3339()).as_deref(),
+            Some("2024-05-01T18:30:00+00:00")
+        );
+        assert_eq!(movies[1].state.status, LibraryStatus::Wanted);
+        assert_eq!(movies[1].added_at, None);
+
+        // A series Sonarr knows by TVDB only cannot be named to the app.
+        let sonarr = Snapshot::of_sonarr(
+            vec![series(1, 1396, 81_189, 62, 62), series(2, 0, 76_885, 0, 26)],
+            &[],
+        );
+        let series: Vec<OwnedTitle> = sonarr.owned_series().collect();
+        assert_eq!(series.len(), 1);
+        assert_eq!(series[0].reference.tvdb_id, Some(81_189));
+        assert_eq!(series[0].state.status, LibraryStatus::Available);
     }
 
     #[test]

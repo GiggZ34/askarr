@@ -44,6 +44,8 @@ const ICONS = {
     { circle: [8, 17, 2.5] },
   ],
   list: [{ path: 'M4 7h16' }, { path: 'M4 12h16' }, { path: 'M4 17h10' }],
+  // Books on a shelf, the last one leaning.
+  shelf: [{ path: 'M4 4v16' }, { path: 'M8 8v12' }, { path: 'M12 6v14' }, { path: 'M16 6l4 14' }],
   add: [{ path: 'M12 5v14' }, { path: 'M5 12h14' }],
   send: [{ path: 'M12 19V5' }, { path: 'M6 11l6-6 6 6' }],
   tick: [{ path: 'M5 12.5l4.5 4.5L19 7.5' }],

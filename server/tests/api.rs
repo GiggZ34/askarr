@@ -200,6 +200,7 @@ async fn every_other_route_requires_a_device_token() {
         (Method::POST, "/api/v1/proposals/x/dismiss"),
         (Method::PUT, "/api/v1/titles/movie/603/fiche"),
         (Method::GET, "/api/v1/fiches"),
+        (Method::GET, "/api/v1/library"),
         (Method::GET, "/api/v1/fiches/x"),
         (Method::DELETE, "/api/v1/fiches/x"),
     ];

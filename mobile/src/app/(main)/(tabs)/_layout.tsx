@@ -32,7 +32,8 @@ export default function TabsLayout() {
     >
       <Tabs.Screen name="index" options={{ title: t('tabs.discussion'), tabBarIcon: tabIcon('chat') }} />
       <Tabs.Screen name="search" options={{ title: t('tabs.search'), tabBarIcon: tabIcon('search') }} />
-      <Tabs.Screen name="settings" options={{ title: t('tabs.settings'), tabBarIcon: tabIcon('sliders') }} />
+      <Tabs.Screen name="library" options={{ title: t('tabs.library'), tabBarIcon: tabIcon('shelf') }} />
+      <Tabs.Screen name="settings"options={{ title: t('tabs.settings'), tabBarIcon: tabIcon('sliders') }} />
     </Tabs>
   );
 }
