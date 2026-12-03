@@ -77,6 +77,8 @@ pub struct Config {
     pub log_level: String,
     pub trust_proxy: bool,
     pub rag: RagConfig,
+    /// Name or path of the Claude Code program.
+    pub claude_bin: String,
     /// Development mode: fake services and a fixed pairing code.
     pub dev: bool,
 }
@@ -96,6 +98,7 @@ impl std::fmt::Debug for Config {
             .field("log_level", &self.log_level)
             .field("trust_proxy", &self.trust_proxy)
             .field("rag", &self.rag)
+            .field("claude_bin", &self.claude_bin)
             .field("dev", &self.dev)
             .finish()
     }
@@ -142,6 +145,7 @@ impl Config {
             database_url,
             public_url,
             secret_key: get("ASKARR_SECRET_KEY"),
+            claude_bin: get("ASKARR_CLAUDE_BIN").unwrap_or_else(|| "claude".into()),
             log_level: get("ASKARR_LOG_LEVEL").unwrap_or_else(|| "info".into()),
             trust_proxy: parse_bool("ASKARR_TRUST_PROXY", get("ASKARR_TRUST_PROXY"))?,
             rag: rag_from(&get)?,

@@ -14,7 +14,7 @@ use crate::{
     config::RagConfig,
     connections::ServicesStatus,
     error::{ApiResult, ErrorBody},
-    settings::GeneralSettings,
+    settings::{GeneralSettings, ProviderId},
     store::DatabaseKind,
 };
 
@@ -102,7 +102,7 @@ pub async fn server_status(
         },
         services,
         providers: Providers {
-            claude: provider("claude"),
+            claude: claude_status(&state).await,
             openai: provider("codex"),
         },
         options: vec![rag_option(&state.config.rag)],
@@ -113,7 +113,21 @@ pub async fn server_status(
     }))
 }
 
-/// Providers are wired in step 3; until then only the program's presence is known.
+/// What the Claude program says of itself. Before it is wired (development server with
+/// the fake provider aside), only its presence is known.
+async fn claude_status(state: &AppState) -> ProviderStatus {
+    match state.agent.provider_status(ProviderId::Claude).await {
+        Some((status, default_model)) => ProviderStatus {
+            installed: status.installed,
+            connected: status.connected,
+            mode: Some(status.mode.as_str().to_owned()),
+            default_model: Some(default_model),
+        },
+        None => provider("claude"),
+    }
+}
+
+/// A provider that is not wired yet: only the program's presence is known.
 fn provider(binary: &str) -> ProviderStatus {
     ProviderStatus {
         installed: binary_on_path(binary),

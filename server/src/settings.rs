@@ -30,6 +30,7 @@ pub mod secret_names {
     pub const RADARR_API_KEY: &str = "radarr.api_key";
     pub const SONARR_API_KEY: &str = "sonarr.api_key";
     pub const JELLYFIN_ACCESS_TOKEN: &str = "jellyfin.access_token";
+    pub const CLAUDE_API_KEY: &str = "provider.claude.api_key";
 }
 
 #[derive(Debug, Error)]
@@ -286,6 +287,61 @@ impl ProviderId {
             ProviderId::Claude => "claude",
             ProviderId::Openai => "openai",
         }
+    }
+}
+
+/// How a provider is paid for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderMode {
+    /// The owner signed in with the provider's program, on the server.
+    #[default]
+    Subscription,
+    /// A key stored in the settings and given to the program at each turn.
+    ApiKey,
+}
+
+impl ProviderMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProviderMode::Subscription => "subscription",
+            ProviderMode::ApiKey => "api_key",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct ClaudeSettings {
+    pub mode: ProviderMode,
+    /// Model of the conversations that do not name one.
+    #[schema(example = "claude-opus-5-5")]
+    pub default_model: String,
+}
+
+impl Default for ClaudeSettings {
+    fn default() -> Self {
+        Self {
+            mode: ProviderMode::Subscription,
+            default_model: "claude-opus-5-5".into(),
+        }
+    }
+}
+
+impl Section for ClaudeSettings {
+    const KEY: &'static str = "provider.claude";
+    const SECRET: Option<&'static str> = Some(secret_names::CLAUDE_API_KEY);
+
+    fn check(mut self) -> Result<Self, SettingsError> {
+        self.default_model = self.default_model.trim().to_owned();
+        let model = &self.default_model;
+        if model.is_empty() || model.len() > 64 || model.contains(char::is_whitespace) {
+            return Err(SettingsError::invalid(
+                "defaultModel",
+                "expected a model name such as claude-opus-5-5",
+            ));
+        }
+        Ok(self)
     }
 }
 

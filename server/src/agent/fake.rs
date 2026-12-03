@@ -9,10 +9,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use super::{AgentBackend, AgentErrorCode, AgentEvent, TurnInput, Usage};
+use super::{AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, TurnInput, Usage};
 use crate::{
     catalog::MAX_QUERY_CHARS,
-    settings::{Language, ProviderId},
+    settings::{Language, ProviderId, ProviderMode},
     tools::{self, ToolBox},
 };
 
@@ -124,8 +124,16 @@ impl AgentBackend for FakeBackend {
         ProviderId::Claude
     }
 
-    fn default_model(&self) -> String {
+    async fn default_model(&self) -> String {
         MODEL.to_owned()
+    }
+
+    async fn status(&self) -> BackendStatus {
+        BackendStatus {
+            installed: true,
+            connected: true,
+            mode: ProviderMode::Subscription,
+        }
     }
 
     async fn run_turn(&self, input: TurnInput, events: mpsc::UnboundedSender<AgentEvent>) {

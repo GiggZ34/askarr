@@ -7,6 +7,7 @@
 //! what the tools did and the proposals. The turn goes on when the phone stops
 //! listening, and the app finds the result in the conversation.
 
+pub mod claude;
 pub mod fake;
 
 use std::{
@@ -18,8 +19,8 @@ use std::{
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set,
-    sea_query::Expr,
+    ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
+    Set, sea_query::Expr,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -29,7 +30,9 @@ use utoipa::ToSchema;
 
 use crate::{
     proposals::{self, Proposal, Proposals},
-    settings::{AgentSettings, GeneralSettings, Language, ProviderId, SettingsError, SettingsStore},
+    settings::{
+        AgentSettings, GeneralSettings, Language, ProviderId, ProviderMode, SettingsError, SettingsStore,
+    },
     store::{
         self, Db,
         entities::{conversation, message, proposal, title, tool_call},
@@ -44,6 +47,9 @@ pub const MAX_MESSAGE_CHARS: usize = 4000;
 const TITLE_CHARS: usize = 80;
 /// Titles named in the summary of a conversation.
 const SUMMARY_TITLES: usize = 3;
+/// What a new session is told of a conversation whose session is gone.
+const RECAP_MESSAGES: u64 = 6;
+const RECAP_CHARS: usize = 400;
 
 const ROLE_USER: &str = "user";
 const ROLE_ASSISTANT: &str = "assistant";
@@ -163,6 +169,19 @@ pub struct TurnInput {
     pub tools_url: Option<String>,
     pub model: String,
     pub max_tool_rounds: u32,
+    /// The last exchanges, as Askarr kept them: given to the model when the session of
+    /// the program cannot be resumed, so that the conversation is not lost.
+    pub recap: Option<String>,
+}
+
+/// Whether a provider can answer, as the app shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BackendStatus {
+    /// The provider's program is present on the server.
+    pub installed: bool,
+    /// Signed in with a subscription, or holding an API key.
+    pub connected: bool,
+    pub mode: ProviderMode,
 }
 
 /// One provider of answers: an agent program, or the fake one of the tests.
@@ -171,7 +190,12 @@ pub trait AgentBackend: Send + Sync {
     fn id(&self) -> ProviderId;
 
     /// Model of a conversation that does not name one.
-    fn default_model(&self) -> String;
+    async fn default_model(&self) -> String;
+
+    async fn status(&self) -> BackendStatus;
+
+    /// Drops what `status` remembers, after a settings change.
+    async fn forget_status(&self) {}
 
     /// Runs one turn, sending what happens. The turn is over after `Completed` or
     /// `Failed`; dropping the future stops it.
@@ -481,6 +505,9 @@ impl Agent {
                 .cloned(),
         }
         .ok_or(AgentError::NoProvider)?;
+        if !backend.status().await.connected {
+            return Err(AgentError::NoProvider);
+        }
         let model = match model.map(|model| model.trim().to_owned()) {
             Some(model) if model.is_empty() || model.chars().count() > 64 => {
                 return Err(AgentError::Invalid {
@@ -489,7 +516,7 @@ impl Agent {
                 });
             }
             Some(model) => model,
-            None => backend.default_model(),
+            None => backend.default_model().await,
         };
         let now = store::now();
         let row = conversation::ActiveModel {
@@ -701,10 +728,18 @@ impl Agent {
             .await?
             .ok_or(AgentError::NotFound)?;
         let backend = self.backend(&row.provider).ok_or(AgentError::NoProvider)?;
+        if !backend.status().await.connected {
+            return Err(AgentError::NoProvider);
+        }
         let general = self.settings.load::<GeneralSettings>().await?;
         if self.messages_today().await? >= general.daily_message_limit {
             return Err(AgentError::DailyLimitReached);
         }
+        // Only a conversation already started can have a session to lose.
+        let recap = match row.backend_session_id {
+            Some(_) => self.recap(&row.id).await?,
+            None => None,
+        };
 
         let stop = Arc::new(Notify::new());
         {
@@ -748,6 +783,7 @@ impl Agent {
             tools_url: self.tools_url.get().cloned(),
             model: row.model,
             max_tool_rounds: self.limits.max_tool_rounds,
+            recap,
         };
         let agent = self.clone();
         let conversation_id = row.id;
@@ -768,6 +804,64 @@ impl Agent {
             agent.running().remove(&conversation_id);
         });
         Ok(events)
+    }
+
+    /// Whether a provider can answer, and its default model. None when it is not wired.
+    pub async fn provider_status(&self, provider: ProviderId) -> Option<(BackendStatus, String)> {
+        let backend = self.backend(provider.as_str())?;
+        Some((backend.status().await, backend.default_model().await))
+    }
+
+    /// After a settings change: the providers are asked again whether they can answer.
+    pub async fn forget_statuses(&self) {
+        let backends: Vec<Arc<dyn AgentBackend>> = self
+            .backends
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect();
+        for backend in backends {
+            backend.forget_status().await;
+        }
+    }
+
+    /// The last exchanges of a conversation and what it proposed, in a few lines.
+    async fn recap(&self, conversation_id: &str) -> Result<Option<String>, DbErr> {
+        let mut recent = message::Entity::find()
+            .filter(message::Column::ConversationId.eq(conversation_id))
+            .order_by_desc(message::Column::CreatedAt)
+            .order_by_desc(message::Column::Id)
+            .limit(RECAP_MESSAGES)
+            .all(&self.db)
+            .await?;
+        if recent.is_empty() {
+            return Ok(None);
+        }
+        recent.reverse();
+        let mut recap = String::from(
+            "Earlier in this conversation, as Askarr kept it (the previous session could not be resumed):\n",
+        );
+        for message in recent {
+            let speaker = if message.role == ROLE_USER {
+                "Person"
+            } else {
+                "You"
+            };
+            recap.push_str(&format!("- {speaker}: {}\n", shorten(&message.text, RECAP_CHARS)));
+        }
+        let proposed = self
+            .proposals_summaries(vec![conversation_id.to_owned()])
+            .await?
+            .remove(conversation_id)
+            .unwrap_or_default();
+        if !proposed.titles.is_empty() {
+            recap.push_str(&format!(
+                "Titles already proposed: {}.\n",
+                proposed.titles.join(", ")
+            ));
+        }
+        Ok(Some(recap))
     }
 
     /// Writes the message of the person and the empty answer, and returns their ids.
