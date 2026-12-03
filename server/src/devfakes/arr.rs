@@ -192,11 +192,16 @@ impl ArrFake {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Puts a title of the catalogue in the library, complete, as if added long ago.
+    /// Puts a title of the catalogue in the library, complete, as if added some days
+    /// ago: each one a day before the one seeded before it.
     pub(super) fn seed(&self, tmdb_id: i32) {
         let mut state = self.state();
         if let Some(title) = titles::find(state.media_type, tmdb_id) {
+            let days = i64::try_from(state.items.len()).unwrap_or(0) + 1;
             state.insert(title, Stage::Available, false, "standard");
+            if let Some(item) = state.items.last_mut() {
+                item.added = Utc::now() - chrono::Duration::days(days);
+            }
         }
     }
 

@@ -44,6 +44,12 @@ pub const SEEDED_MOVIE: i32 = 329_865;
 /// TMDB id of the series the fake Sonarr holds from the start, complete.
 pub const SEEDED_SERIES: i32 = 1396;
 
+/// More titles the development server holds from the start, so that its library fills a
+/// screen: Spirited Away, Inception and Parasite; Game of Thrones and Stranger Things.
+/// The tests keep one film and one series.
+const DEVELOPMENT_MOVIES: [i32; 3] = [129, 27_205, 496_243];
+const DEVELOPMENT_SERIES: [i32; 2] = [1399, 66_732];
+
 /// Addresses of the running fakes, and handles to steer them from the tests.
 #[derive(Debug, Clone)]
 pub struct FakeServices {
@@ -79,6 +85,11 @@ async fn start_fakes(simulate_downloads: bool) -> std::io::Result<FakeServices> 
         simulate_downloads,
     );
     radarr.seed(SEEDED_MOVIE);
+    if simulate_downloads {
+        for tmdb_id in DEVELOPMENT_MOVIES {
+            radarr.seed(tmdb_id);
+        }
+    }
     let sonarr = ArrFake::new(
         "Sonarr",
         SONARR_VERSION,
@@ -87,6 +98,11 @@ async fn start_fakes(simulate_downloads: bool) -> std::io::Result<FakeServices> 
         simulate_downloads,
     );
     sonarr.seed(SEEDED_SERIES);
+    if simulate_downloads {
+        for tmdb_id in DEVELOPMENT_SERIES {
+            sonarr.seed(tmdb_id);
+        }
+    }
     Ok(FakeServices {
         tmdb_base_url: format!("{}/3", spawn(tmdb::router(tmdb.clone())).await?),
         radarr_url: spawn(arr::router(radarr.clone())).await?,
