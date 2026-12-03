@@ -210,7 +210,7 @@ export const fr = {
     dailyLimit: 'Messages par jour',
     dailyLimitHint: "Au-delà, l'assistant attend le lendemain.",
     retention: 'Conservation des discussions (jours)',
-    retentionHint: 'Une discussion sans activité est effacée après ce délai.',
+    retentionHint: 'Une discussion sans activité est effacée après ce délai. 0 : jamais effacée.',
   },
   devices: {
     paired: 'Appairés',

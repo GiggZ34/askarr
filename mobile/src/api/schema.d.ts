@@ -72,6 +72,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description History of the conversations, the most recently active first, 20 per page. Each one says what it proposed. */
+        get: operations["list_conversations"];
+        put?: never;
+        /** @description Creates an empty conversation. The body is optional. */
+        post: operations["create_conversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A conversation with its messages, what the tools did, and the proposals with the present state of each title. An answer still being written has the status `streaming`. */
+        get: operations["get_conversation"];
+        put?: never;
+        post?: never;
+        /** @description Deletes a conversation and its messages. The journal of additions is kept. */
+        delete: operations["delete_conversation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Stops the answer being written, if any. What was already written and proposed is kept. */
+        post: operations["cancel_turn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sends a message. The answer is a stream of server-sent events: `message.started`, `text.delta`, `tool.started`, `tool.finished`, `proposals`, then `message.completed` or `message.failed`. The turn goes on if the connection drops: read the conversation again to get its result. */
+        post: operations["send_message"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/devices": {
         parameters: {
             query?: never;
@@ -168,6 +238,57 @@ export interface paths {
         put?: never;
         /** @description Creates a code to pair another device. Valid 10 minutes, once. */
         post: operations["create_code"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/proposals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A proposal with the present state of its title. */
+        get: operations["get_proposal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/proposals/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Adds the title of a proposal: a film to Radarr, the first season of a series to Sonarr. Called on a tap of the user, never by the agent. No body: the proposal fixes the title. */
+        post: operations["confirm_proposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/proposals/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sets a proposal aside. */
+        post: operations["dismiss_proposal"];
         delete?: never;
         options?: never;
         head?: never;
@@ -317,6 +438,19 @@ export interface components {
             character?: string | null;
             name: string;
         };
+        Confirmation: {
+            addition: components["schemas"]["ConfirmedAddition"];
+            proposal: components["schemas"]["Proposal"];
+        };
+        ConfirmedAddition: {
+            /** @description `radarr` or `sonarr`. */
+            service: string;
+            /**
+             * Format: int32
+             * @description Identifier of the film or series there.
+             */
+            serviceId: number;
+        };
         ConnectionTest: {
             /** @description Stable code when `ok` is false, e.g. `radarr_unauthorized` or `setting_missing`. */
             error?: string | null;
@@ -331,6 +465,34 @@ export interface components {
             /** @description TMDB, Radarr or Sonarr key. Ignored for Jellyfin. */
             apiKey?: string | null;
             url?: string | null;
+        };
+        Conversation: {
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            model: string;
+            /** @description `claude` or `openai`. */
+            provider: string;
+            /** @description Start of the first message; empty for a conversation not started. */
+            title: string;
+            /**
+             * Format: date-time
+             * @description Last activity.
+             */
+            updatedAt: string;
+        };
+        ConversationDetail: components["schemas"]["Conversation"] & {
+            messages: components["schemas"]["Message"][];
+        };
+        ConversationList: {
+            items: components["schemas"]["ConversationSummary"][];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            totalPages: number;
+        };
+        ConversationSummary: components["schemas"]["Conversation"] & {
+            proposals: components["schemas"]["ProposalsSummary"];
         };
         /** @enum {string} */
         DatabaseKind: "sqlite" | "postgres" | "mysql";
@@ -368,7 +530,7 @@ export interface components {
             /**
              * Format: int32
              * @description Conversations idle this long are deleted. 0 keeps them forever.
-             * @default 90
+             * @default 0
              */
             conversationRetentionDays: number;
             /**
@@ -465,6 +627,31 @@ export interface components {
          * @enum {string}
          */
         MediaType: "movie" | "tv";
+        Message: {
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Set when the status is `error` or `cancelled`, e.g. `provider_rate_limited`. */
+            errorCode?: string | null;
+            id: string;
+            /** @description The proposals of this answer, with the present state of each title. */
+            proposals: components["schemas"]["Proposal"][];
+            role: components["schemas"]["MessageRole"];
+            status: components["schemas"]["MessageStatus"];
+            text: string;
+            toolCalls: components["schemas"]["ToolCall"][];
+        };
+        /** @enum {string} */
+        MessageRole: "user" | "assistant";
+        /** @enum {string} */
+        MessageStatus: "streaming" | "complete" | "cancelled" | "error";
+        NewConversation: {
+            /** @description The default model of the provider when absent. */
+            model?: string | null;
+            provider?: components["schemas"]["ProviderId"] | null;
+        };
+        NewMessage: {
+            text: string;
+        };
         PairedServer: {
             serverId: string;
             version: string;
@@ -497,6 +684,37 @@ export interface components {
         };
         /** @enum {string} */
         Platform: "ios" | "android";
+        /** @description A proposal as the app shows it, with the present state of its title. */
+        Proposal: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            id: string;
+            /**
+             * Format: int32
+             * @description From 1, in the order the agent chose.
+             */
+            rank: number;
+            /** @description Why the agent picked this title for the request. */
+            reason: string;
+            status: components["schemas"]["ProposalStatus"];
+            title: components["schemas"]["Title"];
+        };
+        /** @enum {string} */
+        ProposalStatus: "proposed" | "adding" | "added" | "failed" | "dismissed" | "expired" | "superseded";
+        /** @description What a conversation proposed, to find it again in the history. */
+        ProposalsSummary: {
+            /**
+             * Format: int32
+             * @description How many of them were added.
+             */
+            added: number;
+            /** Format: int32 */
+            count: number;
+            /** @description The first titles proposed. */
+            titles: string[];
+        };
         /** @enum {string} */
         ProviderId: "claude" | "openai";
         ProviderStatus: {
@@ -749,6 +967,15 @@ export interface components {
         TmdbView: components["schemas"]["TmdbSettings"] & {
             apiKey: components["schemas"]["SecretState"];
         };
+        /** @description One use of a tool during an answer. */
+        ToolCall: {
+            id: string;
+            /** @description `search_titles`, `get_title`, `check_library` or `propose_titles`. */
+            name: string;
+            ok: boolean;
+            /** @description A few words, such as `14 titles`. */
+            summary?: string | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -891,6 +1118,230 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_conversations: {
+        parameters: {
+            query?: {
+                /** @description From 1 */
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationList"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_conversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["NewConversation"] | null;
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description `validation_failed` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `setting_missing`: no model provider is available */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_conversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_conversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `turn_in_progress` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    cancel_turn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    send_message: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMessage"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description `validation_failed` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `turn_in_progress` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `setting_missing`: the provider of the conversation is not available */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `daily_limit_reached` */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1171,6 +1622,129 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_proposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Proposal"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    confirm_proposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Confirmation"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `proposal_expired`, `proposal_not_open` or `already_in_library` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_enough_disk_space`, `setting_missing` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `radarr_unreachable`, `sonarr_unauthorized`, … */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dismiss_proposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Proposal"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `proposal_not_open` */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

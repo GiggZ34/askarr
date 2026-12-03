@@ -212,7 +212,7 @@ export const en: Translations = {
     dailyLimit: 'Messages per day',
     dailyLimitHint: 'Beyond it, the assistant waits until the next day.',
     retention: 'Conversation retention (days)',
-    retentionHint: 'A conversation with no activity is erased after this delay.',
+    retentionHint: 'A conversation with no activity is erased after this delay. 0: never erased.',
   },
   devices: {
     paired: 'Paired',
