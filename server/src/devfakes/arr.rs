@@ -97,6 +97,7 @@ impl Item {
                     "title": self.title.original_title,
                     "tvdbId": self.title.tvdb_id,
                     "tmdbId": self.title.tmdb_id,
+                    "imdbId": self.title.imdb_id(),
                     "year": self.title.year,
                     "added": self.added.to_rfc3339(),
                     "monitored": true,
@@ -121,6 +122,9 @@ struct ArrState {
     folders: Vec<String>,
     free_space: i64,
     simulate_downloads: bool,
+    /// The library is listed without TMDB ids, as Sonarr does for the series it only
+    /// knows by TVDB.
+    hide_tmdb_ids: bool,
     next_id: i32,
     items: Vec<Item>,
     /// Bodies of the additions accepted, as received.
@@ -182,6 +186,7 @@ impl ArrFake {
             folders: folders.iter().map(|f| (*f).to_owned()).collect(),
             free_space: 530 * BYTES_PER_GB,
             simulate_downloads,
+            hide_tmdb_ids: false,
             next_id: 1,
             items: Vec::new(),
             posted: Vec::new(),
@@ -206,6 +211,11 @@ impl ArrFake {
     }
 
     /// Free space reported for every root folder.
+    /// From now on the library is listed without TMDB ids.
+    pub fn hide_tmdb_ids(&self) {
+        self.state().hide_tmdb_ids = true;
+    }
+
     pub fn set_free_space_gb(&self, gb: i64) {
         self.state().free_space = gb * BYTES_PER_GB;
     }
@@ -359,7 +369,13 @@ async fn list(
         .iter()
         .filter(|item| id("tmdbId").is_none_or(|wanted| item.title.tmdb_id == wanted))
         .filter(|item| id("tvdbId").is_none_or(|wanted| item.title.tvdb_id == wanted))
-        .map(Item::json)
+        .map(|item| {
+            let mut entry = item.json();
+            if state.hide_tmdb_ids {
+                entry["tmdbId"] = json!(0);
+            }
+            entry
+        })
         .collect();
     Json(items).into_response()
 }

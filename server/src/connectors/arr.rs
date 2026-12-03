@@ -106,6 +106,7 @@ pub struct LibrarySeries {
     pub year: Option<i32>,
     /// When the series entered Sonarr, such as `2024-05-01T18:30:00Z`.
     pub added: Option<String>,
+    pub imdb_id: Option<String>,
 }
 
 /// One download in progress. `size` and `sizeleft` are bytes.

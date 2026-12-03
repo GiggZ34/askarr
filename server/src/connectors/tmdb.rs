@@ -189,6 +189,36 @@ pub struct Details {
     pub created_by: Vec<Person>,
 }
 
+/// The sites whose ids TMDB can look a title up by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExternalSource {
+    Tvdb,
+    Imdb,
+}
+
+impl ExternalSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ExternalSource::Tvdb => "tvdb_id",
+            ExternalSource::Imdb => "imdb_id",
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Found {
+    pub id: i32,
+}
+
+/// What TMDB knows under an id of another site.
+#[derive(Debug, Default, Deserialize)]
+pub struct FindResponse {
+    #[serde(default)]
+    pub movie_results: Vec<Found>,
+    #[serde(default)]
+    pub tv_results: Vec<Found>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Sort {
     #[default]
@@ -416,6 +446,16 @@ impl TmdbClient {
         let path = format!("/{}/{id}/{}", media_type.as_str(), relation.as_str());
         let page = page.to_string();
         self.read(&path, &[("page", &page), ("language", language)]).await
+    }
+
+    /// The titles TMDB knows under the id another site gives them, such as a TVDB id.
+    pub async fn find(
+        &self,
+        external_id: &str,
+        source: ExternalSource,
+    ) -> Result<FindResponse, ConnectorError> {
+        let path = format!("/find/{external_id}");
+        self.read(&path, &[("external_source", source.as_str())]).await
     }
 
     pub async fn genres(&self, media_type: MediaType, language: &str) -> Result<Vec<Genre>, ConnectorError> {

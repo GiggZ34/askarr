@@ -16,11 +16,11 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::{Value, json};
 use thiserror::Error;
-use tokio::sync::Mutex;
+use tokio::{sync::Mutex, task::JoinSet};
 use utoipa::ToSchema;
 
 use crate::{
-    catalog::TitleInfo,
+    catalog::{Catalog, TitleInfo},
     connectors::{
         ConnectorError, Service,
         arr::{ArrAddError, ArrClient, ArrKind, LibraryMovie, LibrarySeries, QueueRecord},
@@ -98,6 +98,27 @@ pub struct Title {
     /// The person's record of this title: rating, review, watched or not. Absent when
     /// there is none, and in the lists that do not read the records.
     pub fiche: Option<FicheSummary>,
+}
+
+/// Finds the TMDB id of a series Sonarr knows by its TVDB id only. The app and the
+/// agent name every title by TMDB: without it, an owned series would look absent.
+#[async_trait]
+pub trait SeriesIds: Send + Sync {
+    /// `None` when TMDB does not know the series, or cannot be asked right now.
+    async fn tmdb_id(&self, tvdb_id: i32, imdb_id: Option<&str>) -> Option<i32>;
+}
+
+#[async_trait]
+impl SeriesIds for Catalog {
+    async fn tmdb_id(&self, tvdb_id: i32, imdb_id: Option<&str>) -> Option<i32> {
+        match self.series_tmdb_id(tvdb_id, imdb_id).await {
+            Ok(found) => found,
+            Err(error) => {
+                tracing::debug!(tvdb_id, %error, "TMDB id of a series not found");
+                None
+            }
+        }
+    }
 }
 
 /// A title of the library, as Radarr or Sonarr lists it.
@@ -328,7 +349,7 @@ impl Snapshot {
         })
     }
 
-    /// A series Sonarr knows by TVDB only is left out: the app names titles by TMDB.
+    /// A series TMDB does not know is left out: the app names titles by TMDB.
     fn owned_series(&self) -> impl Iterator<Item = OwnedTitle> {
         self.series
             .iter()
@@ -379,6 +400,7 @@ struct Slot {
 pub struct Library {
     settings: SettingsStore,
     http: reqwest::Client,
+    series_ids: Arc<dyn SeriesIds>,
     radarr: Mutex<Option<Slot>>,
     sonarr: Mutex<Option<Slot>>,
     /// Held during an addition: one at a time.
@@ -386,10 +408,11 @@ pub struct Library {
 }
 
 impl Library {
-    pub fn new(settings: SettingsStore, http: reqwest::Client) -> Self {
+    pub fn new(settings: SettingsStore, http: reqwest::Client, series_ids: Arc<dyn SeriesIds>) -> Self {
         Self {
             settings,
             http,
+            series_ids,
             radarr: Mutex::new(None),
             sonarr: Mutex::new(None),
             adding: Mutex::new(()),
@@ -514,10 +537,30 @@ impl Library {
                 Snapshot::of_radarr(movies, &queue)
             }
             ArrKind::Sonarr => {
-                let (series, queue) = tokio::try_join!(client.series(), client.queue())?;
+                let (mut series, queue) = tokio::try_join!(client.series(), client.queue())?;
+                self.complete_tmdb_ids(&mut series).await;
                 Snapshot::of_sonarr(series, &queue)
             }
         }))
+    }
+
+    /// Fills in the TMDB id of the series Sonarr gives none for, all at once. The
+    /// answers are kept a day, so that only the first reading asks TMDB.
+    async fn complete_tmdb_ids(&self, series: &mut [LibrarySeries]) {
+        let mut lookups = JoinSet::new();
+        for (position, entry) in series.iter().enumerate() {
+            if entry.tmdb_id > 0 || entry.tvdb_id <= 0 {
+                continue;
+            }
+            let series_ids = self.series_ids.clone();
+            let (tvdb_id, imdb_id) = (entry.tvdb_id, entry.imdb_id.clone());
+            lookups.spawn(async move { (position, series_ids.tmdb_id(tvdb_id, imdb_id.as_deref()).await) });
+        }
+        while let Some(lookup) = lookups.join_next().await {
+            if let Ok((position, Some(tmdb_id))) = lookup {
+                series[position].tmdb_id = tmdb_id;
+            }
+        }
     }
 
     async fn client(&self, kind: ArrKind) -> Result<Option<ArrClient>, SettingsError> {

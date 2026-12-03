@@ -95,7 +95,7 @@ impl AppState {
             server_id.clone(),
         );
         let catalog = Catalog::new(db.clone(), settings.clone(), http.clone(), tmdb_base_url);
-        let library = Arc::new(Library::new(settings.clone(), http));
+        let library = Arc::new(Library::new(settings.clone(), http, Arc::new(catalog.clone())));
         // The agent side only gets the library as a reader: it has no way to add.
         let proposals = Proposals::new(db.clone(), catalog.clone(), settings.clone(), library.clone());
         let tools = Arc::new(ToolBox::new(
