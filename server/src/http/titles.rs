@@ -204,12 +204,22 @@ pub async fn search(
         })
         .collect();
     let states = state.library.states(&references).await;
+    let keys: Vec<(MediaType, i32)> = found
+        .items
+        .iter()
+        .map(|info| (info.media_type, info.tmdb_id))
+        .collect();
+    let mut fiches = state.fiches.summaries(&keys).await?;
     Ok(Json(SearchResults {
         items: found
             .items
             .into_iter()
             .zip(states)
-            .map(|(info, library)| Title { info, library })
+            .map(|(info, library)| Title {
+                fiche: fiches.remove(&(info.media_type, info.tmdb_id)),
+                info,
+                library,
+            })
             .collect(),
         page: found.page,
         total_pages: found.total_pages,
@@ -243,10 +253,13 @@ pub async fn title_detail(
         .ok_or_else(|| ApiError::not_found("Title"))?;
     let details = state.catalog.details(media_type, tmdb_id).await?;
     let library = state.library.state(reference(&details)).await;
+    let key = (media_type, tmdb_id);
+    let fiche = state.fiches.summaries(&[key]).await?.remove(&key);
     Ok(Json(TitleDetail {
         title: Title {
             info: details.info,
             library,
+            fiche,
         },
         runtime_minutes: details.runtime_minutes,
         cast: details.cast,
@@ -304,6 +317,7 @@ pub async fn add_title(
                     Title {
                         info: details.info,
                         library,
+                        fiche: None,
                     },
                 )),
             ))
@@ -355,7 +369,16 @@ pub async fn list_additions(
         items: entries
             .into_iter()
             .zip(states)
-            .map(|((entry, info, _), library)| addition(entry, Title { info, library }))
+            .map(|((entry, info, _), library)| {
+                addition(
+                    entry,
+                    Title {
+                        info,
+                        library,
+                        fiche: None,
+                    },
+                )
+            })
             .collect(),
         page,
         total_pages,

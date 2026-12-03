@@ -308,6 +308,37 @@ pub mod proposal {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
+pub mod fiche {
+    use sea_orm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "fiches")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub id: String,
+        /// One record per title.
+        pub title_id: String,
+        /// Rating out of 10, doubled. Empty: not rated yet.
+        pub rating_half: Option<i32>,
+        #[sea_orm(column_type = "Text", nullable)]
+        pub review: Option<String>,
+        /// `watched` or `in_progress`.
+        pub watch_status: String,
+        pub watched_at: Option<DateTime>,
+        pub episodes_watched: Option<i32>,
+        /// `jellyfin` or `manual`.
+        pub source: String,
+        pub jellyfin_item_id: Option<String>,
+        pub created_at: DateTime,
+        pub updated_at: DateTime,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
 pub mod secret {
     use sea_orm::entity::prelude::*;
 

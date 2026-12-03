@@ -175,6 +175,40 @@ export interface paths {
         patch: operations["rename_device"];
         trace?: never;
     };
+    "/api/v1/fiches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The records, 20 per page: the last changed first, or the best rated first. */
+        get: operations["list_fiches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fiches/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_fiche"];
+        put?: never;
+        post?: never;
+        /** @description Deletes a record: its rating and its review are lost. */
+        delete: operations["delete_fiche"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -395,6 +429,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/titles/{mediaType}/{tmdbId}/fiche": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Writes the record of a title: its rating, its review, when it was watched. Creates the record at the first call. A title with a record counts as watched. */
+        put: operations["put_fiche"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -542,6 +593,69 @@ export interface components {
             details: Record<string, never>;
             /** @description English text for logs and debugging. Not shown to the user as is. */
             message: string;
+        };
+        Fiche: {
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: int32
+             * @description Series: episodes watched so far.
+             */
+            episodesWatched?: number | null;
+            id: string;
+            /**
+             * Format: double
+             * @description Out of 10, by half points. Absent: not rated yet.
+             */
+            rating?: number | null;
+            review?: string | null;
+            source: components["schemas"]["FicheSource"];
+            title: components["schemas"]["TitleInfo"];
+            /** Format: date-time */
+            updatedAt: string;
+            watchStatus: components["schemas"]["WatchStatus"];
+            /**
+             * Format: date-time
+             * @description Last complete viewing.
+             */
+            watchedAt?: string | null;
+        };
+        /** @description What the person writes. A field left out or `null` empties the stored one. */
+        FicheBody: {
+            /**
+             * Format: double
+             * @description Out of 10, by half points.
+             * @example 7.5
+             */
+            rating?: number | null;
+            review?: string | null;
+            /**
+             * Format: date-time
+             * @description When the title was watched, if the person says so.
+             */
+            watchedAt?: string | null;
+        };
+        FicheList: {
+            items: components["schemas"]["Fiche"][];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            totalPages: number;
+        };
+        /** @enum {string} */
+        FicheSource: "jellyfin" | "manual";
+        /** @description The record of a title, as a list of titles carries it. */
+        FicheSummary: {
+            hasReview: boolean;
+            id: string;
+            /**
+             * Format: double
+             * @description Out of 10, by half points. Absent: not rated yet.
+             */
+            rating?: number | null;
+            watchStatus: components["schemas"]["WatchStatus"];
+            /** Format: date-time */
+            watchedAt?: string | null;
         };
         GeneralSettings: {
             /**
@@ -936,6 +1050,7 @@ export interface components {
         };
         /** @description A title as TMDB describes it, with its state in the library. */
         Title: components["schemas"]["TitleInfo"] & {
+            fiche?: components["schemas"]["FicheSummary"] | null;
             library: components["schemas"]["LibraryState"];
         };
         TitleDetail: components["schemas"]["Title"] & {
@@ -1004,6 +1119,8 @@ export interface components {
             /** @description A few words, such as `14 titles`. */
             summary?: string | null;
         };
+        /** @enum {string} */
+        WatchStatus: "watched" | "in_progress";
     };
     responses: never;
     parameters: never;
@@ -1455,6 +1572,98 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Device"];
                 };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_fiches: {
+        parameters: {
+            query?: {
+                /** @description `movie` or `tv`; both when absent */
+                type?: string;
+                /** @description `false`: only the records waiting for a rating */
+                rated?: boolean;
+                /** @description `recent` (default) or `rating` */
+                sort?: string;
+                /** @description From 1 */
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FicheList"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_fiche: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fiche"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_fiche: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -1995,6 +2204,61 @@ export interface operations {
                 };
             };
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_fiche: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `movie` or `tv` */
+                mediaType: string;
+                /** @description TMDB id */
+                tmdbId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FicheBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Fiche"];
+                };
+            };
+            /** @description `validation_failed` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description TMDB has no such title */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `setting_missing`: no TMDB key */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -12,6 +12,7 @@ pub mod connections;
 pub mod connectors;
 pub mod devfakes;
 pub mod error;
+pub mod fiches;
 pub mod http;
 pub mod library;
 pub mod proposals;

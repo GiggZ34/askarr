@@ -25,6 +25,7 @@ use crate::{
         arr::{ArrAddError, ArrClient, ArrKind, LibraryMovie, LibrarySeries, QueueRecord},
         tmdb::MediaType,
     },
+    fiches::FicheSummary,
     http::UserAction,
     settings::{RadarrSettings, SettingsError, SettingsStore, SonarrSettings, secret_names},
 };
@@ -93,6 +94,9 @@ pub struct Title {
     #[serde(flatten)]
     pub info: TitleInfo,
     pub library: LibraryState,
+    /// The person's record of this title: rating, review, watched or not. Absent when
+    /// there is none, and in the lists that do not read the records.
+    pub fiche: Option<FicheSummary>,
 }
 
 /// The reading side of the library. This is all the agent's tools receive: the trait has

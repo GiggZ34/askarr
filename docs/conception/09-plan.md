@@ -89,6 +89,12 @@ Reste pour l'étape 3 : les scénarios 1, 2, 5, 6, 7 et 9 avec un vrai fournisse
 vrai catalogue, la reprise d'une réponse après un passage en arrière-plan sur un vrai
 téléphone, et Android.
 
+**Étape 4, serveur, première tranche — 2026-12-03** : faite. Table et routes des fiches
+(note sur 10 par demi-points, avis, date de visionnage), liste filtrée et triée, et la
+fiche d'un titre dans la recherche et dans son détail. Reste pour l'étape 4 : la liste
+de la bibliothèque (`GET /library`) et le filtre « Vus ailleurs », l'import Jellyfin, le
+profil de goûts et ses deux outils, puis les écrans de l'application.
+
 ### Essai n° 1 — Claude Code piloté depuis Rust, dans un conteneur
 
 Un petit programme Rust lance `claude -p` et lit sa sortie. Questions :

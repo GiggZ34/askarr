@@ -2,6 +2,7 @@
 
 pub mod conversations;
 pub mod extract;
+pub mod fiches;
 pub mod openapi;
 pub mod pairing;
 pub mod proposals;
@@ -13,7 +14,7 @@ use axum::{
     Router,
     extract::DefaultBodyLimit,
     middleware::{from_fn, from_fn_with_state},
-    routing::{delete, get, patch, post},
+    routing::{delete, get, patch, post, put},
 };
 use tower_http::trace::TraceLayer;
 
@@ -71,6 +72,12 @@ pub fn router(state: AppState) -> Router {
         .route("/server/status", get(status::server_status))
         .route("/titles/search", get(titles::search))
         .route("/titles/{media_type}/{tmdb_id}", get(titles::title_detail))
+        .route("/titles/{media_type}/{tmdb_id}/fiche", put(fiches::put_fiche))
+        .route("/fiches", get(fiches::list_fiches))
+        .route(
+            "/fiches/{id}",
+            get(fiches::get_fiche).delete(fiches::delete_fiche),
+        )
         .route(
             "/library/additions",
             get(titles::list_additions).post(titles::add_title),

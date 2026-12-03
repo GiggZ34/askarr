@@ -43,7 +43,7 @@ test-db:
     done
     for url in {{pg_url}} {{mysql_url}} {{mariadb_url}}; do
       echo "== ${url%%:*} (${url##*@})"
-      ASKARR_TEST_DATABASE_URL="$url" cargo test --test api --test titles --test agent --test claude
+      ASKARR_TEST_DATABASE_URL="$url" cargo test --test api --test titles --test agent --test claude --test fiches
     done
 
 # Dependency audit (licenses, advisories)

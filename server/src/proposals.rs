@@ -143,6 +143,7 @@ impl Proposals {
                 Title {
                     info: item.details.info,
                     library: item.library,
+                    fiche: None,
                 },
             ));
         }
@@ -252,7 +253,16 @@ impl Proposals {
         Ok(known
             .into_iter()
             .zip(states)
-            .map(|((row, info, _), library)| view(row, Title { info, library }))
+            .map(|((row, info, _), library)| {
+                view(
+                    row,
+                    Title {
+                        info,
+                        library,
+                        fiche: None,
+                    },
+                )
+            })
             .collect())
     }
 }
