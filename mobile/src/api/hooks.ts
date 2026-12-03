@@ -121,6 +121,23 @@ export function useJellyfinDisconnect() {
   });
 }
 
+/** Imports the Jellyfin watch history now. The answer counts what the import did. */
+export function useJellyfinSync() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => call((api) => api.POST('/api/v1/jellyfin/sync')),
+    onSuccess: () => {
+      // The settings and the status show when the last import ran; every list of
+      // titles shows what was watched.
+      void queryClient.invalidateQueries({ queryKey: keys.settings });
+      void queryClient.invalidateQueries({ queryKey: keys.status });
+      void queryClient.invalidateQueries({ queryKey: keys.titles });
+      void queryClient.invalidateQueries({ queryKey: ['fiches'] });
+    },
+  });
+}
+
 export function useServerStatus() {
   const call = useApiCall();
   return useQuery({ queryKey: keys.status, queryFn: () => call((api) => api.GET('/api/v1/server/status')) });
