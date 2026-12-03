@@ -1,4 +1,4 @@
-import { Redirect, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
@@ -8,20 +8,16 @@ import { SERVICES, type Service, useDevices, useServerStatus, useSettings } from
 import { Icon } from '@/components/icons';
 import { Button, ButtonRow, Divider, LoadError, Loading, Row, Screen, Section, Title, type Tone } from '@/components/ui';
 import { isConfigured } from '@/features/connections/configured';
-import { useSession } from '@/session/session';
 import { fonts, radius, spacing, useColors } from '@/theme';
 
 export default function SettingsScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const colors = useColors();
-  const { state } = useSession();
   const settings = useSettings();
   const status = useServerStatus();
   const devices = useDevices();
 
-  // Just paired: the connection assistant comes first.
-  if (state.status === 'paired' && state.fresh) return <Redirect href="/setup" />;
   if (settings.isPending) return <Loading />;
   if (settings.isError) return <LoadError error={settings.error} onRetry={() => void settings.refetch()} />;
 

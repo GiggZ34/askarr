@@ -1,11 +1,142 @@
-//! TMDB client. Step 1 only needs the connection test; search and details come with
-//! step 2 (docs/conception/06-connecteurs.md, section 2).
+//! TMDB client: connection test, search by text, details and genre lists
+//! (docs/conception/06-connecteurs.md, section 2).
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use super::{ConnectorError, Service, join, read_json, send_read};
 
 pub const DEFAULT_BASE_URL: &str = "https://api.themoviedb.org/3";
+
+/// TMDB's two kinds of titles. A film goes to Radarr, a series to Sonarr.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum MediaType {
+    Movie,
+    Tv,
+}
+
+impl MediaType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MediaType::Movie => "movie",
+            MediaType::Tv => "tv",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "movie" => Some(MediaType::Movie),
+            "tv" => Some(MediaType::Tv),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SearchResponse {
+    pub page: u32,
+    pub total_pages: u32,
+    pub total_results: u32,
+    pub results: Vec<SearchResult>,
+}
+
+/// One result of a search. Films carry `title` and `release_date`, series `name` and
+/// `first_air_date`; a search on both kinds also returns people, with `media_type`.
+#[derive(Debug, Deserialize)]
+pub struct SearchResult {
+    pub id: i32,
+    pub media_type: Option<String>,
+    pub title: Option<String>,
+    pub name: Option<String>,
+    pub original_title: Option<String>,
+    pub original_name: Option<String>,
+    pub release_date: Option<String>,
+    pub first_air_date: Option<String>,
+    #[serde(default)]
+    pub genre_ids: Vec<i32>,
+    #[serde(default)]
+    pub origin_country: Vec<String>,
+    pub original_language: Option<String>,
+    pub vote_average: Option<f64>,
+    pub poster_path: Option<String>,
+    pub overview: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Genre {
+    pub id: i32,
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct GenreList {
+    genres: Vec<Genre>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ExternalIds {
+    pub imdb_id: Option<String>,
+    pub tvdb_id: Option<i32>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CastMember {
+    pub name: String,
+    pub character: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CrewMember {
+    pub name: String,
+    pub job: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct Credits {
+    #[serde(default)]
+    pub cast: Vec<CastMember>,
+    #[serde(default)]
+    pub crew: Vec<CrewMember>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Person {
+    pub name: String,
+}
+
+/// Detail of a film or a series, with its external ids and credits.
+#[derive(Debug, Deserialize)]
+pub struct Details {
+    pub id: i32,
+    pub title: Option<String>,
+    pub name: Option<String>,
+    pub original_title: Option<String>,
+    pub original_name: Option<String>,
+    pub release_date: Option<String>,
+    pub first_air_date: Option<String>,
+    #[serde(default)]
+    pub genres: Vec<Genre>,
+    #[serde(default)]
+    pub origin_country: Vec<String>,
+    pub original_language: Option<String>,
+    pub vote_average: Option<f64>,
+    pub poster_path: Option<String>,
+    pub overview: Option<String>,
+    /// Films: minutes.
+    pub runtime: Option<i32>,
+    pub number_of_seasons: Option<i32>,
+    pub number_of_episodes: Option<i32>,
+    /// Films carry their IMDb id here as well.
+    pub imdb_id: Option<String>,
+    #[serde(default)]
+    pub external_ids: ExternalIds,
+    #[serde(default)]
+    pub credits: Credits,
+    /// Series. Empty for most anime: their direction is in the crew.
+    #[serde(default)]
+    pub created_by: Vec<Person>,
+}
 
 /// TMDB accepts a v4 read access token (`Authorization: Bearer`) or a v3 API key (a
 /// 32-character hex string, sent as a query parameter). The settings hold either.
@@ -67,6 +198,64 @@ impl TmdbClient {
             });
         }
         Ok(())
+    }
+
+    async fn read<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> Result<T, ConnectorError> {
+        let response = send_read(Service::Tmdb, path, || self.get(path).query(query)).await?;
+        read_json(Service::Tmdb, response).await
+    }
+
+    /// Searches by text among films, series, or both when `scope` is `None`.
+    pub async fn search(
+        &self,
+        scope: Option<MediaType>,
+        query: &str,
+        page: u32,
+        language: &str,
+    ) -> Result<SearchResponse, ConnectorError> {
+        let path = match scope {
+            Some(MediaType::Movie) => "/search/movie",
+            Some(MediaType::Tv) => "/search/tv",
+            None => "/search/multi",
+        };
+        let page = page.to_string();
+        self.read(
+            path,
+            &[
+                ("query", query),
+                ("page", &page),
+                ("language", language),
+                ("include_adult", "false"),
+            ],
+        )
+        .await
+    }
+
+    pub async fn details(
+        &self,
+        media_type: MediaType,
+        id: i32,
+        language: &str,
+    ) -> Result<Details, ConnectorError> {
+        let path = format!("/{}/{id}", media_type.as_str());
+        self.read(
+            &path,
+            &[
+                ("language", language),
+                ("append_to_response", "external_ids,credits"),
+            ],
+        )
+        .await
+    }
+
+    pub async fn genres(&self, media_type: MediaType, language: &str) -> Result<Vec<Genre>, ConnectorError> {
+        let path = format!("/genre/{}/list", media_type.as_str());
+        let list: GenreList = self.read(&path, &[("language", language)]).await?;
+        Ok(list.genres)
     }
 }
 

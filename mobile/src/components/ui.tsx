@@ -14,7 +14,9 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ApiError, SERVER_UNREACHABLE } from '@/api/client';
 import { errorText } from '@/i18n';
+import { useSession } from '@/session/session';
 import { type Colors, fonts, radius, spacing, useColors } from '@/theme';
 
 import { Icon, type IconName } from './icons';
@@ -329,6 +331,43 @@ export function Choice<T extends string | number>({
   );
 }
 
+/** Pick one among two or three short words, side by side. */
+export function Segmented<T extends string>({
+  label,
+  options,
+  selected,
+  onSelect,
+}: {
+  label: string;
+  options: { value: T; label: string }[];
+  selected: T;
+  onSelect: (value: T) => void;
+}) {
+  const colors = useColors();
+  return (
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel={label}
+      style={[styles.segments, { backgroundColor: colors.surface, borderColor: colors.border }]}
+    >
+      {options.map((option) => {
+        const checked = option.value === selected;
+        return (
+          <Pressable
+            key={option.value}
+            accessibilityRole="radio"
+            accessibilityState={{ checked }}
+            onPress={() => onSelect(option.value)}
+            style={({ pressed }) => [styles.segment, checked && { backgroundColor: colors.accent }, pressed && styles.pressed]}
+          >
+            <Text style={[styles.segmentText, { color: checked ? colors.onAccent : colors.muted }]}>{option.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 export function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (value: boolean) => void }) {
   const colors = useColors();
   return (
@@ -390,17 +429,53 @@ export function Loading() {
   );
 }
 
-/** Failure of a page to load, with a way to try again. */
-export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+/** The server did not answer: says so, recalls its address, and offers to try again. */
+export function Unreachable({ onRetry }: { onRetry: () => void }) {
   const { t } = useTranslation();
   const colors = useColors();
-  const insets = useSafeAreaInsets();
+  const { state } = useSession();
   return (
-    <View style={[styles.loadError, { backgroundColor: colors.background, paddingTop: insets.top + spacing.xl }]}>
+    <View style={styles.unreachable}>
+      <Icon name="offline" color={colors.muted} size={56} strokeWidth={1.6} />
+      <Text accessibilityRole="header" style={[styles.unreachableTitle, { color: colors.text }]}>
+        {t('unreachable.title')}
+      </Text>
+      <Paragraph center>{t('errors.server_unreachable')}</Paragraph>
+      {state.status === 'paired' ? (
+        <Text selectable style={[styles.address, { backgroundColor: colors.divider, color: colors.text }]}>
+          {state.session.serverUrl}
+        </Text>
+      ) : null}
+      <View style={styles.unreachableAction}>
+        <ButtonRow>
+          <Button title={t('common.retry')} onPress={onRetry} />
+        </ButtonRow>
+      </View>
+    </View>
+  );
+}
+
+/** What went wrong inside a page, with a way to try again. */
+export function Failure({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const { t } = useTranslation();
+  if (error instanceof ApiError && error.code === SERVER_UNREACHABLE) return <Unreachable onRetry={onRetry} />;
+  return (
+    <View style={styles.failure}>
       <Notice tone="error">{errorText(t, error)}</Notice>
       <ButtonRow>
         <Button title={t('common.retry')} variant="secondary" onPress={onRetry} />
       </ButtonRow>
+    </View>
+  );
+}
+
+/** Failure of a page to load, with a way to try again. */
+export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.loadError, { backgroundColor: colors.background, paddingTop: insets.top + spacing.xl }]}>
+      <Failure error={error} onRetry={onRetry} />
     </View>
   );
 }
@@ -468,5 +543,13 @@ const styles = StyleSheet.create({
   dots: { flexDirection: 'row', gap: 6, justifyContent: 'center' },
   dot: { width: 6, height: 6, borderRadius: 3 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl },
-  loadError: { flex: 1, padding: spacing.l, gap: spacing.m },
+  loadError: { flex: 1, padding: spacing.l },
+  failure: { gap: spacing.m },
+  unreachable: { alignItems: 'center', gap: spacing.l, paddingVertical: spacing.xl * 2, paddingHorizontal: spacing.m },
+  unreachableTitle: { fontFamily: fonts.title, fontSize: 22, lineHeight: 28, letterSpacing: -0.3, textAlign: 'center' },
+  unreachableAction: { alignSelf: 'stretch', marginTop: spacing.s },
+  address: { fontFamily: fonts.mono, fontSize: 14, borderRadius: 8, overflow: 'hidden', paddingVertical: 6, paddingHorizontal: 10 },
+  segments: { flexDirection: 'row', gap: 4, padding: 4, borderWidth: 1, borderRadius: radius.card },
+  segment: { flex: 1, height: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  segmentText: { fontFamily: fonts.semibold, fontSize: 15 },
 });

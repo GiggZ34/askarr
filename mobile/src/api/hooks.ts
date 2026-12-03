@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useState } from 'react';
 
 import { useApiCall } from '@/session/session';
 
@@ -7,15 +8,41 @@ import type { Schemas } from './client';
 export type Service = 'tmdb' | 'radarr' | 'sonarr' | 'jellyfin';
 export type ArrService = 'radarr' | 'sonarr';
 export type SettingsSection = 'general' | 'tmdb' | 'radarr' | 'sonarr' | 'jellyfin' | 'agent';
+/** What a search looks at: films, series, or both. */
+export type SearchScope = 'all' | Schemas['MediaType'];
 
 export const SERVICES: readonly Service[] = ['tmdb', 'radarr', 'sonarr', 'jellyfin'];
+
+/** How often a list is read again while one of its titles is waiting for or receiving its files. */
+const MOVING_REFRESH_MS = 20_000;
 
 const keys = {
   settings: ['settings'] as const,
   status: ['status'] as const,
   devices: ['devices'] as const,
   options: (service: ArrService) => ['options', service] as const,
+  titles: ['titles'] as const,
+  search: (query: string, scope: SearchScope) => ['titles', 'search', query, scope] as const,
+  title: (mediaType: Schemas['MediaType'], tmdbId: number) => ['titles', 'detail', mediaType, tmdbId] as const,
+  additions: ['additions'] as const,
 };
+
+function isMoving(title: Schemas['Title']): boolean {
+  return title.library.status === 'wanted' || title.library.status === 'downloading';
+}
+
+/**
+ * State for pull-to-refresh: true only while a refresh the person asked for runs, not
+ * during the ones made in the background.
+ */
+export function useManualRefresh(refetch: () => Promise<unknown>) {
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = useCallback(() => {
+    setRefreshing(true);
+    void refetch().finally(() => setRefreshing(false));
+  }, [refetch]);
+  return { refreshing, refresh };
+}
 
 export function useSettings() {
   const call = useApiCall();
@@ -124,4 +151,64 @@ export function useRevokeDevice() {
 export function useCreatePairingCode() {
   const call = useApiCall();
   return useMutation({ mutationFn: () => call((api) => api.POST('/api/v1/pairing/codes')) });
+}
+
+/** TMDB search, page after page. Nothing is asked while `query` is empty. */
+export function useTitleSearch(query: string, scope: SearchScope) {
+  const call = useApiCall();
+  return useInfiniteQuery({
+    queryKey: keys.search(query, scope),
+    queryFn: ({ pageParam }) =>
+      call((api) =>
+        api.GET('/api/v1/titles/search', {
+          params: { query: { q: query, type: scope === 'all' ? undefined : scope, page: pageParam } },
+        }),
+      ),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
+    enabled: query !== '',
+    refetchInterval: (current) =>
+      current.state.data?.pages.some((page) => page.items.some(isMoving)) ? MOVING_REFRESH_MS : false,
+  });
+}
+
+export function useTitle(mediaType: Schemas['MediaType'], tmdbId: number) {
+  const call = useApiCall();
+  return useQuery({
+    queryKey: keys.title(mediaType, tmdbId),
+    queryFn: () =>
+      call((api) => api.GET('/api/v1/titles/{mediaType}/{tmdbId}', { params: { path: { mediaType, tmdbId } } })),
+    refetchInterval: (current) => (current.state.data && isMoving(current.state.data) ? MOVING_REFRESH_MS : false),
+  });
+}
+
+/** Journal of the additions, newest first, page after page. */
+export function useAdditions() {
+  const call = useApiCall();
+  return useInfiniteQuery({
+    queryKey: keys.additions,
+    queryFn: ({ pageParam }) =>
+      call((api) => api.GET('/api/v1/library/additions', { params: { query: { page: pageParam } } })),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
+    refetchInterval: (current) =>
+      current.state.data?.pages.some((page) => page.items.some((addition) => isMoving(addition.title)))
+        ? MOVING_REFRESH_MS
+        : false,
+  });
+}
+
+/** Adds a film to Radarr or the first season of a series to Sonarr. Only called after the person confirmed. */
+export function useAddTitle() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Schemas['AdditionRequest']) => call((api) => api.POST('/api/v1/library/additions', { body })),
+    // A refusal changes what is shown too: the journal keeps the failures, and a title
+    // refused as already present has a state to read again.
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.titles });
+      void queryClient.invalidateQueries({ queryKey: keys.additions });
+    },
+  });
 }
