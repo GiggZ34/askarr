@@ -119,6 +119,15 @@ profil de goûts reste un outil de l'agent, sans écran. Autre décision du mêm
 note est un entier de 1 à 10, choisi sur une roue, chaque note ayant son icône et son
 nom ; les demi-points sont retirés.
 
+**Étape 4, application, première tranche — 2026-12-03** : faite. La page d'un titre est
+refaite à la manière d'une boutique de jeux : image de fond, bande-annonce et images,
+distribution avec portraits, informations. On y note le titre sur une roue de 1 à 10,
+chaque note portant le nom et l'icône d'une expression de cinéma (« un navet », « un
+bijou »…), et on y écrit son avis. Vérifié dans le simulateur iOS, en clair et en sombre,
+contre le serveur de développement. Reste pour l'étape 4 : la liste de la bibliothèque
+côté serveur puis l'onglet « Bibliothèque », l'import Jellyfin, le profil de goûts et ses
+deux outils.
+
 ### Essai n° 1 — Claude Code piloté depuis Rust, dans un conteneur
 
 Un petit programme Rust lance `claude -p` et lit sa sortie. Questions :
