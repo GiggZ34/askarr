@@ -25,8 +25,17 @@ pub(super) struct FakeTitle {
     pub overview: &'static str,
     /// Director of a film or of an anime, creator of another series.
     pub director: &'static str,
-    /// Actor and character.
-    pub cast: &'static [(&'static str, &'static str)],
+    /// Actor, character and portrait.
+    pub cast: &'static [(&'static str, &'static str, &'static str)],
+    /// The pictures are those of TMDB, so that the development app shows real ones.
+    pub poster: &'static str,
+    pub backdrop: &'static str,
+    /// Other wide pictures.
+    pub stills: &'static [&'static str],
+    pub tagline: &'static str,
+    pub votes: i32,
+    /// YouTube key, name and language of the trailer.
+    pub trailer: (&'static str, &'static str, &'static str),
 }
 
 pub(super) const MOVIE_GENRES: &[(i32, &str)] = &[
@@ -70,7 +79,25 @@ pub(super) const CATALOGUE: &[FakeTitle] = &[
         rating: 8.2,
         overview: "Un programmeur découvre que le monde qu'il connaît est une simulation.",
         director: "Lana Wachowski",
-        cast: &[("Keanu Reeves", "Neo"), ("Carrie-Anne Moss", "Trinity")],
+        cast: &[
+            ("Keanu Reeves", "Neo", "/8RZLOyYGsoRe9p44q3xin9QkMHv.jpg"),
+            ("Carrie-Anne Moss", "Trinity", "/9zya72vRZYBQILfetACsnmCBgdj.jpg"),
+        ],
+        poster: "/pEoqbqtLc4CcwDUDqxmEDSWpWTZ.jpg",
+        backdrop: "/tlm8UkiQsitc8rSuIAscQDCnP8d.jpg",
+        stills: &[
+            "/lrtSb1skJayPydZk0OSMAKjBOVe.jpg",
+            "/ncEsesgOJDNrTUED89hYbA117wo.jpg",
+            "/8K9qHeM6G6QjQN0C5XKFGvK5lzM.jpg",
+            "/fNG7i7RqMErkcqhohV2a6cV1Ehy.jpg",
+        ],
+        tagline: "Croire à l'incroyable.",
+        votes: 29408,
+        trailer: (
+            "8xx91zoASLY",
+            "MATRIX - Bande Annonce Officielle (VF) - Keanu Reeves / Laurence Fishburne / Wachowski",
+            "fr",
+        ),
     },
     FakeTitle {
         media_type: MediaType::Movie,
@@ -88,7 +115,25 @@ pub(super) const CATALOGUE: &[FakeTitle] = &[
         rating: 7.6,
         overview: "Une linguiste est chargée de comprendre la langue de visiteurs venus d'ailleurs.",
         director: "Denis Villeneuve",
-        cast: &[("Amy Adams", "Louise Banks"), ("Jeremy Renner", "Ian Donnelly")],
+        cast: &[
+            ("Amy Adams", "Louise Banks", "/gn0K6c6d1L6qQrRc86iL8uyIqiF.jpg"),
+            (
+                "Jeremy Renner",
+                "Ian Donnelly",
+                "/yB84D1neTYXfWBaV0QOE9RF2VCu.jpg",
+            ),
+        ],
+        poster: "/mSgYBWMybY9Ug4ZnCGsttPIjUx7.jpg",
+        backdrop: "/8MUZz7oPXQftFTslZpRP3CVMOoq.jpg",
+        stills: &[
+            "/r8FD6CC3GgjWaGVkZh00AcedfpA.jpg",
+            "/uKPbFF08QkRMvIAsgCh1soeyPhZ.jpg",
+            "/iTyh3hqTUjiRqQo8Uz1w1KtQti9.jpg",
+            "/hNCqkXbWd40eftqSdjq8TmV7Mqr.jpg",
+        ],
+        tagline: "Pourquoi sont-ils ici ?",
+        votes: 20296,
+        trailer: ("kSeYBK2KyZY", "Premier Contact - Bande Annonce 2 VOST", "fr"),
     },
     FakeTitle {
         media_type: MediaType::Movie,
@@ -106,7 +151,25 @@ pub(super) const CATALOGUE: &[FakeTitle] = &[
         rating: 8.5,
         overview: "Une fillette se retrouve dans un monde d'esprits et doit y sauver ses parents.",
         director: "Hayao Miyazaki",
-        cast: &[("Rumi Hiiragi", "Chihiro (voix)"), ("Miyu Irino", "Haku (voix)")],
+        cast: &[
+            (
+                "Rumi Hiiragi",
+                "Chihiro (voix)",
+                "/nTKM4GgfkrZvAOFL55uhEuckt7M.jpg",
+            ),
+            ("Miyu Irino", "Haku (voix)", "/8qEEhHUObNvGQr4e6eqLu5z4qTz.jpg"),
+        ],
+        poster: "/12TAqK0AUgdcYE9ZYZ9r7ASbH5Q.jpg",
+        backdrop: "/m4TUa2ciEWSlk37rOsjiSIvZDXE.jpg",
+        stills: &[
+            "/dyJvKsNs2KP8qQnAXbRwDjblViy.jpg",
+            "/bVggfCvAPnFalIctxgpaCRTF97z.jpg",
+            "/hZth9NCeXvvO7Xi98d8q34e1Ier.jpg",
+            "/6oaL4DP75yABrd5EbC4H2zq5ghc.jpg",
+        ],
+        tagline: "Un tunnel qui emmènera cette petite fille vers un monde mystérieux.",
+        votes: 19336,
+        trailer: ("Tny3gaN7CIA", "Bande Annonce VOSTFR", "fr"),
     },
     FakeTitle {
         media_type: MediaType::Movie,
@@ -124,7 +187,21 @@ pub(super) const CATALOGUE: &[FakeTitle] = &[
         rating: 8.4,
         overview: "Un voleur qui s'introduit dans les rêves doit y implanter une idée.",
         director: "Christopher Nolan",
-        cast: &[("Leonardo DiCaprio", "Cobb"), ("Elliot Page", "Ariadne")],
+        cast: &[
+            ("Leonardo DiCaprio", "Cobb", "/wo2hJpn04vbtmh0B9utCFdsQhxM.jpg"),
+            ("Elliot Page", "Ariadne", "/nXO8DE4biVXY4UDYP0NdIY1zvXS.jpg"),
+        ],
+        poster: "/aej3LRUga5rhgkmRP6XMFw3ejbl.jpg",
+        backdrop: "/8ZTVqvKDQ8emSGUEMjsS4yHAwrp.jpg",
+        stills: &[
+            "/ii8QGacT3MXESqBckQlyrATY0lT.jpg",
+            "/s3TBrRGB1iav7gFOCNx3H31MoES.jpg",
+            "/gqby0RhyehP3uRrzmdyUZ0CgPPe.jpg",
+            "/28kKbSUvUz6P5RE1AuMJMO7IMfK.jpg",
+        ],
+        tagline: "Votre esprit abrite la scène du crime.",
+        votes: 40892,
+        trailer: ("9aijfXkbkXg", "Bande-annonce 3 VF", "fr"),
     },
     FakeTitle {
         media_type: MediaType::Movie,
@@ -142,7 +219,21 @@ pub(super) const CATALOGUE: &[FakeTitle] = &[
         rating: 8.5,
         overview: "Une famille sans le sou s'installe peu à peu chez une famille fortunée.",
         director: "Bong Joon-ho",
-        cast: &[("Song Kang-ho", "Kim Ki-taek"), ("Choi Woo-shik", "Kim Ki-woo")],
+        cast: &[
+            ("Song Kang-ho", "Kim Ki-taek", "/kBM9UTPYXUA2RNk210DXhztLFns.jpg"),
+            ("Choi Woo-shik", "Kim Ki-woo", "/9mZ9DNopxpCLUjXd0rLd42TLamw.jpg"),
+        ],
+        poster: "/7hLSzZX2jROmEXz2aEoh6JKUFy2.jpg",
+        backdrop: "/hiKmpZMGZsrkA3cdce8a7Dpos1j.jpg",
+        stills: &[
+            "/TU9NIjwzjoKPwQHoHshkFcQUCG.jpg",
+            "/8eihUxjQsJ7WvGySkVMC0EwbPAD.jpg",
+            "/vbC0rzdrb7Ohc2TkbEbxtOABECe.jpg",
+            "/cM0pnzCF6T7u1AAEYgyCG6Sua6k.jpg",
+        ],
+        tagline: "Cherchez l'intrus.",
+        votes: 21841,
+        trailer: ("_YD8WKEZaPo", "PARASITE - Bande-annonce officielle - VF", "fr"),
     },
     FakeTitle {
         media_type: MediaType::Tv,
@@ -161,9 +252,28 @@ pub(super) const CATALOGUE: &[FakeTitle] = &[
         overview: "En 2071, des chasseurs de primes parcourent le système solaire à bord du Bebop.",
         director: "Shinichirō Watanabe",
         cast: &[
-            ("Kōichi Yamadera", "Spike Spiegel (voix)"),
-            ("Megumi Hayashibara", "Faye Valentine (voix)"),
+            (
+                "Kōichi Yamadera",
+                "Spike Spiegel (voix)",
+                "/biov5jENp2XYfehkcdnRvi796Wi.jpg",
+            ),
+            (
+                "Megumi Hayashibara",
+                "Faye Valentine (voix)",
+                "/3Alm4pmBIxpeeh0Sdippxdbkpne.jpg",
+            ),
         ],
+        poster: "/hbLDwYri1pyiEIMpICgftu7s8NE.jpg",
+        backdrop: "/A4PHx94G7mvM3b8vsDJ5HEaQ6uv.jpg",
+        stills: &[
+            "/n2EFmkreI79Ih5nNdeMMi13gsK1.jpg",
+            "/giSQsxuWTDiYCIm63iQvfOc2bbP.jpg",
+            "/f8ioO77KUZu4wYqc30UccaxrGk6.jpg",
+            "/xDSm0Kx6snNa2L4sEpGOlnuMFxR.jpg",
+        ],
+        tagline: "",
+        votes: 2087,
+        trailer: ("QCaEJZqLeTU", "Official Trailer", "en"),
     },
     FakeTitle {
         media_type: MediaType::Tv,
@@ -182,9 +292,28 @@ pub(super) const CATALOGUE: &[FakeTitle] = &[
         overview: "Un professeur de chimie malade se lance dans la fabrication de drogue.",
         director: "Vince Gilligan",
         cast: &[
-            ("Bryan Cranston", "Walter White"),
-            ("Aaron Paul", "Jesse Pinkman"),
+            (
+                "Bryan Cranston",
+                "Walter White",
+                "/kNyTXGkiSP8W4Gs60hF7UoxZnWN.jpg",
+            ),
+            ("Aaron Paul", "Jesse Pinkman", "/8Ac9uuoYwZoYVAIJfRLzzLsGGJn.jpg"),
         ],
+        poster: "/hVVxgGZFR3JaXmkstnG1IR9Qbt6.jpg",
+        backdrop: "/tsRy63Mu5cu8etL1X7ZLyf7UP1M.jpg",
+        stills: &[
+            "/sp1RSDvoVsbvDouQx1A75ebU35e.jpg",
+            "/84XPpjGvxNyExjSuLQe0SzioErt.jpg",
+            "/wSztOsbdspDi0E6dWU1cxNmYDV9.jpg",
+            "/gc8PfyTqzqltKPW3X0cIVUGmagz.jpg",
+        ],
+        tagline: "Souviens-toi de mon nom.",
+        votes: 19232,
+        trailer: (
+            "CoWsuFdqeYE",
+            "Breaking Bad - Serie Netflix - Bande Annonce VF - 2008",
+            "fr",
+        ),
     },
     FakeTitle {
         media_type: MediaType::Tv,
@@ -203,9 +332,28 @@ pub(super) const CATALOGUE: &[FakeTitle] = &[
         overview: "Plusieurs familles nobles se disputent le trône des Sept Couronnes.",
         director: "David Benioff",
         cast: &[
-            ("Emilia Clarke", "Daenerys Targaryen"),
-            ("Kit Harington", "Jon Snow"),
+            (
+                "Emilia Clarke",
+                "Daenerys Targaryen",
+                "/iFY6t7Ux9r70WB7Sp0TTVz6eGtm.jpg",
+            ),
+            ("Kit Harington", "Jon Snow", "/iGXlJbExWwZmo9sUDsYuzf4Sv4y.jpg"),
         ],
+        poster: "/eRMfekBOnwyE9G0ffyEJIBOjX2n.jpg",
+        backdrop: "/zZqpAXxVSBtxV9qPBcscfXBcL2w.jpg",
+        stills: &[
+            "/wXSnajAZ5ppTKa8Z5zzWGOK85YH.jpg",
+            "/4kTINu9mv2YV1PqFqPGG1FZMnhi.jpg",
+            "/jJojoFmsuLPQz8AOdkeV0b686RN.jpg",
+            "/suopoADq0k8YZr4dQXcU6pToj6s.jpg",
+        ],
+        tagline: "L'hiver arrive.",
+        votes: 28271,
+        trailer: (
+            "aAF12LNAeNI",
+            "Game of Thrones - Saison 1 - Bande-annonce [VOSTFR]",
+            "fr",
+        ),
     },
     FakeTitle {
         media_type: MediaType::Tv,
@@ -224,9 +372,20 @@ pub(super) const CATALOGUE: &[FakeTitle] = &[
         overview: "Un lycéen avale une relique maudite et rejoint une école d'exorcistes.",
         director: "Sunghoo Park",
         cast: &[
-            ("Junya Enoki", "Yuji Itadori (voix)"),
-            ("Yuichi Nakamura", "Satoru Gojo (voix)"),
+            ("Junya Enoki", "Yuji Itadori (voix)", ""),
+            ("Yuichi Nakamura", "Satoru Gojo (voix)", ""),
         ],
+        poster: "/w2Shg7bI5WB7LINt1KxB7eihO8s.jpg",
+        backdrop: "/gmECX1DvFgdUPjtio2zaL8BPYPu.jpg",
+        stills: &[
+            "/qpin8cASXEVtwhzNsprHYFiOAGk.jpg",
+            "/9CsTtHlvErQ93jvIWIjs06G0Abe.jpg",
+            "/3US5UXJSStOVozc6EwhGSMDguol.jpg",
+            "/j2GvamiUMRpPjmNQSSht0Q7Z7e9.jpg",
+        ],
+        tagline: "Un garçon se bat… pour une « mort juste ».",
+        votes: 4763,
+        trailer: ("hkir9oZs0M0", "JUJUTSU KAISEN | TRAILER VF", "fr"),
     },
     FakeTitle {
         media_type: MediaType::Tv,
@@ -244,7 +403,21 @@ pub(super) const CATALOGUE: &[FakeTitle] = &[
         rating: 8.6,
         overview: "Dans une petite ville, la disparition d'un garçon révèle des expériences secrètes.",
         director: "Matt Duffer",
-        cast: &[("Millie Bobby Brown", "Eleven"), ("David Harbour", "Jim Hopper")],
+        cast: &[
+            ("Millie Bobby Brown", "Eleven", "/7dTkMQCAX8Fi4DuNTmyLrbZUUie.jpg"),
+            ("David Harbour", "Jim Hopper", "/qMFtMWlYVtFVyBoBhX5IoA5sN5a.jpg"),
+        ],
+        poster: "/iGZkjG3BDTuWsWu9Cdmh2jh3q7d.jpg",
+        backdrop: "/9P4IIMYY3HifqeruZq0ZZ9g7YUi.jpg",
+        stills: &[
+            "/8zbAoryWbtH0DKdev8abFAjdufy.jpg",
+            "/56v2KjBlU4XaOv9rVYEQypROD7P.jpg",
+            "/kiFJZHRyTV207BhLRtUu3sAsJKh.jpg",
+            "/2MaumbgBlW1NoPo3ZJO38A6v7OS.jpg",
+        ],
+        tagline: "À chaque fin son commencement.",
+        votes: 22228,
+        trailer: ("DM6kl2ySJl0", "Bande Annonce 2 [VOSTFR]", "fr"),
     },
     FakeTitle {
         media_type: MediaType::Tv,
@@ -263,9 +436,24 @@ pub(super) const CATALOGUE: &[FakeTitle] = &[
         overview: "Un savant alcoolique entraîne son petit-fils dans des aventures entre les dimensions.",
         director: "Dan Harmon",
         cast: &[
-            ("Justin Roiland", "Rick Sanchez (voix)"),
-            ("Chris Parnell", "Jerry Smith (voix)"),
+            ("Justin Roiland", "Rick Sanchez (voix)", ""),
+            (
+                "Chris Parnell",
+                "Jerry Smith (voix)",
+                "/9Ga03Y9TVIqTZJ4I9rfL740ibgJ.jpg",
+            ),
         ],
+        poster: "/s11re4xQLZ6pRPv2sqXnK8CCvGn.jpg",
+        backdrop: "/iFOkrSrJRwE27PwbyQeYLlMJXzw.jpg",
+        stills: &[
+            "/i4PpW1XyRlBuSNSIBRIIwSjEpjl.jpg",
+            "/5BDNWWHweQL0q1fmTv7gmRXfnl4.jpg",
+            "/uGy4DCmM33I7l86W7iCskNkvmLD.jpg",
+            "/8aCek7W6BovH7M4enWjqrGptvQ8.jpg",
+        ],
+        tagline: "La science est logique, ce n'est pas le cas de la famille.",
+        votes: 11646,
+        trailer: ("WNhH00OIPP0", "Season 1 Promos", "en"),
     },
 ];
 
@@ -314,7 +502,7 @@ impl FakeTitle {
         result["genre_ids"] = json!(self.genre_ids);
         result["original_language"] = json!(self.original_language);
         result["vote_average"] = json!(self.rating);
-        result["poster_path"] = Value::Null;
+        result["poster_path"] = json!(self.poster);
         result["overview"] = json!(self.overview);
         if with_media_type {
             result["media_type"] = json!(self.media_type.as_str());
@@ -322,7 +510,7 @@ impl FakeTitle {
         result
     }
 
-    /// As the detail TMDB gives with `append_to_response=external_ids,credits`.
+    /// As the detail TMDB gives with `append_to_response=external_ids,credits,videos,images`.
     pub fn details(&self) -> Value {
         let names = match self.media_type {
             MediaType::Movie => MOVIE_GENRES,
@@ -338,8 +526,21 @@ impl FakeTitle {
             .cast
             .iter()
             .enumerate()
-            .map(|(order, (name, character))| json!({ "name": name, "character": character, "order": order }))
+            .map(|(order, (name, character, portrait))| {
+                json!({
+                    "name": name,
+                    "character": character,
+                    "order": order,
+                    "profile_path": Some(portrait).filter(|path| !path.is_empty()),
+                })
+            })
             .collect();
+        // The backdrop comes first among the pictures, as TMDB lists it.
+        let backdrops: Vec<Value> = std::iter::once(&self.backdrop)
+            .chain(self.stills)
+            .map(|path| json!({ "file_path": path, "iso_639_1": null }))
+            .collect();
+        let (key, name, language) = self.trailer;
         // TMDB lists no creator for an anime: its direction is in the crew.
         let is_anime = self.origin_country == "JP";
         let (created_by, job) = match self.media_type {
@@ -352,6 +553,17 @@ impl FakeTitle {
         details["origin_country"] = json!([self.origin_country]);
         details["credits"] = json!({ "cast": cast, "crew": [{ "name": self.director, "job": job }] });
         details["created_by"] = created_by;
+        details["backdrop_path"] = json!(self.backdrop);
+        details["tagline"] = json!(self.tagline);
+        details["vote_count"] = json!(self.votes);
+        details["production_countries"] =
+            json!([{ "iso_3166_1": self.origin_country, "name": self.origin_country }]);
+        details["images"] = json!({ "backdrops": backdrops, "logos": [], "posters": [] });
+        // A making-of comes before the trailer: Askarr must pick the trailer.
+        details["videos"] = json!({ "results": [
+            { "key": "making-of", "site": "YouTube", "type": "Featurette", "name": "Making of", "iso_639_1": "en", "official": true },
+            { "key": key, "site": "YouTube", "type": "Trailer", "name": name, "iso_639_1": language, "official": true },
+        ] });
         match self.media_type {
             MediaType::Movie => {
                 details["runtime"] = json!(self.runtime);

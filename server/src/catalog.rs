@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use chrono::Duration;
+use chrono::{Duration, NaiveDate};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set, sea_query::OnConflict};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
@@ -26,9 +26,14 @@ use crate::{
 };
 
 const POSTER_BASE_URL: &str = "https://image.tmdb.org/t/p/w342";
+const BACKDROP_BASE_URL: &str = "https://image.tmdb.org/t/p/w1280";
+const STILL_BASE_URL: &str = "https://image.tmdb.org/t/p/w780";
+const PORTRAIT_BASE_URL: &str = "https://image.tmdb.org/t/p/w185";
 const ANIMATION_GENRE: i32 = 16;
 /// People listed in the detail of a title.
-const CAST_SHOWN: usize = 8;
+const CAST_SHOWN: usize = 12;
+/// Pictures listed in the detail of a title, besides its backdrop.
+const STILLS_SHOWN: usize = 10;
 
 const SEARCH_TTL_HOURS: i64 = 1;
 const DETAILS_TTL_HOURS: i64 = 24;
@@ -87,9 +92,21 @@ pub struct TitleInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct CastMember {
     pub name: String,
     pub character: Option<String>,
+    pub photo_url: Option<String>,
+}
+
+/// The trailer of a title, on YouTube.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Trailer {
+    pub name: Option<String>,
+    /// Page of the video.
+    pub url: String,
+    pub thumbnail_url: String,
 }
 
 /// A title with what only its detail gives.
@@ -100,6 +117,18 @@ pub struct TitleDetails {
     pub imdb_id: Option<String>,
     pub runtime_minutes: Option<i32>,
     pub poster_path: Option<String>,
+    pub backdrop_url: Option<String>,
+    pub tagline: Option<String>,
+    /// First release of a film, first broadcast of a series.
+    pub release_date: Option<NaiveDate>,
+    /// Two-letter codes, such as `JP`.
+    pub countries: Vec<String>,
+    /// Two-letter code, such as `ja`.
+    pub original_language: Option<String>,
+    pub tmdb_votes: Option<i32>,
+    pub trailer: Option<Trailer>,
+    /// Wide pictures of the title, without its backdrop.
+    pub images: Vec<String>,
     pub cast: Vec<CastMember>,
     pub directors: Vec<String>,
 }
@@ -271,10 +300,11 @@ impl Catalog {
 
     pub async fn details(&self, media_type: MediaType, tmdb_id: i32) -> Result<TitleDetails, CatalogError> {
         let (client, language) = self.client().await?;
-        let key = format!("details|{}|{tmdb_id}|{language}", media_type.as_str());
+        // `v2`: the details kept before the trailer and the pictures are not read again.
+        let key = format!("details|v2|{}|{tmdb_id}|{language}", media_type.as_str());
         self.cached(&key, Duration::hours(DETAILS_TTL_HOURS), || async {
             let details = client.details(media_type, tmdb_id, &language).await?;
-            title_details(media_type, details).ok_or(CatalogError::NotFound)
+            title_details(media_type, details, &language).ok_or(CatalogError::NotFound)
         })
         .await
     }
@@ -473,9 +503,43 @@ fn genre_id(wanted: &str, names: &HashMap<i32, String>) -> Option<i32> {
         .map(|(id, _)| *id)
 }
 
+/// The address of a TMDB picture, at the size `base` names.
+fn image_url(base: &str, path: Option<&str>) -> Option<String> {
+    path.filter(|p| !p.is_empty()).map(|p| format!("{base}{p}"))
+}
+
 fn poster_url(path: Option<&str>) -> Option<String> {
-    path.filter(|p| !p.is_empty())
-        .map(|p| format!("{POSTER_BASE_URL}{p}"))
+    image_url(POSTER_BASE_URL, path)
+}
+
+/// The trailer to show: one hosted by YouTube, a trailer before a teaser, in the language
+/// of the settings before another, official before not.
+fn trailer(videos: Vec<tmdb::Video>, language: &str) -> Option<Trailer> {
+    let wanted = language.split('-').next().unwrap_or(language);
+    let video = videos
+        .into_iter()
+        .filter(|video| video.site == "YouTube" && is_youtube_key(&video.key))
+        .filter(|video| video.kind == "Trailer" || video.kind == "Teaser")
+        .min_by_key(|video| {
+            (
+                video.kind != "Trailer",
+                video.iso_639_1.as_deref() != Some(wanted),
+                !video.official,
+            )
+        })?;
+    Some(Trailer {
+        name: non_empty(video.name),
+        url: format!("https://www.youtube.com/watch?v={}", video.key),
+        thumbnail_url: format!("https://img.youtube.com/vi/{}/hqdefault.jpg", video.key),
+    })
+}
+
+/// The key goes into two addresses: only what YouTube uses in its identifiers is let in.
+fn is_youtube_key(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// The year of a TMDB date such as `1998-04-03`.
@@ -530,7 +594,7 @@ fn search_item(
     })
 }
 
-fn title_details(media_type: MediaType, details: tmdb::Details) -> Option<TitleDetails> {
+fn title_details(media_type: MediaType, details: tmdb::Details, language: &str) -> Option<TitleDetails> {
     let (title, original_title, date) = match media_type {
         MediaType::Movie => (details.title, details.original_title, details.release_date),
         MediaType::Tv => (details.name, details.original_name, details.first_air_date),
@@ -551,6 +615,24 @@ fn title_details(media_type: MediaType, details: tmdb::Details) -> Option<TitleD
         MediaType::Tv => details.created_by.iter().map(|p| p.name.clone()).collect(),
     };
     let for_series = |value: Option<i32>| value.filter(|_| media_type == MediaType::Tv);
+    let mut countries: Vec<String> = details
+        .production_countries
+        .into_iter()
+        .map(|country| country.iso_3166_1)
+        .filter(|code| !code.is_empty())
+        .collect();
+    if countries.is_empty() {
+        countries.clone_from(&details.origin_country);
+    }
+    let backdrop_path = non_empty(details.backdrop_path);
+    let images = details
+        .images
+        .backdrops
+        .iter()
+        .filter(|image| Some(&image.file_path) != backdrop_path.as_ref())
+        .filter_map(|image| image_url(STILL_BASE_URL, Some(&image.file_path)))
+        .take(STILLS_SHOWN)
+        .collect();
     Some(TitleDetails {
         info: TitleInfo {
             media_type,
@@ -576,6 +658,16 @@ fn title_details(media_type: MediaType, details: tmdb::Details) -> Option<TitleD
             .runtime
             .filter(|minutes| *minutes > 0 && media_type == MediaType::Movie),
         poster_path: non_empty(details.poster_path),
+        backdrop_url: image_url(BACKDROP_BASE_URL, backdrop_path.as_deref()),
+        tagline: non_empty(details.tagline),
+        release_date: date
+            .as_deref()
+            .and_then(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()),
+        countries,
+        original_language: non_empty(details.original_language),
+        tmdb_votes: details.vote_count.filter(|votes| *votes > 0),
+        trailer: trailer(details.videos.results, language),
+        images,
         cast: details
             .credits
             .cast
@@ -584,6 +676,7 @@ fn title_details(media_type: MediaType, details: tmdb::Details) -> Option<TitleD
             .map(|member| CastMember {
                 name: member.name,
                 character: non_empty(member.character),
+                photo_url: image_url(PORTRAIT_BASE_URL, member.profile_path.as_deref()),
             })
             .collect(),
         directors,
@@ -627,5 +720,116 @@ mod tests {
             Some("https://image.tmdb.org/t/p/w342/abc.jpg")
         );
         assert_eq!(poster_url(Some("")), None);
+    }
+
+    fn videos(raw: serde_json::Value) -> Vec<tmdb::Video> {
+        serde_json::from_value(raw).unwrap()
+    }
+
+    #[test]
+    fn the_trailer_is_a_youtube_trailer_in_the_language_asked() {
+        let found = trailer(
+            videos(serde_json::json!([
+                { "key": "feat", "site": "YouTube", "type": "Featurette", "iso_639_1": "fr", "official": true },
+                { "key": "teaser-fr", "site": "YouTube", "type": "Teaser", "iso_639_1": "fr", "official": true },
+                { "key": "vimeo", "site": "Vimeo", "type": "Trailer", "iso_639_1": "fr", "official": true },
+                { "key": "en_1", "site": "YouTube", "type": "Trailer", "iso_639_1": "en", "official": true },
+                { "key": "fr_fan", "site": "YouTube", "type": "Trailer", "iso_639_1": "fr", "official": false },
+                { "key": "fr_1", "site": "YouTube", "type": "Trailer", "iso_639_1": "fr", "official": true, "name": " Bande-annonce " },
+            ])),
+            "fr-FR",
+        )
+        .unwrap();
+        assert_eq!(found.url, "https://www.youtube.com/watch?v=fr_1");
+        assert_eq!(
+            found.thumbnail_url,
+            "https://img.youtube.com/vi/fr_1/hqdefault.jpg"
+        );
+        assert_eq!(found.name.as_deref(), Some("Bande-annonce"));
+    }
+
+    #[test]
+    fn without_a_trailer_a_teaser_is_shown_and_odd_keys_are_left_out() {
+        let teaser = trailer(
+            videos(serde_json::json!([
+                { "key": "a/b?c", "site": "YouTube", "type": "Trailer", "iso_639_1": "fr", "official": true },
+                { "key": "teaser", "site": "YouTube", "type": "Teaser", "iso_639_1": "en" },
+            ])),
+            "fr-FR",
+        )
+        .unwrap();
+        assert_eq!(teaser.url, "https://www.youtube.com/watch?v=teaser");
+        assert_eq!(teaser.name, None);
+
+        let none = videos(serde_json::json!([{ "key": "x", "site": "YouTube", "type": "Clip" }]));
+        assert_eq!(trailer(none, "fr-FR"), None);
+    }
+
+    #[test]
+    fn the_detail_carries_pictures_countries_and_cast() {
+        let raw: tmdb::Details = serde_json::from_value(serde_json::json!({
+            "id": 9323,
+            "title": "Ghost in the Shell",
+            "original_title": "攻殻機動隊",
+            "release_date": "1995-11-18",
+            "genres": [{ "id": 16, "name": "Animation" }],
+            "origin_country": ["JP"],
+            "original_language": "ja",
+            "vote_average": 7.9,
+            "vote_count": 4178,
+            "poster_path": "/poster.jpg",
+            "backdrop_path": "/main.jpg",
+            "tagline": "",
+            "runtime": 83,
+            "production_countries": [
+                { "iso_3166_1": "JP", "name": "Japan" },
+                { "iso_3166_1": "GB", "name": "United Kingdom" }
+            ],
+            "images": { "backdrops": [
+                { "file_path": "/main.jpg" }, { "file_path": "/one.jpg" }, { "file_path": "/two.jpg" }
+            ] },
+            "credits": { "cast": [
+                { "name": "Atsuko Tanaka", "character": "Motoko Kusanagi (voice)", "profile_path": "/atsuko.jpg" },
+                { "name": "Akio Ōtsuka", "character": "", "profile_path": null }
+            ] }
+        }))
+        .unwrap();
+        let details = title_details(MediaType::Movie, raw, "fr-FR").unwrap();
+        assert_eq!(
+            details.backdrop_url.as_deref(),
+            Some("https://image.tmdb.org/t/p/w1280/main.jpg")
+        );
+        // The backdrop is not repeated among the pictures.
+        assert_eq!(
+            details.images,
+            [
+                "https://image.tmdb.org/t/p/w780/one.jpg",
+                "https://image.tmdb.org/t/p/w780/two.jpg"
+            ]
+        );
+        assert_eq!(details.tagline, None);
+        assert_eq!(details.release_date, NaiveDate::from_ymd_opt(1995, 11, 18));
+        assert_eq!(details.countries, ["JP", "GB"]);
+        assert_eq!(details.original_language.as_deref(), Some("ja"));
+        assert_eq!(details.tmdb_votes, Some(4178));
+        assert_eq!(details.trailer, None);
+        assert_eq!(
+            details.cast[0].photo_url.as_deref(),
+            Some("https://image.tmdb.org/t/p/w185/atsuko.jpg")
+        );
+        assert_eq!(details.cast[1].photo_url, None);
+        assert_eq!(details.cast[1].character, None);
+    }
+
+    #[test]
+    fn without_production_countries_the_origin_is_given() {
+        let raw: tmdb::Details = serde_json::from_value(serde_json::json!({
+            "id": 1, "name": "Série", "first_air_date": "not a date", "origin_country": ["KR"]
+        }))
+        .unwrap();
+        let details = title_details(MediaType::Tv, raw, "fr-FR").unwrap();
+        assert_eq!(details.countries, ["KR"]);
+        assert_eq!(details.release_date, None);
+        assert!(details.images.is_empty());
     }
 }

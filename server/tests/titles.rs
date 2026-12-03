@@ -64,7 +64,10 @@ async fn search_gives_titles_with_their_library_state() {
     assert_eq!(arrival["isAnime"], false);
     assert_eq!(arrival["genres"], json!(["Drame", "Science-Fiction", "Mystère"]));
     assert_eq!(arrival["tmdbRating"], 7.6);
-    assert_eq!(arrival["posterUrl"], Value::Null);
+    assert_eq!(
+        arrival["posterUrl"],
+        "https://image.tmdb.org/t/p/w342/mSgYBWMybY9Ug4ZnCGsttPIjUx7.jpg"
+    );
     assert_eq!(
         arrival["library"],
         json!({ "status": "available", "progress": null })
@@ -215,6 +218,48 @@ async fn detail_of_a_title() {
     assert_eq!(matrix.body["seasons"], Value::Null);
     assert_eq!(matrix.body["directors"], json!(["Lana Wachowski"]));
     assert_eq!(matrix.body["genres"], json!(["Action", "Science-Fiction"]));
+    // What the page of a title shows besides: pictures, trailer, facts and portraits.
+    assert_eq!(
+        matrix.body["backdropUrl"],
+        "https://image.tmdb.org/t/p/w1280/tlm8UkiQsitc8rSuIAscQDCnP8d.jpg"
+    );
+    let images = matrix.body["images"].as_array().unwrap();
+    assert_eq!(images.len(), 4);
+    assert!(
+        images.iter().all(|url| url
+            .as_str()
+            .unwrap()
+            .starts_with("https://image.tmdb.org/t/p/w780/")
+            && !url
+                .as_str()
+                .unwrap()
+                .ends_with("/tlm8UkiQsitc8rSuIAscQDCnP8d.jpg")),
+        "{images:?}"
+    );
+    // The fake lists a making-of before the trailer.
+    assert_eq!(
+        matrix.body["trailer"]["url"],
+        "https://www.youtube.com/watch?v=8xx91zoASLY"
+    );
+    assert_eq!(
+        matrix.body["trailer"]["thumbnailUrl"],
+        "https://img.youtube.com/vi/8xx91zoASLY/hqdefault.jpg"
+    );
+    assert_eq!(matrix.body["tagline"], "Croire à l'incroyable.");
+    assert_eq!(matrix.body["releaseDate"], "1999-01-01");
+    assert_eq!(matrix.body["countries"], json!(["US"]));
+    assert_eq!(matrix.body["originalLanguage"], "en");
+    assert_eq!(matrix.body["tmdbVotes"], 29408);
+    assert!(
+        matrix.body["cast"][0]["photoUrl"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://image.tmdb.org/t/p/w185/")
+    );
+    // No slogan and a voice actor without a portrait.
+    assert_eq!(bebop.body["tagline"], Value::Null);
+    let jujutsu = app.get("/api/v1/titles/tv/95479", &token).await;
+    assert_eq!(jujutsu.body["cast"][0]["photoUrl"], Value::Null);
 
     let breaking_bad = app.get("/api/v1/titles/tv/1396", &token).await;
     assert_eq!(breaking_bad.body["directors"], json!(["Vince Gilligan"]));
