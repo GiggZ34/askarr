@@ -140,6 +140,12 @@ liste complète d'un type. Vérifié dans le simulateur iOS, en clair et en somb
 serveur de développement démarre avec quatre films et trois séries. Reste pour l'étape
 4 : l'import Jellyfin, le profil de goûts et ses deux outils.
 
+**Séries sans identifiant TMDB — 2026-12-04** : sur le Sonarr d'essai (4.0.20), environ un
+résultat de recherche sur quatre n'a pas d'identifiant TMDB, animés compris. À la lecture
+de Sonarr, Askarr retrouve donc cet identifiant sur TMDB par l'identifiant TVDB, puis
+IMDb. Sans cela, une telle série manquait dans la bibliothèque et paraissait absente dans
+les résultats d'une recherche.
+
 ### Essai n° 1 — Claude Code piloté depuis Rust, dans un conteneur
 
 Un petit programme Rust lance `claude -p` et lit sa sortie. Questions :
