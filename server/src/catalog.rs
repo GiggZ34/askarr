@@ -16,7 +16,7 @@ use utoipa::ToSchema;
 use crate::{
     connectors::{
         ConnectorError,
-        tmdb::{self, DiscoverQuery, MediaType, Relation, Sort, TmdbClient},
+        tmdb::{self, DiscoverQuery, ExternalSource, MediaType, Relation, Sort, TmdbClient},
     },
     settings::{SettingsError, SettingsStore, TmdbSettings, secret_names},
     store::{
@@ -38,6 +38,8 @@ const STILLS_SHOWN: usize = 10;
 const SEARCH_TTL_HOURS: i64 = 1;
 const DETAILS_TTL_HOURS: i64 = 24;
 const GENRES_TTL_HOURS: i64 = 24 * 7;
+/// A series TMDB does not know yet is asked for again the next day.
+const FIND_TTL_HOURS: i64 = 24;
 
 /// Longest search text accepted.
 pub const MAX_QUERY_CHARS: usize = 200;
@@ -309,6 +311,30 @@ impl Catalog {
         .await
     }
 
+    /// The TMDB id of a series from its TVDB id, or from its IMDb id when TMDB does not
+    /// know the first. Sonarr names its series by TVDB and does not always know TMDB's id.
+    pub async fn series_tmdb_id(
+        &self,
+        tvdb_id: i32,
+        imdb_id: Option<&str>,
+    ) -> Result<Option<i32>, CatalogError> {
+        let (client, _) = self.client().await?;
+        let imdb_id = imdb_id.filter(|id| is_imdb_id(id));
+        let key = format!("find|tv|{tvdb_id}|{}", imdb_id.unwrap_or_default());
+        self.cached(&key, Duration::hours(FIND_TTL_HOURS), || async {
+            let by_tvdb = client.find(&tvdb_id.to_string(), ExternalSource::Tvdb).await?;
+            if let Some(found) = by_tvdb.tv_results.first() {
+                return Ok(Some(found.id));
+            }
+            let Some(imdb_id) = imdb_id else {
+                return Ok(None);
+            };
+            let by_imdb = client.find(imdb_id, ExternalSource::Imdb).await?;
+            Ok(by_imdb.tv_results.first().map(|found| found.id))
+        })
+        .await
+    }
+
     async fn genre_names(
         &self,
         client: &TmdbClient,
@@ -534,6 +560,12 @@ fn trailer(videos: Vec<tmdb::Video>, language: &str) -> Option<Trailer> {
     })
 }
 
+/// The id goes into an address: only the shape IMDb gives its ids is let in.
+fn is_imdb_id(id: &str) -> bool {
+    id.strip_prefix("tt")
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// The key goes into two addresses: only what YouTube uses in its identifiers is let in.
 fn is_youtube_key(key: &str) -> bool {
     !key.is_empty()
@@ -706,6 +738,14 @@ mod tests {
         assert!(is_anime(&[16], &[], Some("ja")));
         assert!(!is_anime(&[16], &[], Some("en")));
         assert!(!is_anime(&[16], &[], None));
+    }
+
+    #[test]
+    fn only_imdb_ids_go_into_an_address() {
+        assert!(is_imdb_id("tt0213338"));
+        for refused in ["", "tt", "0213338", "tt02/../x", "nm0000001"] {
+            assert!(!is_imdb_id(refused), "{refused}");
+        }
     }
 
     #[test]

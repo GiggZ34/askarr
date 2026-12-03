@@ -473,7 +473,7 @@ impl FakeTitle {
         format!("{}-01-01", self.year)
     }
 
-    fn imdb_id(&self) -> String {
+    pub fn imdb_id(&self) -> String {
         format!("tt{:07}", self.tmdb_id)
     }
 

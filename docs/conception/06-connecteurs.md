@@ -38,7 +38,7 @@ Deux précautions tirées de cette vérification ([10-essais.md](10-essais.md)) 
 | Titres proches | `GET /{movie\|tv}/{id}/recommendations`, `/similar` |
 | Détail | `GET /{movie\|tv}/{id}?append_to_response=external_ids,credits,videos,images`, avec `include_image_language=null` (images sans texte) et `include_video_language={langue},en` |
 | Identifiant TVDB | `external_ids.tvdb_id` du détail d'une série |
-| Retrouver un titre par TVDB ou IMDb | `GET /find/{id}?external_source=tvdb_id` |
+| Retrouver un titre par TVDB ou IMDb | `GET /find/{id}?external_source=tvdb_id` ou `imdb_id` : sert à compléter les séries dont Sonarr ne donne pas l'identifiant TMDB (réponse gardée un jour) |
 | Liste des genres | `GET /genre/movie/list`, `/genre/tv/list` (gardée 7 jours) |
 
 - **Langue** : paramètre `language` selon le réglage (`fr-FR` ou `en-US`).

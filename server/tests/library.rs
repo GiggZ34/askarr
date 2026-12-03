@@ -202,3 +202,34 @@ async fn the_records_are_split_between_the_library_and_elsewhere() {
     assert_eq!(titles(&fiches("").await), ["Matrix", "Premier Contact"]);
     assert_eq!(fiches("?owned=false&page=2").await.body["items"], json!([]));
 }
+
+#[tokio::test]
+async fn a_series_sonarr_knows_by_tvdb_only_is_found_on_tmdb() {
+    let (app, token) = ready().await;
+    app.fakes.sonarr.hide_tmdb_ids();
+
+    let series = library(&app, &token, "?type=tv").await;
+    assert_eq!(titles(&series), ["Breaking Bad"]);
+    assert_eq!(series.body["items"][0]["tmdbId"], devfakes::SEEDED_SERIES);
+
+    // A search does not know the TVDB id of its results: the series is still seen as held.
+    let found = app.get("/api/v1/titles/search?q=breaking&type=tv", &token).await;
+    assert_eq!(found.status, StatusCode::OK, "{}", found.text);
+    assert_eq!(found.body["items"][0]["library"]["status"], "available");
+}
+
+#[tokio::test]
+async fn without_tmdb_such_a_series_is_left_out() {
+    let (app, token) = ready().await;
+    app.fakes.sonarr.hide_tmdb_ids();
+    app.state
+        .settings
+        .delete_secret(secret_names::TMDB_API_KEY)
+        .await
+        .expect("secret");
+
+    let series = library(&app, &token, "?type=tv").await;
+    assert_eq!(series.body["items"], json!([]));
+    // Sonarr answered: it is not named as unread.
+    assert_eq!(series.body["unread"], json!([]));
+}

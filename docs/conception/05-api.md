@@ -303,7 +303,9 @@ profil ou le dossier au moment de confirmer.
 - `unread` nomme les services demandés qui n'ont rien rendu, parce qu'ils ne sont pas
   réglés ou ne répondent pas : `["radarr"]`. L'application le dit au lieu de montrer une
   liste vide ;
-- une série que Sonarr ne connaît que par son identifiant TVDB n'est pas listée.
+- Sonarr ne donne pas toujours l'identifiant TMDB d'une série. Askarr le retrouve alors
+  sur TMDB par l'identifiant TVDB, ou IMDb à défaut. Une série que TMDB ne connaît sous
+  aucun des deux n'est pas listée.
 
 `GET /fiches?owned=false` : un titre dont le service ne répond pas n'est dans aucune des
 deux listes ; un service qui n'est pas réglé ne possède rien.

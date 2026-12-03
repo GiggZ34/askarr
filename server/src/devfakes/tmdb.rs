@@ -63,6 +63,7 @@ pub(super) fn router(fake: TmdbFake) -> Router {
         .route("/3/tv/{id}", get(series))
         .route("/3/{media_type}/{id}/{relation}", get(related))
         .route("/3/genre/{media_type}/list", get(genres))
+        .route("/3/find/{external_id}", get(find))
         .with_state(fake)
 }
 
@@ -216,6 +217,37 @@ async fn related(
             .map(|title| title.search_result(false))
             .collect(),
     )
+}
+
+/// The series known under a TVDB or an IMDb id.
+async fn find(
+    State(fake): State<TmdbFake>,
+    headers: HeaderMap,
+    Path(external_id): Path<String>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(refusal) = fake.refusal(&headers) {
+        return refusal;
+    }
+    let source = params.get("external_source").map(String::as_str);
+    let series: Vec<Value> = CATALOGUE
+        .iter()
+        .filter(|title| title.media_type == MediaType::Tv)
+        .filter(|title| match source {
+            Some("tvdb_id") => title.tvdb_id.to_string() == external_id,
+            Some("imdb_id") => title.imdb_id() == external_id,
+            _ => false,
+        })
+        .map(|title| title.search_result(true))
+        .collect();
+    Json(json!({
+        "movie_results": [],
+        "person_results": [],
+        "tv_results": series,
+        "tv_episode_results": [],
+        "tv_season_results": [],
+    }))
+    .into_response()
 }
 
 fn details(fake: &TmdbFake, headers: &HeaderMap, media_type: MediaType, id: &str) -> Response {
