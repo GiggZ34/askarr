@@ -585,6 +585,142 @@
         }
       }
     },
+    "/api/v1/fiches": {
+      "get": {
+        "tags": [
+          "fiches"
+        ],
+        "description": "The records, 20 per page: the last changed first, or the best rated first.",
+        "operationId": "list_fiches",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "description": "`movie` or `tv`; both when absent",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rated",
+            "in": "query",
+            "description": "`false`: only the records waiting for a rating",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "`recent` (default) or `rating`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "From 1",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FicheList"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/fiches/{id}": {
+      "get": {
+        "tags": [
+          "fiches"
+        ],
+        "operationId": "get_fiche",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fiche"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "fiches"
+        ],
+        "description": "Deletes a record: its rating and its review are lost.",
+        "operationId": "delete_fiche",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "tags": [
@@ -1279,6 +1415,87 @@
           }
         }
       }
+    },
+    "/api/v1/titles/{mediaType}/{tmdbId}/fiche": {
+      "put": {
+        "tags": [
+          "fiches"
+        ],
+        "description": "Writes the record of a title: its rating, its review, when it was watched. Creates the record at the first call. A title with a record counts as watched.",
+        "operationId": "put_fiche",
+        "parameters": [
+          {
+            "name": "mediaType",
+            "in": "path",
+            "description": "`movie` or `tv`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tmdbId",
+            "in": "path",
+            "description": "TMDB id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FicheBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fiche"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TMDB has no such title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`setting_missing`: no TMDB key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1737,6 +1954,169 @@
           "message": {
             "type": "string",
             "description": "English text for logs and debugging. Not shown to the user as is."
+          }
+        }
+      },
+      "Fiche": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "watchStatus",
+          "source",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "episodesWatched": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Series: episodes watched so far."
+          },
+          "id": {
+            "type": "string"
+          },
+          "rating": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Out of 10, by half points. Absent: not rated yet."
+          },
+          "review": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/FicheSource"
+          },
+          "title": {
+            "$ref": "#/components/schemas/TitleInfo"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "watchStatus": {
+            "$ref": "#/components/schemas/WatchStatus"
+          },
+          "watchedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Last complete viewing."
+          }
+        }
+      },
+      "FicheBody": {
+        "type": "object",
+        "description": "What the person writes. A field left out or `null` empties the stored one.",
+        "properties": {
+          "rating": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Out of 10, by half points.",
+            "example": 7.5,
+            "maximum": 10,
+            "minimum": 0
+          },
+          "review": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "watchedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the title was watched, if the person says so."
+          }
+        },
+        "additionalProperties": false
+      },
+      "FicheList": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "totalPages"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Fiche"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "FicheSource": {
+        "type": "string",
+        "enum": [
+          "jellyfin",
+          "manual"
+        ]
+      },
+      "FicheSummary": {
+        "type": "object",
+        "description": "The record of a title, as a list of titles carries it.",
+        "required": [
+          "id",
+          "hasReview",
+          "watchStatus"
+        ],
+        "properties": {
+          "hasReview": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "rating": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Out of 10, by half points. Absent: not rated yet."
+          },
+          "watchStatus": {
+            "$ref": "#/components/schemas/WatchStatus"
+          },
+          "watchedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -2868,6 +3248,17 @@
               "library"
             ],
             "properties": {
+              "fiche": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FicheSummary",
+                    "description": "The person's record of this title: rating, review, watched or not. Absent when\nthere is none, and in the lists that do not read the records."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "library": {
                 "$ref": "#/components/schemas/LibraryState"
               }
@@ -3058,6 +3449,13 @@
             "description": "A few words, such as `14 titles`."
           }
         }
+      },
+      "WatchStatus": {
+        "type": "string",
+        "enum": [
+          "watched",
+          "in_progress"
+        ]
       }
     },
     "securitySchemes": {
@@ -3092,6 +3490,10 @@
     {
       "name": "conversations",
       "description": "Conversations with the agent and its proposals"
+    },
+    {
+      "name": "fiches",
+      "description": "Records: the rating and the review of a title"
     }
   ]
 }

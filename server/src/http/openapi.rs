@@ -6,7 +6,7 @@ use utoipa::{
     openapi::security::{Http, HttpAuthScheme, SecurityScheme},
 };
 
-use super::{conversations, pairing, proposals, settings, status, titles};
+use super::{conversations, fiches, pairing, proposals, settings, status, titles};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -43,6 +43,10 @@ use super::{conversations, pairing, proposals, settings, status, titles};
         proposals::get_proposal,
         proposals::confirm_proposal,
         proposals::dismiss_proposal,
+        fiches::put_fiche,
+        fiches::list_fiches,
+        fiches::get_fiche,
+        fiches::delete_fiche,
     ),
     components(schemas(crate::error::ErrorBody)),
     modifiers(&DeviceToken),
@@ -53,6 +57,7 @@ use super::{conversations, pairing, proposals, settings, status, titles};
         (name = "server", description = "Server status and installation options"),
         (name = "titles", description = "Search, detail of a title, addition and its journal"),
         (name = "conversations", description = "Conversations with the agent and its proposals"),
+        (name = "fiches", description = "Records: the rating and the review of a title"),
     )
 )]
 pub struct ApiDoc;

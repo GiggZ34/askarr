@@ -1,0 +1,370 @@
+//! Records ("fiches"): the rating and the review the person gives a title, and whether
+//! it was watched (docs/conception/04-donnees.md, "Fiches").
+//!
+//! One record per title. A record is never removed because its title left the library:
+//! the rating outlives the file.
+
+use std::collections::HashMap;
+
+use chrono::{DateTime, Utc};
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, Order, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect, Set,
+    sea_query::{Expr, ExprTrait, Query},
+};
+use serde::Serialize;
+use thiserror::Error;
+use utoipa::ToSchema;
+
+use crate::{
+    catalog::{self, Catalog, CatalogError, TitleInfo},
+    connectors::tmdb::MediaType,
+    store::{
+        self, Db,
+        entities::{fiche, title},
+    },
+};
+
+/// Records per page of a list.
+pub const PAGE_SIZE: u64 = 20;
+pub const MAX_REVIEW_CHARS: usize = 5000;
+/// A rating goes from 0 to 10 by half points, stored doubled.
+const MAX_RATING_HALF: i32 = 20;
+
+const WATCHED: &str = "watched";
+const IN_PROGRESS: &str = "in_progress";
+const MANUAL: &str = "manual";
+const JELLYFIN: &str = "jellyfin";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WatchStatus {
+    Watched,
+    /// A series with episodes still to watch.
+    InProgress,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum FicheSource {
+    /// Created by the import of the watch history.
+    Jellyfin,
+    /// Written by the person.
+    Manual,
+}
+
+/// The record of a title, as a list of titles carries it.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FicheSummary {
+    pub id: String,
+    /// Out of 10, by half points. Absent: not rated yet.
+    pub rating: Option<f64>,
+    pub has_review: bool,
+    pub watch_status: WatchStatus,
+    pub watched_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Fiche {
+    pub id: String,
+    pub title: TitleInfo,
+    /// Out of 10, by half points. Absent: not rated yet.
+    pub rating: Option<f64>,
+    pub review: Option<String>,
+    pub watch_status: WatchStatus,
+    /// Last complete viewing.
+    pub watched_at: Option<DateTime<Utc>>,
+    /// Series: episodes watched so far.
+    pub episodes_watched: Option<i32>,
+    pub source: FicheSource,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// What the person writes in a record. Each field replaces the stored one.
+#[derive(Debug, Clone, Default)]
+pub struct FicheInput {
+    pub rating: Option<f64>,
+    pub review: Option<String>,
+    pub watched_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FicheSort {
+    /// Last changed first.
+    #[default]
+    Recent,
+    /// Best rated first, unrated last.
+    Rating,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FicheFilter {
+    pub media_type: Option<MediaType>,
+    /// `Some(false)`: only the records waiting for a rating.
+    pub rated: Option<bool>,
+    pub sort: FicheSort,
+}
+
+#[derive(Debug, Error)]
+pub enum FicheError {
+    #[error("no such record")]
+    NotFound,
+    #[error("{field}: {reason}")]
+    Invalid { field: &'static str, reason: String },
+    #[error(transparent)]
+    Catalog(#[from] CatalogError),
+    #[error(transparent)]
+    Db(#[from] DbErr),
+}
+
+#[derive(Clone)]
+pub struct Fiches {
+    db: Db,
+    catalog: Catalog,
+}
+
+/// A rating out of 10 as stored. Refuses what is not a half point between 0 and 10.
+fn rating_half(rating: f64) -> Result<i32, FicheError> {
+    let doubled = rating * 2.0;
+    if !doubled.is_finite()
+        || doubled.fract() != 0.0
+        || !(0.0..=f64::from(MAX_RATING_HALF)).contains(&doubled)
+    {
+        return Err(FicheError::Invalid {
+            field: "rating",
+            reason: "expected 0 to 10, by half points".into(),
+        });
+    }
+    // Checked above: a whole number between 0 and 20.
+    #[allow(clippy::cast_possible_truncation)]
+    Ok(doubled as i32)
+}
+
+fn rating_of(row: &fiche::Model) -> Option<f64> {
+    row.rating_half.map(|half| f64::from(half) / 2.0)
+}
+
+fn watch_status(row: &fiche::Model) -> WatchStatus {
+    if row.watch_status == IN_PROGRESS {
+        WatchStatus::InProgress
+    } else {
+        WatchStatus::Watched
+    }
+}
+
+fn summary(row: &fiche::Model) -> FicheSummary {
+    FicheSummary {
+        id: row.id.clone(),
+        rating: rating_of(row),
+        has_review: row.review.is_some(),
+        watch_status: watch_status(row),
+        watched_at: row.watched_at.map(|at| at.and_utc()),
+    }
+}
+
+fn view(row: fiche::Model, title: TitleInfo) -> Fiche {
+    Fiche {
+        rating: rating_of(&row),
+        watch_status: watch_status(&row),
+        source: if row.source == JELLYFIN {
+            FicheSource::Jellyfin
+        } else {
+            FicheSource::Manual
+        },
+        watched_at: row.watched_at.map(|at| at.and_utc()),
+        created_at: row.created_at.and_utc(),
+        updated_at: row.updated_at.and_utc(),
+        id: row.id,
+        title,
+        review: row.review,
+        episodes_watched: row.episodes_watched,
+    }
+}
+
+impl Fiches {
+    pub fn new(db: Db, catalog: Catalog) -> Self {
+        Self { db, catalog }
+    }
+
+    /// Writes the record of a title, creating it at the first rating or review. A record
+    /// written by hand counts the title as watched.
+    pub async fn put(
+        &self,
+        media_type: MediaType,
+        tmdb_id: i32,
+        input: FicheInput,
+    ) -> Result<Fiche, FicheError> {
+        let rating = input.rating.map(rating_half).transpose()?;
+        let review = input
+            .review
+            .map(|review| review.trim().to_owned())
+            .filter(|review| !review.is_empty());
+        if review
+            .as_ref()
+            .is_some_and(|review| review.chars().count() > MAX_REVIEW_CHARS)
+        {
+            return Err(FicheError::Invalid {
+                field: "review",
+                reason: format!("at most {MAX_REVIEW_CHARS} characters"),
+            });
+        }
+        let watched_at = input.watched_at.map(|at| at.naive_utc());
+
+        let details = self.catalog.details(media_type, tmdb_id).await?;
+        let stored = self.catalog.remember(&details).await?;
+        let existing = fiche::Entity::find()
+            .filter(fiche::Column::TitleId.eq(stored.id.clone()))
+            .one(&self.db)
+            .await?;
+        let now = store::now();
+        let row = match existing {
+            Some(existing) => {
+                let mut changed: fiche::ActiveModel = existing.into();
+                changed.rating_half = Set(rating);
+                changed.review = Set(review);
+                changed.watched_at = Set(watched_at);
+                changed.updated_at = Set(now);
+                changed.update(&self.db).await?
+            }
+            None => {
+                fiche::ActiveModel {
+                    id: Set(store::new_id()),
+                    title_id: Set(stored.id),
+                    rating_half: Set(rating),
+                    review: Set(review),
+                    watch_status: Set(WATCHED.to_owned()),
+                    watched_at: Set(watched_at),
+                    episodes_watched: Set(None),
+                    source: Set(MANUAL.to_owned()),
+                    jellyfin_item_id: Set(None),
+                    created_at: Set(now),
+                    updated_at: Set(now),
+                }
+                .insert(&self.db)
+                .await?
+            }
+        };
+        Ok(view(row, details.info))
+    }
+
+    pub async fn get(&self, id: &str) -> Result<Fiche, FicheError> {
+        let row = fiche::Entity::find_by_id(id)
+            .one(&self.db)
+            .await?
+            .ok_or(FicheError::NotFound)?;
+        let title = title::Entity::find_by_id(row.title_id.clone())
+            .one(&self.db)
+            .await?
+            .as_ref()
+            .and_then(catalog::stored_title)
+            .ok_or(FicheError::NotFound)?;
+        Ok(view(row, title))
+    }
+
+    pub async fn delete(&self, id: &str) -> Result<(), FicheError> {
+        let deleted = fiche::Entity::delete_by_id(id).exec(&self.db).await?;
+        if deleted.rows_affected == 0 {
+            return Err(FicheError::NotFound);
+        }
+        Ok(())
+    }
+
+    /// One page of the records, and the number of pages. `page` starts at 1.
+    pub async fn list(&self, filter: FicheFilter, page: u64) -> Result<(Vec<Fiche>, u64), FicheError> {
+        let mut query = fiche::Entity::find();
+        if let Some(media_type) = filter.media_type {
+            query = query.filter(
+                fiche::Column::TitleId.in_subquery(
+                    Query::select()
+                        .column(title::Column::Id)
+                        .from(title::Entity)
+                        .and_where(title::Column::MediaType.eq(media_type.as_str()))
+                        .to_owned(),
+                ),
+            );
+        }
+        query = match filter.rated {
+            Some(true) => query.filter(fiche::Column::RatingHalf.is_not_null()),
+            Some(false) => query.filter(fiche::Column::RatingHalf.is_null()),
+            None => query,
+        };
+        if filter.sort == FicheSort::Rating {
+            // Databases do not agree on where empty values sort: they are put last here.
+            query = query
+                .order_by(Expr::col(fiche::Column::RatingHalf).is_null(), Order::Asc)
+                .order_by_desc(fiche::Column::RatingHalf);
+        }
+        let pages = query
+            .order_by_desc(fiche::Column::UpdatedAt)
+            .order_by_desc(fiche::Column::Id)
+            .paginate(&self.db, PAGE_SIZE);
+        let total_pages = pages.num_pages().await?;
+        let rows = pages.fetch_page(page.saturating_sub(1)).await?;
+
+        let titles: HashMap<String, title::Model> = title::Entity::find()
+            .filter(title::Column::Id.is_in(rows.iter().map(|row| row.title_id.clone())))
+            .all(&self.db)
+            .await?
+            .into_iter()
+            .map(|title| (title.id.clone(), title))
+            .collect();
+        let fiches = rows
+            .into_iter()
+            .filter_map(|row| {
+                let title = catalog::stored_title(titles.get(&row.title_id)?)?;
+                Some(view(row, title))
+            })
+            .collect();
+        Ok((fiches, total_pages))
+    }
+
+    /// The records of these titles, for the lists that show them.
+    pub async fn summaries(
+        &self,
+        titles: &[(MediaType, i32)],
+    ) -> Result<HashMap<(MediaType, i32), FicheSummary>, DbErr> {
+        if titles.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let known: HashMap<String, (MediaType, i32)> = title::Entity::find()
+            .filter(title::Column::TmdbId.is_in(titles.iter().map(|(_, tmdb_id)| *tmdb_id)))
+            .all(&self.db)
+            .await?
+            .into_iter()
+            .filter_map(|row| {
+                let key = (MediaType::parse(&row.media_type)?, row.tmdb_id);
+                titles.contains(&key).then_some((row.id, key))
+            })
+            .collect();
+        if known.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows = fiche::Entity::find()
+            .filter(fiche::Column::TitleId.is_in(known.keys().cloned()))
+            .limit(u64::try_from(titles.len()).unwrap_or(u64::MAX))
+            .all(&self.db)
+            .await?;
+        Ok(rows
+            .iter()
+            .filter_map(|row| Some((*known.get(&row.title_id)?, summary(row))))
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ratings_go_by_half_points_from_0_to_10() {
+        assert_eq!(rating_half(0.0).ok(), Some(0));
+        assert_eq!(rating_half(7.5).ok(), Some(15));
+        assert_eq!(rating_half(10.0).ok(), Some(20));
+        for refused in [-0.5, 10.5, 7.3, f64::NAN, f64::INFINITY] {
+            assert!(rating_half(refused).is_err(), "{refused}");
+        }
+    }
+}
