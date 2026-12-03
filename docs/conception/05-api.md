@@ -231,6 +231,13 @@ final. Pas de reprise de flux dans la première version **[Proposé]**.
 Refus avant le flux : `409 turn_in_progress`, `429 daily_limit_reached`,
 `422 setting_missing` (aucun fournisseur connecté).
 
+Un tour interrompu par l'utilisateur se termine par `message.failed` avec le code
+`turn_cancelled`.
+
+Dans `GET /conversations`, chaque discussion porte un résumé de ce qu'elle a proposé :
+`proposals: { "count", "added", "titles" }`, les trois premiers titres. L'historique
+de l'application s'en sert pour retrouver une proposition passée.
+
 ## 6. Propositions
 
 | Méthode et chemin | Rôle |
@@ -250,7 +257,8 @@ Réponse de `confirm` :
 
 Contrôles de `confirm`, dans l'ordre ; le premier qui échoue arrête tout :
 
-1. la proposition existe, est `proposed` ou `failed`, et n'est pas expirée → sinon `409` ;
+1. la proposition existe, est `proposed` ou `failed`, et n'est pas expirée → sinon `409`,
+   avec le code `proposal_expired` ou `proposal_not_open` ;
 2. le service visé est réglé (adresse, clé, profil, dossier) → sinon `422 setting_missing` ;
 3. le titre est toujours absent → sinon `409 already_in_library`, et la proposition passe
    à l'état constaté ;

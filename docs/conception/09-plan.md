@@ -47,6 +47,27 @@ le serveur de développement : ajout d'un film et d'une série, passage de « at
 « en cours » puis « disponible », refus sous le seuil d'espace libre, serveur suspendu.
 Non vérifié : l'application contre les vrais TMDB, Radarr et Sonarr, et sur Android.
 
+**Étape 3, serveur, première partie — 2026-12-03** : faite. Tables des discussions et
+des propositions ; outils `search_titles` (par texte, par critères, titres proches),
+`get_title`, `check_library` et `propose_titles`, servis en local aux programmes
+d'agent ; faux fournisseur pour le développement et les tests ; routes des discussions
+avec leur flux d'événements ; confirmation et mise à l'écart d'une proposition ; plafond
+du jour, un tour à la fois, interruption, purge. Tests de sécurité 1 à 5 et 10. Écarts
+avec la conception :
+
+- `seen_titles` désigne un titre par son type et son identifiant TMDB, pas par une ligne
+  de `titles` : une recherche n'écrit pas vingt titres en base ;
+- l'activité des outils montrée à l'application vient des outils eux-mêmes, pas des
+  événements du programme d'agent ;
+- le point d'accès MCP est écrit à la main (quelques méthodes JSON-RPC), sans `rmcp` :
+  **[À vérifier]** contre Claude Code dans la seconde partie ;
+- les discussions sont gardées sans limite par défaut (`conversationRetentionDays` = 0),
+  à la demande du propriétaire ;
+- la liste des discussions porte un résumé de leurs propositions, pour l'historique.
+
+Reste pour l'étape 3 : le pilotage de Claude Code, la connexion du fournisseur dans les
+réglages, les écrans Discussion de l'application, les scénarios avec un vrai fournisseur.
+
 ### Essai n° 1 — Claude Code piloté depuis Rust, dans un conteneur
 
 Un petit programme Rust lance `claude -p` et lit sa sortie. Questions :
