@@ -22,9 +22,13 @@ ou non.
 intégration continue). Appairage, appareils, réglages chiffrés, test des connexions
 TMDB, Radarr, Sonarr et Jellyfin, état du serveur, description OpenAPI
 (`api/openapi.json`), serveur de développement sans compte tiers. Les mêmes tests
-d'API passent sur SQLite, PostgreSQL 17, MySQL 8.4 et MariaDB 11.4. Reste pour l'étape 1
-: l'application Expo (appairage, assistant, réglages, écran « Serveur », deux langues)
-et ses types générés.
+d'API passent sur SQLite, PostgreSQL 17, MySQL 8.4 et MariaDB 11.4.
+
+**Étape 1, partie application — 2026-12-03** : faite (`mobile/`). Appairage par code ou
+par lien, assistant de connexion, réglages, appareils, écran « Serveur », français et
+anglais, types générés depuis `api/openapi.json`, direction artistique appliquée.
+Vérifiée dans le simulateur iOS contre le serveur de développement. Reste pour l'étape 1
+: les versions de développement sur un iPhone et un Android réels.
 
 ### Essai n° 1 — Claude Code piloté depuis Rust, dans un conteneur
 
