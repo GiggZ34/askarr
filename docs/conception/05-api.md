@@ -185,8 +185,17 @@ Précisions :
 
 - `seasons` et `episodes` ne sont connus que dans le détail d'un titre ; ils valent
   `null` dans les résultats d'une recherche.
-- Le détail ajoute `runtimeMinutes` (films), `cast` (8 personnes au plus, avec leur
-  rôle) et `directors`.
+- Le détail ajoute de quoi remplir la page d'un titre :
+  - `runtimeMinutes` (films), `directors`, `tagline`, `releaseDate` (`AAAA-MM-JJ`),
+    `countries` (codes à deux lettres, `JP`), `originalLanguage` (code à deux lettres,
+    `ja`), `tmdbVotes` (nombre de votes derrière `tmdbRating`) ;
+  - `backdropUrl`, l'image large du haut de page, et `images`, 10 autres images larges
+    au plus ;
+  - `trailer`, `null` ou `{ "name", "url", "thumbnailUrl" }` : la bande-annonce sur
+    YouTube ;
+  - `cast`, 12 personnes au plus : `{ "name", "character", "photoUrl" }`.
+
+  Les noms de pays et de langue sont écrits par l'application, dans sa langue.
 - `fiche` apparaît à l'étape 4, avec les fiches.
 - La recherche rend `{ "items", "page", "totalPages" }`, 20 résultats par page.
 - `POST /library/additions` rend `201` avec l'entrée du journal : `id`, `title`,
