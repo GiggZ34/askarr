@@ -226,6 +226,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jellyfin/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Imports the watch history from Jellyfin now: what was watched there becomes records without a rating. Ratings and reviews are never touched. Waits for the import to end. */
+        post: operations["sync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/library": {
         parameters: {
             query?: never;
@@ -705,6 +722,27 @@ export interface components {
             database: string;
             /** @example ok */
             status: string;
+        };
+        /** @description What an import did. */
+        ImportReport: {
+            /**
+             * Format: int32
+             * @description Records created: titles seen as watched for the first time.
+             */
+            created: number;
+            /**
+             * Format: int32
+             * @description Watched items left out: Jellyfin gives them no id TMDB knows, or TMDB could not
+             *     describe them right now.
+             */
+            ignored: number;
+            /** Format: date-time */
+            lastSyncAt: string;
+            /**
+             * Format: int32
+             * @description Records whose state, date or episode count changed.
+             */
+            updated: number;
         };
         /** @description Jellyfin credentials. The password is used once and never stored. */
         JellyfinConnectBody: {
@@ -1771,6 +1809,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    sync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportReport"];
+                };
+            };
+            /** @description `setting_missing`: Jellyfin is not connected */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `jellyfin_unauthorized` (connect again), `jellyfin_unreachable`, … */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
