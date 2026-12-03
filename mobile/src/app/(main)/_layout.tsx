@@ -23,7 +23,9 @@ export default function MainLayout() {
         contentStyle: { backgroundColor: colors.background },
       }}
     >
-      <Stack.Screen name="index" options={{ headerShown: false }} />
+      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="title/[mediaType]/[tmdbId]" options={{ title: '' }} />
+      <Stack.Screen name="journal" options={{ title: t('journal.title') }} />
       <Stack.Screen name="setup" options={{ title: '' }} />
       <Stack.Screen name="connection/[service]" options={{ title: t('settings.connections') }} />
       <Stack.Screen name="general" options={{ title: t('settings.general') }} />

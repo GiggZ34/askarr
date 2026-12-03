@@ -31,9 +31,44 @@ const ICONS = {
   ],
   globe: [RING, { path: 'M3 12h18' }, { path: 'M12 3c3 3.5 3 14.5 0 18' }, { path: 'M12 3c-3 3.5-3 14.5 0 18' }],
   home: [{ path: 'M4 11l8-7 8 7' }, { path: 'M6 10v10h12V10' }],
+  search: [{ circle: [11, 11, 7] }, { path: 'M20 20l-4-4' }],
+  sliders: [
+    { path: 'M4 7h9' },
+    { path: 'M19 7h1' },
+    { path: 'M4 17h1' },
+    { path: 'M11 17h9' },
+    { circle: [16, 7, 2.5] },
+    { circle: [8, 17, 2.5] },
+  ],
+  film: [{ rect: [3, 4, 18, 16, 2] }, { path: 'M3 9h18' }, { path: 'M8 4v5' }, { path: 'M16 4v5' }],
+  offline: [
+    { path: 'M3 9a14 14 0 0 1 5-2.6' },
+    { path: 'M12.5 5.5A14 14 0 0 1 21 9' },
+    { path: 'M6.5 12.6a9 9 0 0 1 3.4-1.8' },
+    { path: 'M14.6 11a9 9 0 0 1 2.9 1.6' },
+    { path: 'M10 16.2a4 4 0 0 1 4 0' },
+    { path: 'M12 19.6v.2' },
+    { path: 'M4 4l16 16' },
+  ],
 } satisfies Record<string, Shape[]>;
 
 export type IconName = keyof typeof ICONS;
+
+/** Filled star in front of a rating. Decorative, like the line icons. */
+export function Star({ color, size = 14 }: { color: string; size?: number }) {
+  return (
+    <Svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill={color}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <Path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.4l6.1-.8z" />
+    </Svg>
+  );
+}
 
 /** Decorative by default: the text next to an icon carries the meaning. */
 export function Icon({
