@@ -41,7 +41,8 @@ export const fr = {
     brokenLink: 'Un maillon coupé bloque tout ce qui le suit.',
     addressTitle: 'Quelle adresse pour votre serveur ?',
     tailscale: 'Tailscale',
-    publicAddress: 'Adresse publique',
+    publicAddress: 'Adresse publique en HTTPS',
+    httpsNote: 'Demande un proxy HTTPS devant le serveur.',
     privateAddress: 'Adresse privée',
     recommended: 'Conseillé',
     worksEverywhere: 'Fonctionne partout',
@@ -62,6 +63,10 @@ export const fr = {
     invalidAddress: "Cette adresse n'est pas valide.",
     incompleteCode: 'Le code fait huit caractères.',
     nameRequired: 'Donnez un nom à ce téléphone.',
+    unencryptedTitle: 'Liaison non chiffrée',
+    unencryptedBody:
+      "Cette adresse est publique et en HTTP : le code d'appairage et vos échanges circuleraient en clair sur Internet. Préférez Tailscale ou une adresse en HTTPS.",
+    unencryptedContinue: 'Appairer quand même',
   },
   setup: {
     step: 'Étape {{current}} sur {{total}}',

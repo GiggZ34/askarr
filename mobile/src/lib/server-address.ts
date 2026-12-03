@@ -25,6 +25,47 @@ export function normalizeServerAddress(input: string): string | null {
   return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, '')}`;
 }
 
+const PRIVATE_SUFFIXES = ['.local', '.lan', '.home.arpa', '.internal', '.ts.net'];
+
+function isPrivateIpv4(host: string): boolean {
+  const parts = host.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+  const [a, b] = parts;
+  return (
+    a === 10 ||
+    a === 127 ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 169 && b === 254) ||
+    // Shared address space, which Tailscale hands out.
+    (a === 100 && b >= 64 && b <= 127)
+  );
+}
+
+/**
+ * Whether an address stays on the home network or on a private network such as
+ * Tailscale. Anything else may cross the Internet.
+ */
+export function isPrivateAddress(serverUrl: string): boolean {
+  let host: string;
+  try {
+    host = new URL(serverUrl).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (host.startsWith('[')) {
+    const address = host.slice(1, -1);
+    return address === '::1' || /^f[cd]/.test(address) || /^fe[89ab]/.test(address);
+  }
+  if (/^[0-9.]+$/.test(host)) return isPrivateIpv4(host);
+  return host === 'localhost' || !host.includes('.') || PRIVATE_SUFFIXES.some((suffix) => host.endsWith(suffix));
+}
+
+/** Plain HTTP to an address that is not private: the pairing code and the token travel in the clear. */
+export function isUnencryptedPublicAddress(serverUrl: string): boolean {
+  return serverUrl.startsWith('http://') && !isPrivateAddress(serverUrl);
+}
+
 const CODE_LENGTH = 8;
 
 /** Shows a pairing code the way the server prints it: `K7M2-9QXD`. */

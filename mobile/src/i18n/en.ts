@@ -43,7 +43,8 @@ export const en: Translations = {
     brokenLink: 'A broken link blocks everything after it.',
     addressTitle: 'Which address for your server?',
     tailscale: 'Tailscale',
-    publicAddress: 'Public address',
+    publicAddress: 'Public address over HTTPS',
+    httpsNote: 'Needs an HTTPS proxy in front of the server.',
     privateAddress: 'Private address',
     recommended: 'Recommended',
     worksEverywhere: 'Works everywhere',
@@ -64,6 +65,10 @@ export const en: Translations = {
     invalidAddress: 'This address is not valid.',
     incompleteCode: 'The code is eight characters long.',
     nameRequired: 'Give this phone a name.',
+    unencryptedTitle: 'Unencrypted link',
+    unencryptedBody:
+      'This address is public and uses HTTP: the pairing code and everything you exchange would travel in the clear over the Internet. Prefer Tailscale or an HTTPS address.',
+    unencryptedContinue: 'Pair anyway',
   },
   setup: {
     step: 'Step {{current}} of {{total}}',

@@ -2,12 +2,18 @@ import Constants from 'expo-constants';
 import { Redirect, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Platform } from 'react-native';
+import { Alert, AppState, Platform } from 'react-native';
 
 import { type ApiClient, ApiError, SERVER_UNREACHABLE, UNEXPECTED_RESPONSE, createApiClient, unwrap } from '@/api/client';
 import { Button, ButtonRow, Field, Notice, Screen, Section, Title } from '@/components/ui';
 import { errorText } from '@/i18n';
-import { formatPairingCode, isCompletePairingCode, normalizeServerAddress, readPairingLink } from '@/lib/server-address';
+import {
+  formatPairingCode,
+  isCompletePairingCode,
+  isUnencryptedPublicAddress,
+  normalizeServerAddress,
+  readPairingLink,
+} from '@/lib/server-address';
 import { APP_VERSION, useSession } from '@/session/session';
 
 const wait = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
@@ -65,12 +71,25 @@ export default function PairScreen() {
 
   if (state.status === 'paired') return <Redirect href="/" />;
 
-  const submit = async () => {
+  const submit = () => {
     const serverUrl = normalizeServerAddress(address);
     if (!serverUrl) return setProblem(t('pair.invalidAddress'));
     if (!isCompletePairingCode(code)) return setProblem(t('pair.incompleteCode'));
     if (name.trim() === '') return setProblem(t('pair.nameRequired'));
+    setProblem(null);
 
+    // Over the Internet in plain HTTP, the code and the token could be read on the way.
+    if (isUnencryptedPublicAddress(serverUrl)) {
+      Alert.alert(t('pair.unencryptedTitle'), t('pair.unencryptedBody'), [
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('pair.unencryptedContinue'), style: 'destructive', onPress: () => void pairWith(serverUrl) },
+      ]);
+      return;
+    }
+    void pairWith(serverUrl);
+  };
+
+  const pairWith = async (serverUrl: string) => {
     setBusy(true);
     setProblem(null);
     try {
@@ -123,7 +142,7 @@ export default function PairScreen() {
         />
         <Field label={t('pair.deviceName')} value={name} onChangeText={setName} autoCapitalize="sentences" maxLength={64} />
         <ButtonRow>
-          <Button title={t('pair.submit')} loading={busy} onPress={() => void submit()} />
+          <Button title={t('pair.submit')} loading={busy} onPress={submit} />
         </ButtonRow>
         {problem ? <Notice tone="error">{problem}</Notice> : null}
       </Section>

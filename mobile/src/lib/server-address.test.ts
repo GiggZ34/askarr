@@ -1,6 +1,8 @@
 import {
   formatPairingCode,
   isCompletePairingCode,
+  isPrivateAddress,
+  isUnencryptedPublicAddress,
   normalizeServerAddress,
   pairingLink,
   readPairingLink,
@@ -25,6 +27,36 @@ describe('normalizeServerAddress', () => {
     for (const refused of ['', '   ', 'ftp://media', 'http://user:pw@media', 'http://media/?a=1', 'http://']) {
       expect(normalizeServerAddress(refused)).toBeNull();
     }
+  });
+});
+
+describe('private and public addresses', () => {
+  it('recognises the home network and Tailscale', () => {
+    for (const address of [
+      'http://192.168.1.20:5056',
+      'http://10.0.0.5:5056',
+      'http://172.20.1.1:5056',
+      'http://100.77.216.72:5056',
+      'http://media:5056',
+      'http://media.local:5056',
+      'http://media.tailnet.ts.net:5056',
+      'http://localhost:5056',
+      'http://[fd7a:115c:a1e0::1]:5056',
+    ]) {
+      expect(isPrivateAddress(address)).toBe(true);
+      expect(isUnencryptedPublicAddress(address)).toBe(false);
+    }
+  });
+
+  it('flags plain HTTP to anything else', () => {
+    for (const address of ['http://askarr.example.org', 'http://8.8.8.8:5056', 'http://172.32.0.1', 'http://100.128.0.1']) {
+      expect(isPrivateAddress(address)).toBe(false);
+      expect(isUnencryptedPublicAddress(address)).toBe(true);
+    }
+  });
+
+  it('accepts HTTPS to a public address', () => {
+    expect(isUnencryptedPublicAddress('https://askarr.example.org')).toBe(false);
   });
 });
 

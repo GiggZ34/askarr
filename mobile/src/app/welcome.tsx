@@ -152,6 +152,7 @@ function Address({
   name,
   example,
   reach,
+  note,
   recommended = false,
   everywhere,
 }: {
@@ -159,6 +160,8 @@ function Address({
   name: string;
   example: string;
   reach: string;
+  /** What this kind of address asks of the person, when it is not free. */
+  note?: string;
   recommended?: boolean;
   everywhere: boolean;
 }) {
@@ -181,6 +184,7 @@ function Address({
         <Icon name={everywhere ? 'check' : 'home'} color={reachColor} size={18} />
         <Text style={[styles.state, { color: reachColor }]}>{reach}</Text>
       </View>
+      {note ? <Text style={[styles.small, { color: colors.muted }]}>{note}</Text> : null}
     </View>
   );
 }
@@ -202,9 +206,9 @@ function Addresses() {
         <Address
           icon="globe"
           name={t('welcome.publicAddress')}
-          example="askarr.exemple.fr"
+          example="https://askarr.exemple.fr"
           reach={t('welcome.worksEverywhere')}
-          recommended
+          note={t('welcome.httpsNote')}
           everywhere
         />
         <Address
