@@ -197,7 +197,7 @@ export function Field({
   );
 }
 
-type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
+type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'dangerGhost';
 
 export function Button({
   title,
@@ -206,10 +206,13 @@ export function Button({
   loading = false,
   disabled = false,
   weight = 1,
+  icon,
 }: {
   title: string;
   onPress: () => void;
   variant?: ButtonVariant;
+  /** Drawn in front of the title. */
+  icon?: IconName;
   loading?: boolean;
   disabled?: boolean;
   /** Share of the width in a `ButtonRow`: the main action may take twice the room. */
@@ -222,7 +225,9 @@ export function Button({
     secondary: { background: colors.surface, border: colors.border, text: colors.accentText },
     ghost: { background: 'transparent', border: 'transparent', text: colors.muted },
     danger: { background: colors.surface, border: colors.border, text: colors.danger },
+    dangerGhost: { background: 'transparent', border: 'transparent', text: colors.danger },
   }[variant];
+  const plain = variant === 'ghost' || variant === 'dangerGhost';
   return (
     <Pressable
       accessibilityRole="button"
@@ -238,7 +243,10 @@ export function Button({
       {loading ? (
         <ActivityIndicator color={look.text} />
       ) : (
-        <Text style={[variant === 'ghost' ? styles.buttonTextGhost : styles.buttonText, { color: look.text }]}>{title}</Text>
+        <View style={styles.buttonContent}>
+          {icon ? <Icon name={icon} color={look.text} size={18} strokeWidth={2.4} /> : null}
+          <Text style={[plain ? styles.buttonTextGhost : styles.buttonText, { color: look.text }]}>{title}</Text>
+        </View>
       )}
     </Pressable>
   );
@@ -521,6 +529,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: spacing.l,
   },
+  buttonContent: { flexDirection: 'row', alignItems: 'center', gap: spacing.s },
   buttonText: { fontFamily: fonts.semibold, fontSize: 16 },
   buttonTextGhost: { fontFamily: fonts.medium, fontSize: 16 },
   buttonRow: { flexDirection: 'row', gap: spacing.m },

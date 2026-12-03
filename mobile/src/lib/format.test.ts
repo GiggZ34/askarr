@@ -1,4 +1,15 @@
-import { formatRating, runtimeParts } from './format';
+import { formatDay, formatRating, runtimeParts } from './format';
+
+describe('formatDay', () => {
+  it('writes the day out in the language asked', () => {
+    expect(formatDay('1995-11-18', 'fr')).toBe('18 novembre 1995');
+    expect(formatDay('1995-11-18', 'en')).toContain('1995');
+  });
+
+  it('gives back what is not a day', () => {
+    expect(formatDay('soon', 'fr')).toBe('soon');
+  });
+});
 
 describe('formatRating', () => {
   it('keeps one decimal', () => {

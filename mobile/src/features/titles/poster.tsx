@@ -7,6 +7,8 @@ import { useColors } from '@/theme';
 const SIZES = {
   small: { width: 64, height: 96, borderRadius: 8 },
   large: { width: 112, height: 168, borderRadius: 10 },
+  /** Square cover at the top of the page of a title: the poster is cut to fit. */
+  cover: { width: 96, height: 96, borderRadius: 12 },
 } as const;
 
 /** Poster of a title, or a neutral frame when TMDB has none. */
