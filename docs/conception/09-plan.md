@@ -65,8 +65,19 @@ avec la conception :
   à la demande du propriétaire ;
 - la liste des discussions porte un résumé de leurs propositions, pour l'historique.
 
-Reste pour l'étape 3 : le pilotage de Claude Code, la connexion du fournisseur dans les
-réglages, les écrans Discussion de l'application, les scénarios avec un vrai fournisseur.
+**Étape 3, serveur, seconde partie — 2026-12-03** : faite. Pilotage de Claude Code en
+sous-processus, sans aucun de ses outils d'origine ; réglages du fournisseur (abonnement
+ou clé d'API, modèle par défaut) ; état de la connexion sur l'écran « Serveur » ; reprise
+d'une discussion, et nouvelle session avec un rappel quand l'ancienne est perdue. Test de
+sécurité 9. Essayé avec le vrai programme sur Haiku : le point d'accès MCP écrit à la
+main est accepté ([10-essais.md](10-essais.md)). Écarts avec la conception : le niveau
+d'effort n'est pas encore un réglage ; le programme n'est pas encore lancé sous un second
+utilisateur, ce qui relève de l'image ; hors conteneur, il utilise la connexion de la
+machine tant que `CLAUDE_CONFIG_DIR` n'est pas défini.
+
+Reste pour l'étape 3 : les écrans Discussion et le réglage du fournisseur dans
+l'application, puis les scénarios 1, 2, 5, 6, 7 et 9 avec un vrai fournisseur et un vrai
+catalogue.
 
 ### Essai n° 1 — Claude Code piloté depuis Rust, dans un conteneur
 

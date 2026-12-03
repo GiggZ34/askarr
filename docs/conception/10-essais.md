@@ -91,9 +91,30 @@ par `docker exec -it -u agent <conteneur> claude auth login`.
 5. **`CLAUDE_CODE_TMPDIR`** est fixé dans l'image, pour ne pas dépendre de `/tmp`.
 6. **Taille de l'image** : Claude Code compte pour la moitié. Codex s'y ajoutera.
 
+### Dans le serveur — 2026-12-03
+
+Le pilotage est maintenant dans le serveur (`server/src/agent/claude.rs`), et ses outils
+sont servis par un point d'accès MCP écrit à la main, sans `rmcp`. Repris avec le serveur
+de développement lancé par `askarr serve --dev --real-provider`, Claude Code 2.1.330,
+modèle Haiku, connexion par abonnement, faux TMDB d'une dizaine de titres.
+
+| Question | Réponse |
+|---|---|
+| Claude Code accepte-t-il le point d'accès MCP écrit à la main ? | **Oui.** Il liste exactement les quatre outils d'Askarr, et le contrôle fait par le serveur sur l'événement d'initialisation passe |
+| Les options de la conception sont-elles toutes acceptées ? | **Oui**, y compris `--system-prompt-file`, `--max-turns` et `--permission-prompts none` |
+| Un tour complet donne-t-il un résultat ? | **Oui.** Sur « un manga des années 90, SF, en film ou en série » : huit recherches, une proposition (Cowboy Bebop) avec sa raison, puis le texte, en 13,5 s. Le modèle signale de lui-même que le catalogue lui paraît incomplet |
+| La discussion reprend-elle ? | **Oui.** Au second message, lancé avec `--resume`, le modèle cite sa proposition sans appeler d'outil |
+| Les fichiers d'un tour sont-ils supprimés ? | **Oui.** Le dossier qui portait le jeton du tour est vide après chaque tour |
+| L'état de la connexion se lit-il ? | **Oui**, par `claude auth status` : l'écran « Serveur » affiche installé, connecté, mode abonnement |
+
+Non essayé avec le vrai programme, mais couvert par des tests avec un faux programme :
+la reprise après une session perdue, le refus quand le programme n'est pas connecté, le
+passage de la clé en mode clé d'API.
+
 ### Reste à faire
 
-- Mode clé d'API (`ANTHROPIC_API_KEY` passée au sous-processus) : demande une clé.
+- Mode clé d'API avec une vraie clé (`ANTHROPIC_API_KEY` passée au sous-processus).
+- Lancement du programme sous un second utilisateur, dans le conteneur.
 
 ## Essai n° 3 — Ajout réel dans Radarr et Sonarr
 
