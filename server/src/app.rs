@@ -146,6 +146,7 @@ impl AppState {
     pub async fn invalidate_status(&self) {
         *self.status_cache.lock().await = None;
         self.library.forget().await;
+        self.agent.forget_statuses().await;
     }
 
     /// Shows a pairing code in the logs when no device is paired yet.

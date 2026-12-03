@@ -438,6 +438,23 @@ export interface components {
             character?: string | null;
             name: string;
         };
+        ClaudeSettings: {
+            /**
+             * @description Model of the conversations that do not name one.
+             * @default claude-opus-5-5
+             * @example claude-opus-5-5
+             */
+            defaultModel: string;
+            /** @default subscription */
+            mode: components["schemas"]["ProviderMode"];
+        };
+        ClaudeView: components["schemas"]["ClaudeSettings"] & {
+            /**
+             * @description The key of the API key mode. A subscription has none: the owner signs in with
+             *     the provider's program, on the server.
+             */
+            apiKey: components["schemas"]["SecretState"];
+        };
         Confirmation: {
             addition: components["schemas"]["ConfirmedAddition"];
             proposal: components["schemas"]["Proposal"];
@@ -717,6 +734,11 @@ export interface components {
         };
         /** @enum {string} */
         ProviderId: "claude" | "openai";
+        /**
+         * @description How a provider is paid for.
+         * @enum {string}
+         */
+        ProviderMode: "subscription" | "api_key";
         ProviderStatus: {
             connected: boolean;
             defaultModel?: string | null;
@@ -840,7 +862,8 @@ export interface components {
         /**
          * @description Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;
          *     `null` resets a field. For `tmdb`, `radarr` and `sonarr`, `apiKey` sets the key and
-         *     `null` removes it. For `jellyfin`, only `syncIntervalHours` can be changed.
+         *     `null` removes it; the same goes for `claude`, whose key serves the `api_key` mode.
+         *     For `jellyfin`, only `syncIntervalHours` can be changed.
          */
         SettingsPatch: {
             /** Format: int32 */
@@ -851,10 +874,14 @@ export interface components {
             conversationRetentionDays?: number | null;
             /** Format: int32 */
             dailyMessageLimit?: number | null;
+            /** @description `claude`: model of the conversations that do not name one. */
+            defaultModel?: string | null;
             defaultProvider?: string | null;
             language?: string | null;
             /** Format: int32 */
             minFreeSpaceGb?: number | null;
+            /** @description `claude`: `subscription` or `api_key`. */
+            mode?: string | null;
             /** Format: int32 */
             proposalTtlDays?: number | null;
             /** Format: int32 */
@@ -867,6 +894,7 @@ export interface components {
         };
         SettingsView: {
             agent: components["schemas"]["AgentSettings"];
+            claude: components["schemas"]["ClaudeView"];
             general: components["schemas"]["GeneralSettings"];
             jellyfin: components["schemas"]["JellyfinView"];
             radarr: components["schemas"]["RadarrView"];
@@ -1835,7 +1863,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description `general`, `tmdb`, `radarr`, `sonarr`, `jellyfin` or `agent` */
+                /** @description `general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent` or `claude` */
                 section: string;
             };
             cookie?: never;

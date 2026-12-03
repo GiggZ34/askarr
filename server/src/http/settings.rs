@@ -15,8 +15,8 @@ use crate::{
     connectors::{Service, arr::ArrKind},
     error::{ApiError, ApiResult, ErrorBody},
     settings::{
-        AgentSettings, GeneralSettings, JellyfinSettings, RadarrSettings, Section, SettingsStore,
-        SonarrSettings, TmdbSettings, secret_names,
+        AgentSettings, ClaudeSettings, GeneralSettings, JellyfinSettings, RadarrSettings, Section,
+        SettingsStore, SonarrSettings, TmdbSettings, secret_names,
     },
 };
 
@@ -61,6 +61,16 @@ pub struct JellyfinView {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeView {
+    #[serde(flatten)]
+    pub settings: ClaudeSettings,
+    /// The key of the API key mode. A subscription has none: the owner signs in with
+    /// the provider's program, on the server.
+    pub api_key: SecretState,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct SettingsView {
     pub general: GeneralSettings,
     pub tmdb: TmdbView,
@@ -68,11 +78,13 @@ pub struct SettingsView {
     pub sonarr: SonarrView,
     pub jellyfin: JellyfinView,
     pub agent: AgentSettings,
+    pub claude: ClaudeView,
 }
 
 /// Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;
 /// `null` resets a field. For `tmdb`, `radarr` and `sonarr`, `apiKey` sets the key and
-/// `null` removes it. For `jellyfin`, only `syncIntervalHours` can be changed.
+/// `null` removes it; the same goes for `claude`, whose key serves the `api_key` mode.
+/// For `jellyfin`, only `syncIntervalHours` can be changed.
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[allow(dead_code)] // Documentation only: the body is handled as a merge patch.
@@ -91,6 +103,10 @@ pub struct SettingsPatch {
     pub min_free_space_gb: Option<u32>,
     pub sync_interval_hours: Option<u32>,
     pub default_provider: Option<String>,
+    /// `claude`: `subscription` or `api_key`.
+    pub mode: Option<String>,
+    /// `claude`: model of the conversations that do not name one.
+    pub default_model: Option<String>,
 }
 
 /// Jellyfin credentials. The password is used once and never stored.
@@ -127,6 +143,10 @@ async fn view(settings: &SettingsStore) -> ApiResult<SettingsView> {
         },
         jellyfin: jellyfin_view(settings, settings.load().await?).await?,
         agent: settings.load().await?,
+        claude: ClaudeView {
+            settings: settings.load().await?,
+            api_key: is_set(secret_names::CLAUDE_API_KEY).await?,
+        },
     })
 }
 
@@ -153,7 +173,7 @@ pub async fn get_settings(
 
 #[utoipa::path(
     patch, path = "/api/v1/settings/{section}", tag = "settings",
-    params(("section" = String, Path, description = "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin` or `agent`")),
+    params(("section" = String, Path, description = "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent` or `claude`")),
     request_body = SettingsPatch,
     responses(
         (status = 200, body = SettingsView, description = "All settings after the change"),
@@ -175,6 +195,7 @@ pub async fn patch_section(
         "sonarr" => apply::<SonarrSettings>(settings, patch).await?,
         "jellyfin" => apply::<JellyfinSettings>(settings, patch).await?,
         "agent" => apply::<AgentSettings>(settings, patch).await?,
+        "claude" => apply::<ClaudeSettings>(settings, patch).await?,
         _ => return Err(ApiError::not_found("Settings section")),
     }
     tracing::info!(section, device_id = %device.id, "settings changed");

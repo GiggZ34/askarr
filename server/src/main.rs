@@ -1,10 +1,10 @@
 //! `askarr` binary: the server and its administration commands
 //! (docs/conception/08-exploitation.md, section 3).
 
-use std::process::ExitCode;
+use std::{process::ExitCode, sync::Arc};
 
 use askarr::{
-    agent::fake::FakeBackend,
+    agent::{claude::ClaudeBackend, fake::FakeBackend},
     app::{self, AppState},
     auth::Auth,
     config::Config,
@@ -28,6 +28,10 @@ enum Command {
         /// Development server: fake services, fixed pairing code, data in ./.askarr-dev.
         #[arg(long)]
         dev: bool,
+        /// With --dev: answers come from the real Claude program instead of the fake
+        /// provider. Each message then draws on the plan or the key of its owner.
+        #[arg(long, requires = "dev")]
+        real_provider: bool,
     },
     /// Creates a pairing code for a new device.
     Pair,
@@ -59,8 +63,11 @@ enum DevicesCommand {
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
-    let result = match cli.command.unwrap_or(Command::Serve { dev: false }) {
-        Command::Serve { dev } => serve(dev).await,
+    let result = match cli.command.unwrap_or(Command::Serve {
+        dev: false,
+        real_provider: false,
+    }) {
+        Command::Serve { dev, real_provider } => serve(dev, real_provider).await,
         Command::Pair => pair().await,
         Command::Devices { action } => devices(action).await,
         Command::Openapi => {
@@ -107,7 +114,7 @@ fn init_logs(level: &str, json: bool) {
     }
 }
 
-async fn serve(dev: bool) -> Result<(), String> {
+async fn serve(dev: bool, real_provider: bool) -> Result<(), String> {
     let config = load_config(dev)?;
     // Development logs are read by a person; production logs by a machine.
     init_logs(&config.log_level, !dev);
@@ -128,19 +135,27 @@ async fn serve(dev: bool) -> Result<(), String> {
     let state = AppState::build(config, tmdb_base_url)
         .await
         .map_err(|e| e.to_string())?;
+    if !dev || real_provider {
+        state.agent.register(Arc::new(ClaudeBackend::new(
+            state.settings.clone(),
+            state.config.claude_bin.clone(),
+            &state.config.data_dir,
+        )));
+    }
     if let Some(fakes) = &fakes {
         devfakes::configure(&state.settings, fakes)
             .await
             .map_err(|e| e.to_string())?;
-        // The fake provider answers without a model: it searches for the message and
-        // proposes what it finds.
-        state
-            .agent
-            .register(std::sync::Arc::new(FakeBackend::for_development(
-                state.tools.clone(),
-            )));
+        if !real_provider {
+            // The fake provider answers without a model: it searches for the message and
+            // proposes what it finds.
+            state
+                .agent
+                .register(Arc::new(FakeBackend::for_development(state.tools.clone())));
+        }
         tracing::warn!(
-            "development mode: fake services and fake model provider, pairing code {}",
+            "development mode: fake services, {} model provider, pairing code {}",
+            if real_provider { "real" } else { "fake" },
             askarr::auth::DEV_PAIRING_CODE
         );
         // Its port changes at every start, and the app asks for the address to sign in.
