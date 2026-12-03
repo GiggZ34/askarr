@@ -30,6 +30,16 @@ anglais, types générés depuis `api/openapi.json`, direction artistique appliq
 Vérifiée dans le simulateur iOS contre le serveur de développement. Reste pour l'étape 1
 : les versions de développement sur un iPhone et un Android réels.
 
+**Étape 2, partie serveur — 2026-12-03** : faite. Recherche TMDB et détail d'un titre
+avec leur cache, reconnaissance des animes, état en bibliothèque, ajout avec ses
+contrôles (présence relue, espace libre, un ajout à la fois), journal des ajouts ; faux
+TMDB, Radarr et Sonarr avec une petite bibliothèque en mémoire. Les mêmes tests passent
+sur les quatre bases. Deux écarts avec [04-donnees.md](04-donnees.md), à reprendre à
+l'étape 3 : `additions.proposal_id` n'a pas encore de clé étrangère, la table des
+propositions n'existant pas ; la clé de `tmdb_cache` est l'empreinte du chemin et de
+ses paramètres, MySQL ne sachant pas indexer un texte sans limite. Reste pour l'étape 2
+: les écrans Recherche, détail d'un titre et journal dans l'application.
+
 ### Essai n° 1 — Claude Code piloté depuis Rust, dans un conteneur
 
 Un petit programme Rust lance `claude -p` et lit sa sortie. Questions :

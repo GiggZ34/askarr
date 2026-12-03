@@ -175,7 +175,25 @@ Forme d'un titre dans les réponses :
 ```
 
 `library.status` : `absent`, `available`, `downloading`, `wanted`, `unknown` (service
-injoignable).
+non réglé ou injoignable).
+
+`library.progress` vaut `null`, ou un objet `{ "percent", "episodesAvailable",
+"episodesTotal" }` : la part reçue d'un téléchargement, et pour une série les épisodes
+présents sur ceux qui sont surveillés.
+
+Précisions :
+
+- `seasons` et `episodes` ne sont connus que dans le détail d'un titre ; ils valent
+  `null` dans les résultats d'une recherche.
+- Le détail ajoute `runtimeMinutes` (films), `cast` (8 personnes au plus, avec leur
+  rôle) et `directors`.
+- `fiche` apparaît à l'étape 4, avec les fiches.
+- La recherche rend `{ "items", "page", "totalPages" }`, 20 résultats par page.
+- `POST /library/additions` rend `201` avec l'entrée du journal : `id`, `title`,
+  `service`, `outcome` (`added` ou `failed`), `errorCode`, `createdAt`. Le journal rend
+  ces entrées par pages de 20, la plus récente d'abord. Une tentative qui échoue du côté
+  de Radarr ou de Sonarr y est gardée ; un refus par une règle (déjà présent, espace
+  insuffisant, réglage manquant) ne l'est pas.
 
 ## 5. Discussions
 
