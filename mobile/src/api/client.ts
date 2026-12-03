@@ -51,6 +51,23 @@ export function createApiClient(options: { baseUrl: string; appVersion: string; 
   return client;
 }
 
+/**
+ * Removes a device with its own token, when this phone cannot keep that token and so
+ * could never use the device. Best effort: the failure that led here is what matters.
+ */
+export async function revokeOwnDevice(options: {
+  baseUrl: string;
+  appVersion: string;
+  token: string;
+  deviceId: string;
+}): Promise<void> {
+  try {
+    await createApiClient(options).DELETE('/api/v1/devices/{id}', { params: { path: { id: options.deviceId } } });
+  } catch {
+    // The server keeps the device; it can be removed from another one.
+  }
+}
+
 export function toApiError(status: number, body: unknown): ApiError {
   const error = (body as { error?: { code?: unknown; message?: unknown; details?: unknown } } | null | undefined)?.error;
   if (error && typeof error.code === 'string') {

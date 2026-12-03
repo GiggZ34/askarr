@@ -4,7 +4,15 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, AppState, Platform } from 'react-native';
 
-import { type ApiClient, ApiError, SERVER_UNREACHABLE, UNEXPECTED_RESPONSE, createApiClient, unwrap } from '@/api/client';
+import {
+  type ApiClient,
+  ApiError,
+  SERVER_UNREACHABLE,
+  UNEXPECTED_RESPONSE,
+  createApiClient,
+  revokeOwnDevice,
+  unwrap,
+} from '@/api/client';
 import { Button, ButtonRow, Field, Notice, Screen, Section, Title } from '@/components/ui';
 import { errorText } from '@/i18n';
 import {
@@ -106,12 +114,23 @@ export default function PairScreen() {
           },
         }),
       );
-      await pair({
-        serverUrl,
-        serverId: paired.server.serverId,
-        token: paired.token,
-        deviceId: paired.device.id,
-      });
+      try {
+        await pair({
+          serverUrl,
+          serverId: paired.server.serverId,
+          token: paired.token,
+          deviceId: paired.device.id,
+        });
+      } catch (error) {
+        // The token could not be kept, so the device the server just registered is unusable.
+        await revokeOwnDevice({
+          baseUrl: serverUrl,
+          appVersion: APP_VERSION,
+          token: paired.token,
+          deviceId: paired.device.id,
+        });
+        throw error;
+      }
     } catch (error) {
       setProblem(errorText(t, error));
       setBusy(false);
