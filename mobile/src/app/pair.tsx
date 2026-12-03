@@ -1,11 +1,11 @@
 import Constants from 'expo-constants';
-import { useLocalSearchParams } from 'expo-router';
+import { Redirect, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppState, Platform } from 'react-native';
 
 import { type ApiClient, ApiError, SERVER_UNREACHABLE, UNEXPECTED_RESPONSE, createApiClient, unwrap } from '@/api/client';
-import { Button, Field, Notice, Paragraph, Screen, Section } from '@/components/ui';
+import { Button, ButtonRow, Field, Notice, Screen, Section, Title } from '@/components/ui';
 import { errorText } from '@/i18n';
 import { formatPairingCode, isCompletePairingCode, normalizeServerAddress, readPairingLink } from '@/lib/server-address';
 import { APP_VERSION, useSession } from '@/session/session';
@@ -48,7 +48,7 @@ async function reachServer(api: ApiClient) {
 
 export default function PairScreen() {
   const { t } = useTranslation();
-  const { pair } = useSession();
+  const { state, pair } = useSession();
   const link = useLocalSearchParams<{ url?: string; code?: string }>();
   const [address, setAddress] = useState('');
   const [code, setCode] = useState('');
@@ -62,6 +62,8 @@ export default function PairScreen() {
     if (fromLink.url) setAddress(fromLink.url);
     if (fromLink.code) setCode(fromLink.code);
   }, [link.url, link.code]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (state.status === 'paired') return <Redirect href="/" />;
 
   const submit = async () => {
     const serverUrl = normalizeServerAddress(address);
@@ -98,9 +100,9 @@ export default function PairScreen() {
   };
 
   return (
-    <Screen>
-      <Paragraph>{t('pair.intro')}</Paragraph>
-      <Section footer={Platform.OS === 'ios' ? t('pair.localNetwork') : undefined}>
+    <Screen inset>
+      <Title>{t('pair.title')}</Title>
+      <Section>
         <Field
           label={t('pair.address')}
           value={address}
@@ -116,12 +118,16 @@ export default function PairScreen() {
           placeholder="K7M2-9QXD"
           autoCapitalize="characters"
           maxLength={9}
+          mono
           hint={t('pair.codeHint')}
         />
         <Field label={t('pair.deviceName')} value={name} onChangeText={setName} autoCapitalize="sentences" maxLength={64} />
-        <Button title={t('pair.submit')} loading={busy} onPress={() => void submit()} />
+        <ButtonRow>
+          <Button title={t('pair.submit')} loading={busy} onPress={() => void submit()} />
+        </ButtonRow>
         {problem ? <Notice tone="error">{problem}</Notice> : null}
       </Section>
+      {Platform.OS === 'ios' ? <Notice>{t('pair.localNetwork')}</Notice> : null}
     </Screen>
   );
 }

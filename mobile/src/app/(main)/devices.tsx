@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
@@ -9,7 +9,7 @@ import { Button, ButtonRow, Divider, Field, LoadError, Loading, Notice, Paragrap
 import { currentLanguage, errorText } from '@/i18n';
 import { pairingLink } from '@/lib/server-address';
 import { usePairedSession, useSession } from '@/session/session';
-import { spacing, useColors } from '@/theme';
+import { fonts, spacing, useColors } from '@/theme';
 
 type Device = Schemas['Device'];
 
@@ -25,11 +25,12 @@ export default function DevicesScreen() {
   const selectedDevice = devices.data.items.find((device) => device.id === selected);
   return (
     <Screen refreshing={devices.isRefetching} onRefresh={() => void devices.refetch()}>
-      <Section>
+      <Section title={t('devices.paired')} rows>
         {devices.data.items.map((device, index) => (
-          <View key={device.id} style={styles.device}>
+          <Fragment key={device.id}>
             {index > 0 ? <Divider /> : null}
             <Row
+              icon="phone"
               label={device.name}
               detail={
                 device.current
@@ -39,13 +40,13 @@ export default function DevicesScreen() {
               value={device.platform === 'ios' ? 'iOS' : 'Android'}
               onPress={() => setSelected(device.id === selected ? null : device.id)}
             />
-          </View>
+          </Fragment>
         ))}
       </Section>
       {selectedDevice ? <DeviceActions key={selectedDevice.id} device={selectedDevice} onDone={() => setSelected(null)} /> : null}
       <AddDevice serverUrl={session.serverUrl} />
-      <Section>
-        <Row label={t('devices.serverAddress')} detail={session.serverUrl} />
+      <Section rows>
+        <Row label={t('devices.serverAddress')} detail={session.serverUrl} mono />
       </Section>
     </Screen>
   );
@@ -104,40 +105,39 @@ function AddDevice({ serverUrl }: { serverUrl: string }) {
   const created = create.data;
 
   return (
-    <Section>
+    <Section title={t('devices.addTitle')}>
       {created ? (
-        <>
-          <Paragraph>{t('devices.addIntro')}</Paragraph>
-          <View style={styles.qr}>
-            {/* A QR code is read against a light background, whatever the theme. */}
-            <View style={styles.qrFrame}>
-              <QRCode value={pairingLink(serverUrl, created.code)} size={200} />
-            </View>
-            <Text selectable style={[styles.code, { color: colors.text }]}>
-              {created.code}
-            </Text>
+        <View style={styles.created}>
+          <Paragraph center>{t('devices.addIntro')}</Paragraph>
+          {/* A QR code is read against a light background, whatever the theme. */}
+          <View style={styles.qrFrame}>
+            <QRCode value={pairingLink(serverUrl, created.code)} size={200} />
           </View>
-          <Paragraph>
+          <Text selectable style={[styles.code, { color: colors.text }]}>
+            {created.code}
+          </Text>
+          <Paragraph center>
             {t('devices.expires', {
               time: new Date(created.expiresAt).toLocaleTimeString(currentLanguage(), { hour: '2-digit', minute: '2-digit' }),
             })}
           </Paragraph>
-        </>
+        </View>
       ) : null}
-      <Button
-        title={t('devices.add')}
-        variant={created ? 'secondary' : 'primary'}
-        loading={create.isPending}
-        onPress={() => create.mutate()}
-      />
+      <ButtonRow>
+        <Button
+          title={created ? t('devices.addAnother') : t('devices.add')}
+          variant={created ? 'secondary' : 'primary'}
+          loading={create.isPending}
+          onPress={() => create.mutate()}
+        />
+      </ButtonRow>
       {create.isError ? <Notice tone="error">{errorText(t, create.error)}</Notice> : null}
     </Section>
   );
 }
 
 const styles = StyleSheet.create({
-  device: { gap: spacing.m },
-  qr: { alignItems: 'center', gap: spacing.m },
-  qrFrame: { backgroundColor: '#FFFFFF', padding: spacing.m, borderRadius: 8 },
-  code: { fontSize: 28, fontWeight: '600', letterSpacing: 2 },
+  created: { alignItems: 'center', gap: spacing.l, paddingTop: spacing.xs },
+  qrFrame: { backgroundColor: '#FFFFFF', padding: spacing.m, borderRadius: 12 },
+  code: { fontFamily: fonts.monoMedium, fontSize: 28, letterSpacing: 3 },
 });

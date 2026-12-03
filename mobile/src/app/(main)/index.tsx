@@ -1,18 +1,24 @@
 import { Redirect, useRouter } from 'expo-router';
+import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
+import { StyleSheet, Text, View } from 'react-native';
 
 import type { Schemas } from '@/api/client';
-import { SERVICES, type Service, useServerStatus, useSettings } from '@/api/hooks';
-import { Button, Divider, LoadError, Loading, Notice, Row, Screen, Section } from '@/components/ui';
+import { SERVICES, type Service, useDevices, useServerStatus, useSettings } from '@/api/hooks';
+import { Icon } from '@/components/icons';
+import { Button, ButtonRow, Divider, LoadError, Loading, Row, Screen, Section, Title, type Tone } from '@/components/ui';
 import { isConfigured } from '@/features/connections/configured';
 import { useSession } from '@/session/session';
+import { fonts, radius, spacing, useColors } from '@/theme';
 
 export default function SettingsScreen() {
   const { t } = useTranslation();
   const router = useRouter();
+  const colors = useColors();
   const { state } = useSession();
   const settings = useSettings();
   const status = useServerStatus();
+  const devices = useDevices();
 
   // Just paired: the connection assistant comes first.
   if (state.status === 'paired' && state.fresh) return <Redirect href="/setup" />;
@@ -23,34 +29,50 @@ export default function SettingsScreen() {
   const refresh = () => {
     void settings.refetch();
     void status.refetch();
+    void devices.refetch();
   };
 
   return (
-    <Screen refreshing={settings.isRefetching} onRefresh={refresh}>
+    <Screen inset refreshing={settings.isRefetching} onRefresh={refresh}>
+      <Title size={34}>{t('settings.title')}</Title>
       {unfinished ? (
-        <Section>
-          <Notice tone="warning">{t('settings.unfinished')}</Notice>
-          <Button title={t('settings.resumeSetup')} variant="secondary" onPress={() => router.push('/setup')} />
-        </Section>
+        <View style={[styles.reminder, { backgroundColor: colors.warningBackground }]}>
+          <View style={styles.reminderLine}>
+            <Icon name="warning" color={colors.warning} strokeWidth={2.2} />
+            <Text style={[styles.reminderText, { color: colors.warning }]}>{t('settings.unfinished')}</Text>
+          </View>
+          <ButtonRow>
+            <Button title={t('settings.resumeSetup')} variant="secondary" onPress={() => router.push('/setup')} />
+          </ButtonRow>
+        </View>
       ) : null}
-      <Section title={t('settings.connections')}>
+      <Section title={t('settings.connections')} rows>
         {SERVICES.map((service, index) => (
-          <ServiceRow
-            key={service}
-            service={service}
-            first={index === 0}
-            configured={isConfigured(settings.data, service)}
-            status={status.data?.services[service]}
-            onPress={() => router.push({ pathname: '/connection/[service]', params: { service } })}
-          />
+          <Fragment key={service}>
+            {index > 0 ? <Divider /> : null}
+            <ServiceRow
+              service={service}
+              configured={isConfigured(settings.data, service)}
+              status={status.data?.services[service]}
+              onPress={() => router.push({ pathname: '/connection/[service]', params: { service } })}
+            />
+          </Fragment>
         ))}
       </Section>
-      <Section title={t('settings.more')}>
-        <Row label={t('settings.general')} onPress={() => router.push('/general')} />
+      <Section title={t('settings.more')} rows>
+        <Row
+          label={t('settings.general')}
+          value={settings.data.general.language === 'fr' ? t('general.french') : t('general.english')}
+          onPress={() => router.push('/general')}
+        />
         <Divider />
-        <Row label={t('settings.devices')} onPress={() => router.push('/devices')} />
+        <Row
+          label={t('settings.devices')}
+          value={devices.data ? String(devices.data.items.length) : undefined}
+          onPress={() => router.push('/devices')}
+        />
         <Divider />
-        <Row label={t('settings.server')} onPress={() => router.push('/server')} />
+        <Row label={t('settings.server')} value={status.data?.server.version} onPress={() => router.push('/server')} />
         <Divider />
         <Row label={t('settings.about')} onPress={() => router.push('/about')} />
       </Section>
@@ -60,29 +82,28 @@ export default function SettingsScreen() {
 
 function ServiceRow({
   service,
-  first,
   configured,
   status,
   onPress,
 }: {
   service: Service;
-  first: boolean;
   configured: boolean;
   status: Schemas['ServiceStatus'] | undefined;
   onPress: () => void;
 }) {
   const { t } = useTranslation();
-  const state = !configured
-    ? ({ value: t('status.notConfigured'), tone: 'warning' } as const)
+  const state: { value: string; tone: Tone } = !configured
+    ? { value: t('status.notConfigured'), tone: 'warning' }
     : !status
-      ? ({ value: t('status.checking'), tone: 'info' } as const)
+      ? { value: t('status.checking'), tone: 'info' }
       : status.reachable
-        ? ({ value: t('status.connected'), tone: 'success' } as const)
-        : ({ value: t('status.unreachable'), tone: 'error' } as const);
-  return (
-    <>
-      {first ? null : <Divider />}
-      <Row label={t(`services.${service}`)} value={state.value} tone={state.tone} onPress={onPress} />
-    </>
-  );
+        ? { value: t('status.connected'), tone: 'success' }
+        : { value: t('status.unreachable'), tone: 'error' };
+  return <Row label={t(`services.${service}`)} value={state.value} status={state.tone} onPress={onPress} />;
 }
+
+const styles = StyleSheet.create({
+  reminder: { borderRadius: radius.card, paddingVertical: 14, paddingHorizontal: spacing.l, gap: spacing.m },
+  reminderLine: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  reminderText: { flex: 1, fontFamily: fonts.regular, fontSize: 14, lineHeight: 20 },
+});

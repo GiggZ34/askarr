@@ -1,9 +1,10 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { View } from 'react-native';
 
 import { SERVICES, usePatchSettings, useSettings } from '@/api/hooks';
-import { Button, Notice, Paragraph, Screen, Section } from '@/components/ui';
+import { Button, ButtonRow, Notice, Paragraph, Screen, Section, StepBar, Title } from '@/components/ui';
 import { isConfigured } from '@/features/connections/configured';
 import { ServiceForm } from '@/features/connections/service-form';
 import { currentLanguage } from '@/i18n';
@@ -30,27 +31,33 @@ export default function SetupScreen() {
   if (!service) {
     return (
       <Screen>
-        <Section>
-          <Notice tone="success">{t('setup.finishedTitle')}</Notice>
-          <Paragraph>{t('setup.finishedBody')}</Paragraph>
+        <Title size={28}>{t('setup.finishedTitle')}</Title>
+        <Paragraph>{t('setup.finishedBody')}</Paragraph>
+        <ButtonRow>
           <Button title={t('setup.open')} onPress={() => router.replace('/')} />
-        </Section>
+        </ButtonRow>
       </Screen>
     );
   }
 
   const configured = settings.data ? isConfigured(settings.data, service) : false;
+  const next = () => setStep(step + 1);
   return (
-    <Screen>
-      <Section title={t('setup.step', { current: step + 1, total: SERVICES.length })}>
-        <Notice>{`${t(`services.${service}`)} — ${t(`setup.intro.${service}`)}`}</Notice>
-      </Section>
+    <Screen
+      footer={
+        <ButtonRow>
+          <Button title={t('common.skip')} variant="ghost" onPress={next} />
+          <Button title={t('common.continue')} disabled={!configured} onPress={next} />
+        </ButtonRow>
+      }
+    >
+      <StepBar current={step + 1} total={SERVICES.length} label={t('setup.step', { current: step + 1, total: SERVICES.length })} />
+      <View style={{ gap: 6 }}>
+        <Title size={28}>{t(`services.${service}`)}</Title>
+        <Paragraph>{t(`setup.intro.${service}`)}</Paragraph>
+      </View>
       <ServiceForm key={service} service={service} />
-      <Button
-        title={configured ? t('common.continue') : t('common.skip')}
-        variant={configured ? 'primary' : 'secondary'}
-        onPress={() => setStep(step + 1)}
-      />
+      {settings.isError ? <Notice tone="error">{t('errors.server_unreachable')}</Notice> : null}
     </Screen>
   );
 }

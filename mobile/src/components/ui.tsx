@@ -12,72 +12,144 @@ import {
   type TextInputProps,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { errorText } from '@/i18n';
-import { radius, spacing, useColors } from '@/theme';
+import { type Colors, fonts, radius, spacing, useColors } from '@/theme';
 
-type Tone = 'info' | 'success' | 'error' | 'warning';
+import { Icon, type IconName } from './icons';
 
-/** Scrolling page with the standard margins. */
+export type Tone = 'info' | 'success' | 'warning' | 'error';
+
+function toneColor(colors: Colors, tone: Tone): string {
+  return { info: colors.muted, success: colors.success, warning: colors.warning, error: colors.danger }[tone];
+}
+
+/**
+ * Scrolling page with the standard margins.
+ *
+ * `inset` is for pages without a navigation bar: it keeps the content below the status
+ * bar. `footer` stays at the bottom of the screen while the rest scrolls.
+ */
 export function Screen({
   children,
+  inset = false,
+  footer,
   refreshing,
   onRefresh,
 }: {
   children: ReactNode;
+  inset?: boolean;
+  footer?: ReactNode;
   refreshing?: boolean;
   onRefresh?: () => void;
 }) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
   return (
-    <ScrollView
-      style={{ backgroundColor: colors.background }}
-      contentContainerStyle={styles.screen}
-      contentInsetAdjustmentBehavior="automatic"
-      keyboardShouldPersistTaps="handled"
-      refreshControl={onRefresh ? <RefreshControl refreshing={refreshing ?? false} onRefresh={onRefresh} /> : undefined}
-    >
-      {children}
-    </ScrollView>
-  );
-}
-
-/** Titled group of rows or fields on a card. */
-export function Section({ title, footer, children }: { title?: string; footer?: string; children: ReactNode }) {
-  const colors = useColors();
-  return (
-    <View style={styles.section}>
-      {title ? <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>{title.toUpperCase()}</Text> : null}
-      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>{children}</View>
-      {footer ? <Text style={[styles.footer, { color: colors.textSecondary }]}>{footer}</Text> : null}
+    <View style={[styles.flex, { backgroundColor: colors.background }]}>
+      <ScrollView
+        style={styles.flex}
+        contentContainerStyle={[styles.screen, inset && { paddingTop: insets.top + spacing.xl }]}
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          onRefresh ? (
+            <RefreshControl refreshing={refreshing ?? false} onRefresh={onRefresh} tintColor={colors.muted} />
+          ) : undefined
+        }
+      >
+        {children}
+      </ScrollView>
+      {footer ? <View style={[styles.footerBar, { paddingBottom: insets.bottom + spacing.l }]}>{footer}</View> : null}
     </View>
   );
 }
 
-/** One line of a section: a label, an optional value, and a tap target when `onPress` is given. */
+/** Title of a page that has no navigation bar. */
+export function Title({ children, size = 30 }: { children: string; size?: 28 | 30 | 34 }) {
+  const colors = useColors();
+  return (
+    <Text accessibilityRole="header" style={[styles.title, { color: colors.text, fontSize: size, lineHeight: size + 6 }]}>
+      {children}
+    </Text>
+  );
+}
+
+/**
+ * Titled group on a card. `rows` is for a list of `Row`s separated by `Divider`s;
+ * without it the card holds a form, with its own padding and spacing.
+ */
+export function Section({
+  title,
+  footer,
+  rows = false,
+  children,
+}: {
+  title?: string;
+  footer?: string;
+  rows?: boolean;
+  children: ReactNode;
+}) {
+  const colors = useColors();
+  return (
+    <View style={styles.section}>
+      {title ? <Text style={[styles.sectionTitle, { color: colors.muted }]}>{title.toUpperCase()}</Text> : null}
+      <View
+        style={[styles.card, rows ? styles.cardRows : styles.cardForm, { backgroundColor: colors.surface, borderColor: colors.border }]}
+      >
+        {children}
+      </View>
+      {footer ? <Text style={[styles.hint, styles.sectionFooter, { color: colors.muted }]}>{footer}</Text> : null}
+    </View>
+  );
+}
+
+/** Marker in front of a status word, so the state is not told by colour alone. */
+function StatusMark({ tone }: { tone: Tone }) {
+  const colors = useColors();
+  const color = toneColor(colors, tone);
+  if (tone === 'error') return <Icon name="cross" color={color} size={14} strokeWidth={3} />;
+  if (tone === 'warning') return <View style={[styles.statusRing, { borderColor: color }]} />;
+  if (tone === 'success') return <View style={[styles.statusDot, { backgroundColor: color }]} />;
+  return null;
+}
+
+/** One line of a list: a label, an optional value or status, and a tap target when `onPress` is given. */
 export function Row({
   label,
-  value,
   detail,
-  tone,
+  value,
+  status,
+  icon,
+  mono = false,
   onPress,
 }: {
   label: string;
-  value?: string;
   detail?: string;
-  tone?: Tone;
+  value?: string;
+  /** Colours the value and puts a status marker in front of it. */
+  status?: Tone;
+  icon?: IconName;
+  /** Shows the detail in the monospaced font: addresses, paths. */
+  mono?: boolean;
   onPress?: () => void;
 }) {
   const colors = useColors();
-  const valueColor = tone ? toneColor(colors, tone) : colors.textSecondary;
   const content = (
     <View style={styles.row}>
+      {icon ? <Icon name={icon} color={colors.muted} size={22} /> : null}
       <View style={styles.rowText}>
         <Text style={[styles.rowLabel, { color: colors.text }]}>{label}</Text>
-        {detail ? <Text style={[styles.rowDetail, { color: colors.textSecondary }]}>{detail}</Text> : null}
+        {detail ? (
+          <Text style={[mono ? styles.rowDetailMono : styles.rowDetail, { color: colors.muted }]}>{detail}</Text>
+        ) : null}
       </View>
-      {value ? <Text style={[styles.rowValue, { color: valueColor }]}>{value}</Text> : null}
-      {onPress ? <Text style={[styles.chevron, { color: colors.textSecondary }]}>›</Text> : null}
+      {status ? <StatusMark tone={status} /> : null}
+      {value ? (
+        <Text style={[styles.rowValue, { color: status ? toneColor(colors, status) : colors.muted }]}>{value}</Text>
+      ) : null}
+      {onPress ? <Icon name="chevronRight" color={colors.faint} size={16} strokeWidth={2.4} /> : null}
     </View>
   );
   if (!onPress) return content;
@@ -90,35 +162,39 @@ export function Row({
 
 export function Divider() {
   const colors = useColors();
-  return <View style={[styles.divider, { backgroundColor: colors.border }]} />;
+  return <View style={[styles.divider, { backgroundColor: colors.divider }]} />;
 }
 
 export function Field({
   label,
   hint,
   error,
+  mono = false,
   ...input
-}: TextInputProps & { label: string; hint?: string; error?: string }) {
+}: TextInputProps & { label: string; hint?: string; error?: string; mono?: boolean }) {
   const colors = useColors();
   return (
     <View style={styles.field}>
-      <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>{label}</Text>
+      <Text style={[styles.fieldLabel, { color: colors.muted }]}>{label}</Text>
       <TextInput
         accessibilityLabel={label}
         autoCapitalize="none"
         autoCorrect={false}
-        placeholderTextColor={colors.textSecondary}
+        placeholderTextColor={colors.faint}
         {...input}
         style={[
           styles.input,
+          mono && styles.inputMono,
           { backgroundColor: colors.field, borderColor: error ? colors.danger : colors.border, color: colors.text },
         ]}
       />
       {error ? <Text style={[styles.hint, { color: colors.danger }]}>{error}</Text> : null}
-      {hint && !error ? <Text style={[styles.hint, { color: colors.textSecondary }]}>{hint}</Text> : null}
+      {hint && !error ? <Text style={[styles.hint, { color: colors.muted }]}>{hint}</Text> : null}
     </View>
   );
 }
+
+type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
 export function Button({
   title,
@@ -126,17 +202,24 @@ export function Button({
   variant = 'primary',
   loading = false,
   disabled = false,
+  weight = 1,
 }: {
   title: string;
   onPress: () => void;
-  variant?: 'primary' | 'secondary' | 'danger';
+  variant?: ButtonVariant;
   loading?: boolean;
   disabled?: boolean;
+  /** Share of the width in a `ButtonRow`: the main action may take twice the room. */
+  weight?: number;
 }) {
   const colors = useColors();
   const inactive = disabled || loading;
-  const background = variant === 'primary' ? colors.accent : 'transparent';
-  const foreground = variant === 'primary' ? colors.onAccent : variant === 'danger' ? colors.danger : colors.accent;
+  const look = {
+    primary: { background: colors.accent, border: colors.accent, text: colors.onAccent },
+    secondary: { background: colors.surface, border: colors.border, text: colors.accentText },
+    ghost: { background: 'transparent', border: 'transparent', text: colors.muted },
+    danger: { background: colors.surface, border: colors.border, text: colors.danger },
+  }[variant];
   return (
     <Pressable
       accessibilityRole="button"
@@ -145,11 +228,15 @@ export function Button({
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
-        { backgroundColor: background, borderColor: variant === 'primary' ? colors.accent : colors.border },
+        { flexGrow: weight, backgroundColor: look.background, borderColor: look.border },
         (pressed || inactive) && styles.pressed,
       ]}
     >
-      {loading ? <ActivityIndicator color={foreground} /> : <Text style={[styles.buttonText, { color: foreground }]}>{title}</Text>}
+      {loading ? (
+        <ActivityIndicator color={look.text} />
+      ) : (
+        <Text style={[variant === 'ghost' ? styles.buttonTextGhost : styles.buttonText, { color: look.text }]}>{title}</Text>
+      )}
     </Pressable>
   );
 }
@@ -159,29 +246,35 @@ export function ButtonRow({ children }: { children: ReactNode }) {
   return <View style={styles.buttonRow}>{children}</View>;
 }
 
-function toneColor(colors: ReturnType<typeof useColors>, tone: Tone): string {
-  return { info: colors.textSecondary, success: colors.success, error: colors.danger, warning: colors.warning }[tone];
-}
+const NOTICE_ICON: Record<Tone, IconName> = { info: 'info', success: 'check', warning: 'warning', error: 'error' };
 
 /** Short message about what just happened or what is expected. */
 export function Notice({ tone = 'info', children }: { tone?: Tone; children: string }) {
   const colors = useColors();
+  const color = toneColor(colors, tone);
+  const background = {
+    info: 'transparent',
+    success: colors.successBackground,
+    warning: colors.warningBackground,
+    error: colors.dangerBackground,
+  }[tone];
   return (
     <View
       accessibilityRole={tone === 'error' ? 'alert' : 'text'}
-      style={[styles.notice, { borderColor: toneColor(colors, tone), backgroundColor: colors.surface }]}
+      style={[styles.notice, tone === 'info' ? styles.noticePlain : { backgroundColor: background }]}
     >
-      <Text style={[styles.noticeText, { color: tone === 'info' ? colors.text : toneColor(colors, tone) }]}>{children}</Text>
+      <Icon name={NOTICE_ICON[tone]} color={color} size={tone === 'info' ? 18 : 20} />
+      <Text style={[tone === 'info' ? styles.hint : styles.noticeText, styles.flex, { color }]}>{children}</Text>
     </View>
   );
 }
 
-export function Paragraph({ children }: { children: string }) {
+export function Paragraph({ children, center = false }: { children: string; center?: boolean }) {
   const colors = useColors();
-  return <Text style={[styles.paragraph, { color: colors.textSecondary }]}>{children}</Text>;
+  return <Text style={[styles.paragraph, center && styles.center, { color: colors.muted }]}>{children}</Text>;
 }
 
-export type ChoiceOption<T> = { value: T; label: string; detail?: string };
+export type ChoiceOption<T> = { value: T; label: string; detail?: string; detailTone?: Tone };
 
 /** Pick one among a short list read from a service. */
 export function Choice<T extends string | number>({
@@ -198,7 +291,7 @@ export function Choice<T extends string | number>({
   const colors = useColors();
   return (
     <View style={styles.field} accessibilityRole="radiogroup" accessibilityLabel={label}>
-      <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>{label}</Text>
+      <Text style={[styles.fieldLabel, { color: colors.muted }]}>{label}</Text>
       <View style={[styles.choices, { borderColor: colors.border }]}>
         {options.map((option, index) => {
           const checked = option.value === selected;
@@ -210,15 +303,23 @@ export function Choice<T extends string | number>({
               onPress={() => onSelect(option.value)}
               style={({ pressed }) => [
                 styles.choice,
-                index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+                index > 0 && { borderTopWidth: 1, borderTopColor: colors.divider },
                 pressed && styles.pressed,
               ]}
             >
-              <View style={styles.rowText}>
-                <Text style={[styles.rowLabel, { color: colors.text }]}>{option.label}</Text>
-                {option.detail ? <Text style={[styles.rowDetail, { color: colors.textSecondary }]}>{option.detail}</Text> : null}
+              <View style={[styles.radio, { borderColor: checked ? colors.accent : colors.faint }]}>
+                {checked ? <View style={[styles.radioDot, { backgroundColor: colors.accent }]} /> : null}
               </View>
-              <Text style={[styles.check, { color: colors.accent }]}>{checked ? '✓' : ''}</Text>
+              <View style={styles.rowText}>
+                <Text style={[checked ? styles.choiceLabelChecked : styles.rowLabel, { color: colors.text }]}>
+                  {option.label}
+                </Text>
+                {option.detail ? (
+                  <Text style={[styles.rowDetail, { color: toneColor(colors, option.detailTone ?? 'info') }]}>
+                    {option.detail}
+                  </Text>
+                ) : null}
+              </View>
             </Pressable>
           );
         })}
@@ -230,18 +331,60 @@ export function Choice<T extends string | number>({
 export function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (value: boolean) => void }) {
   const colors = useColors();
   return (
-    <View style={styles.row}>
-      <Text style={[styles.rowLabel, styles.rowText, { color: colors.text }]}>{label}</Text>
-      <Switch accessibilityLabel={label} value={value} onValueChange={onChange} />
+    <View style={styles.toggle}>
+      <Text style={[styles.rowLabel, styles.flex, { color: colors.text }]}>{label}</Text>
+      <Switch
+        accessibilityLabel={label}
+        value={value}
+        onValueChange={onChange}
+        trackColor={{ true: colors.accent, false: colors.border }}
+      />
+    </View>
+  );
+}
+
+/** Progress through a short sequence, as a segmented bar. */
+export function StepBar({ current, total, label }: { current: number; total: number; label: string }) {
+  const colors = useColors();
+  return (
+    <View style={styles.stepBar} accessibilityRole="progressbar" accessibilityLabel={label}>
+      <Text style={[styles.stepLabel, { color: colors.muted }]}>{label}</Text>
+      <View style={styles.stepSegments}>
+        {Array.from({ length: total }, (_, index) => (
+          <View
+            key={index}
+            style={[styles.stepSegment, { backgroundColor: index < current ? colors.accent : colors.border }]}
+          />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** Progress through the welcome pages, as dots. */
+export function StepDots({ current, total, label }: { current: number; total: number; label: string }) {
+  const colors = useColors();
+  return (
+    <View style={styles.dots} accessibilityRole="progressbar" accessibilityLabel={label}>
+      {Array.from({ length: total }, (_, index) => (
+        <View
+          key={index}
+          style={[
+            styles.dot,
+            index === current - 1 ? { width: 20, backgroundColor: colors.accent } : { backgroundColor: colors.border },
+          ]}
+        />
+      ))}
     </View>
   );
 }
 
 /** Waiting state of a page. */
 export function Loading() {
+  const colors = useColors();
   return (
-    <View style={styles.centered}>
-      <ActivityIndicator />
+    <View style={[styles.centered, { backgroundColor: colors.background }]}>
+      <ActivityIndicator color={colors.muted} />
     </View>
   );
 }
@@ -249,50 +392,80 @@ export function Loading() {
 /** Failure of a page to load, with a way to try again. */
 export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const { t } = useTranslation();
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
   return (
-    <View style={styles.loadError}>
+    <View style={[styles.loadError, { backgroundColor: colors.background, paddingTop: insets.top + spacing.xl }]}>
       <Notice tone="error">{errorText(t, error)}</Notice>
-      <Button title={t('common.retry')} variant="secondary" onPress={onRetry} />
+      <ButtonRow>
+        <Button title={t('common.retry')} variant="secondary" onPress={onRetry} />
+      </ButtonRow>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: spacing.l, gap: spacing.l, paddingBottom: spacing.xl * 2 },
+  flex: { flex: 1 },
+  screen: { padding: spacing.l, gap: 20, paddingBottom: spacing.xl * 2 },
+  footerBar: { paddingHorizontal: spacing.l, paddingTop: spacing.m, gap: spacing.l },
+  title: { fontFamily: fonts.title, letterSpacing: -0.8 },
   section: { gap: spacing.s },
-  sectionTitle: { fontSize: 12, fontWeight: '600', letterSpacing: 0.4, marginLeft: spacing.xs },
-  card: { borderRadius: radius, borderWidth: StyleSheet.hairlineWidth, padding: spacing.l, gap: spacing.m },
-  footer: { fontSize: 13, lineHeight: 18, marginHorizontal: spacing.xs },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.m, minHeight: 28 },
+  sectionTitle: { fontFamily: fonts.semibold, fontSize: 12, letterSpacing: 0.4, marginLeft: spacing.xs },
+  sectionFooter: { marginHorizontal: spacing.xs },
+  card: { borderRadius: radius.card, borderWidth: 1 },
+  cardForm: { padding: spacing.l, gap: 14 },
+  cardRows: { paddingHorizontal: spacing.l },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingVertical: 6 },
   rowText: { flex: 1, gap: 2 },
-  rowLabel: { fontSize: 16 },
-  rowDetail: { fontSize: 13, lineHeight: 18 },
-  rowValue: { fontSize: 15, flexShrink: 1, textAlign: 'right' },
-  chevron: { fontSize: 22, lineHeight: 24 },
-  divider: { height: StyleSheet.hairlineWidth },
-  field: { gap: spacing.xs },
-  fieldLabel: { fontSize: 13, fontWeight: '500' },
-  input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: spacing.m, paddingVertical: 10, fontSize: 16 },
-  hint: { fontSize: 13, lineHeight: 18 },
+  rowLabel: { fontFamily: fonts.regular, fontSize: 16 },
+  rowDetail: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18 },
+  rowDetailMono: { fontFamily: fonts.mono, fontSize: 13, lineHeight: 18 },
+  rowValue: { fontFamily: fonts.regular, fontSize: 15, flexShrink: 1, textAlign: 'right' },
+  statusDot: { width: 8, height: 8, borderRadius: 4 },
+  statusRing: { width: 8, height: 8, borderRadius: 4, borderWidth: 2 },
+  divider: { height: 1 },
+  field: { gap: 6 },
+  fieldLabel: { fontFamily: fonts.medium, fontSize: 13 },
+  input: {
+    height: 44,
+    borderWidth: 1,
+    borderRadius: radius.control,
+    paddingHorizontal: spacing.m,
+    fontFamily: fonts.regular,
+    fontSize: 16,
+  },
+  inputMono: { fontFamily: fonts.monoMedium, fontSize: 18, letterSpacing: 2 },
+  hint: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18 },
   button: {
-    flexGrow: 1,
     flexBasis: 0,
-    minHeight: 46,
-    borderRadius: 10,
+    minHeight: 48,
+    borderRadius: radius.control,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.l,
   },
-  buttonText: { fontSize: 16, fontWeight: '600' },
+  buttonText: { fontFamily: fonts.semibold, fontSize: 16 },
+  buttonTextGhost: { fontFamily: fonts.medium, fontSize: 16 },
   buttonRow: { flexDirection: 'row', gap: spacing.m },
   pressed: { opacity: 0.55 },
-  notice: { borderLeftWidth: 3, borderRadius: 8, padding: spacing.m },
-  noticeText: { fontSize: 14, lineHeight: 20 },
-  paragraph: { fontSize: 15, lineHeight: 21 },
-  choices: { borderWidth: 1, borderRadius: 10, overflow: 'hidden' },
-  choice: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.m, paddingVertical: 10, gap: spacing.m },
-  check: { fontSize: 17, width: 18, textAlign: 'center' },
+  notice: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: radius.control, padding: spacing.m },
+  noticePlain: { alignItems: 'flex-start', paddingVertical: 0, paddingHorizontal: spacing.xs },
+  noticeText: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20 },
+  paragraph: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 21 },
+  center: { textAlign: 'center' },
+  choices: { borderWidth: 1, borderRadius: radius.control, overflow: 'hidden' },
+  choice: { flexDirection: 'row', alignItems: 'center', minHeight: 46, paddingHorizontal: spacing.m, paddingVertical: 8, gap: spacing.m },
+  choiceLabelChecked: { fontFamily: fonts.semibold, fontSize: 16 },
+  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  radioDot: { width: 10, height: 10, borderRadius: 5 },
+  toggle: { flexDirection: 'row', alignItems: 'center', gap: spacing.m, minHeight: 44 },
+  stepBar: { gap: 10 },
+  stepLabel: { fontFamily: fonts.semibold, fontSize: 13 },
+  stepSegments: { flexDirection: 'row', gap: 6 },
+  stepSegment: { flex: 1, height: 4, borderRadius: 2 },
+  dots: { flexDirection: 'row', gap: 6, justifyContent: 'center' },
+  dot: { width: 6, height: 6, borderRadius: 3 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl },
-  loadError: { padding: spacing.l, gap: spacing.m },
+  loadError: { flex: 1, padding: spacing.l, gap: spacing.m },
 });

@@ -9,7 +9,7 @@ export default function AboutScreen() {
   const status = useServerStatus();
   return (
     <Screen>
-      <Section>
+      <Section rows>
         <Row label={t('about.app')} value={APP_VERSION} />
         <Divider />
         <Row label={t('about.serverVersion')} value={status.data?.server.version ?? '…'} />

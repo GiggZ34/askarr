@@ -104,6 +104,7 @@ function ArrChoices({ service, stored }: { service: ArrService; stored: ArrView 
       : folder.freeSpaceGb != null
         ? t('connection.freeSpace', { gb: folder.freeSpaceGb })
         : undefined,
+    detailTone: folder.accessible ? ('info' as const) : ('error' as const),
   }));
 
   const toggleAnime = (separate: boolean) => {
