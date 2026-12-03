@@ -605,8 +605,8 @@ export interface components {
             episodesWatched?: number | null;
             id: string;
             /**
-             * Format: double
-             * @description Out of 10, by half points. Absent: not rated yet.
+             * Format: int32
+             * @description A whole number from 1 to 10. Absent: not rated yet.
              */
             rating?: number | null;
             review?: string | null;
@@ -624,9 +624,9 @@ export interface components {
         /** @description What the person writes. A field left out or `null` empties the stored one. */
         FicheBody: {
             /**
-             * Format: double
-             * @description Out of 10, by half points.
-             * @example 7.5
+             * Format: int32
+             * @description A whole number from 1 to 10.
+             * @example 8
              */
             rating?: number | null;
             review?: string | null;
@@ -650,8 +650,8 @@ export interface components {
             hasReview: boolean;
             id: string;
             /**
-             * Format: double
-             * @description Out of 10, by half points. Absent: not rated yet.
+             * Format: int32
+             * @description A whole number from 1 to 10. Absent: not rated yet.
              */
             rating?: number | null;
             watchStatus: components["schemas"]["WatchStatus"];

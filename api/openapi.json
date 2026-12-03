@@ -1991,11 +1991,11 @@
           },
           "rating": {
             "type": [
-              "number",
+              "integer",
               "null"
             ],
-            "format": "double",
-            "description": "Out of 10, by half points. Absent: not rated yet."
+            "format": "int32",
+            "description": "A whole number from 1 to 10. Absent: not rated yet."
           },
           "review": {
             "type": [
@@ -2032,14 +2032,14 @@
         "properties": {
           "rating": {
             "type": [
-              "number",
+              "integer",
               "null"
             ],
-            "format": "double",
-            "description": "Out of 10, by half points.",
-            "example": 7.5,
+            "format": "int32",
+            "description": "A whole number from 1 to 10.",
+            "example": 8,
             "maximum": 10,
-            "minimum": 0
+            "minimum": 1
           },
           "review": {
             "type": [
@@ -2108,11 +2108,11 @@
           },
           "rating": {
             "type": [
-              "number",
+              "integer",
               "null"
             ],
-            "format": "double",
-            "description": "Out of 10, by half points. Absent: not rated yet."
+            "format": "int32",
+            "description": "A whole number from 1 to 10. Absent: not rated yet."
           },
           "watchStatus": {
             "$ref": "#/components/schemas/WatchStatus"
