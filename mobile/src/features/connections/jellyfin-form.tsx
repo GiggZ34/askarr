@@ -1,15 +1,47 @@
-import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { Schemas } from '@/api/client';
-import { useJellyfinConnect, useJellyfinDisconnect, usePatchSettings, useSettings, useTestConnection } from '@/api/hooks';
+import {
+  useJellyfinConnect,
+  useJellyfinDisconnect,
+  useJellyfinSync,
+  usePatchSettings,
+  useSettings,
+  useTestConnection,
+} from '@/api/hooks';
 import { Button, ButtonRow, Field, LoadError, Loading, Notice, Row, Section } from '@/components/ui';
-import { errorText } from '@/i18n';
+import { currentLanguage, errorText } from '@/i18n';
 
 import { SaveResult, TestResult } from './feedback';
 
+/** How often the settings are read again while the first import runs on the server. */
+const FIRST_IMPORT_POLL_MS = 3000;
+
 export function JellyfinForm() {
   const settings = useSettings();
+  const queryClient = useQueryClient();
+  const { refetch } = settings;
+  const connected = settings.data?.jellyfin.connected ?? false;
+  const lastSyncAt = settings.data?.jellyfin.lastSyncAt ?? null;
+
+  // Connecting starts an import in the background: its date is waited for here.
+  const waiting = connected && lastSyncAt === null;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => void refetch(), FIRST_IMPORT_POLL_MS);
+    return () => clearInterval(timer);
+  }, [waiting, refetch]);
+
+  // An import that ended changed what the lists of titles show as watched.
+  const seen = useRef(lastSyncAt);
+  useEffect(() => {
+    if (seen.current === lastSyncAt) return;
+    seen.current = lastSyncAt;
+    if (lastSyncAt !== null) void queryClient.invalidateQueries({ queryKey: ['titles'] });
+  }, [lastSyncAt, queryClient]);
+
   if (settings.isPending) return <Loading />;
   if (settings.isError) return <LoadError error={settings.error} onRetry={() => void settings.refetch()} />;
   const jellyfin = settings.data.jellyfin;
@@ -59,7 +91,11 @@ function Connected({ stored }: { stored: Schemas['JellyfinView'] }) {
   const test = useTestConnection('jellyfin');
   const disconnect = useJellyfinDisconnect();
   const save = usePatchSettings('jellyfin');
+  const sync = useJellyfinSync();
   const hours = Number.parseInt(syncInterval, 10);
+  const lastImport = stored.lastSyncAt
+    ? new Date(stored.lastSyncAt).toLocaleString(currentLanguage(), { dateStyle: 'medium', timeStyle: 'short' })
+    : t('connection.neverImported');
 
   return (
     <>
@@ -77,6 +113,20 @@ function Connected({ stored }: { stored: Schemas['JellyfinView'] }) {
         </ButtonRow>
         <TestResult test={test} />
         {disconnect.isError ? <Notice tone="error">{errorText(t, disconnect.error)}</Notice> : null}
+      </Section>
+      <Section title={t('connection.history')} footer={t('connection.historyNote')}>
+        <Row label={t('connection.lastImport')} value={lastImport} />
+        <Button title={t('connection.importNow')} loading={sync.isPending} onPress={() => sync.mutate()} />
+        {sync.isError ? <Notice tone="error">{errorText(t, sync.error)}</Notice> : null}
+        {sync.isSuccess ? (
+          <Notice tone="success">
+            {t('connection.imported', {
+              created: sync.data.created,
+              updated: sync.data.updated,
+              ignored: sync.data.ignored,
+            })}
+          </Notice>
+        ) : null}
       </Section>
       <Section>
         <Field

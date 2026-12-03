@@ -1,5 +1,7 @@
-//! Jellyfin client: address check, sign-in, token check and sign-out
-//! (docs/conception/06-connecteurs.md, section 6). The library import comes with step 4.
+//! Jellyfin client: address check, sign-in, token check, sign-out and the items of the
+//! library with what the user watched (docs/conception/06-connecteurs.md, section 6).
+
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -52,6 +54,60 @@ struct AuthenticateByName<'a> {
     username: &'a str,
     pw: &'a str,
 }
+
+/// What the user did with an item.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct UserData {
+    /// Watched to the end. For a series: every episode.
+    #[serde(default)]
+    pub played: bool,
+    /// Such as `2026-12-02T18:45:14.6604768Z`.
+    pub last_played_date: Option<String>,
+    /// Series: episodes not watched yet.
+    pub unplayed_item_count: Option<i32>,
+}
+
+/// A film or a series of the Jellyfin library.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct LibraryItem {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// Ids of the item on other sites, by site: `Tmdb`, `Tvdb`, `Imdb`.
+    #[serde(default)]
+    pub provider_ids: HashMap<String, Option<String>>,
+    #[serde(default)]
+    pub user_data: UserData,
+    /// Series: every episode.
+    pub recursive_item_count: Option<i32>,
+}
+
+impl LibraryItem {
+    /// The id of the item on a site. The name of the site is matched whatever its
+    /// capitals: Jellyfin and its plugins do not all write it the same way.
+    pub fn provider_id(&self, site: &str) -> Option<&str> {
+        self.provider_ids
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(site))
+            .and_then(|(_, id)| id.as_deref())
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct ItemsPage {
+    #[serde(default)]
+    items: Vec<LibraryItem>,
+    #[serde(default)]
+    total_record_count: usize,
+}
+
+/// Items asked for at once.
+const ITEMS_PAGE_SIZE: usize = 500;
 
 #[derive(Clone)]
 pub struct JellyfinClient {
@@ -136,6 +192,64 @@ impl JellyfinClient {
         check_status(Service::Jellyfin, response).map(|_| ())
     }
 
+    /// The films the user watched to the end.
+    pub async fn played_movies(&self, user_id: &str) -> Result<Vec<LibraryItem>, ConnectorError> {
+        self.items(
+            user_id,
+            &[
+                ("IncludeItemTypes", "Movie"),
+                ("Filters", "IsPlayed"),
+                ("Fields", "ProviderIds"),
+            ],
+        )
+        .await
+    }
+
+    /// Every series, with its count of episodes and of those not watched yet: a series
+    /// in progress is not "played", so it cannot be asked for by that filter.
+    pub async fn series(&self, user_id: &str) -> Result<Vec<LibraryItem>, ConnectorError> {
+        self.items(
+            user_id,
+            &[
+                ("IncludeItemTypes", "Series"),
+                ("Fields", "ProviderIds,RecursiveItemCount"),
+            ],
+        )
+        .await
+    }
+
+    /// Reads a list of items page after page.
+    async fn items(
+        &self,
+        user_id: &str,
+        filters: &[(&str, &str)],
+    ) -> Result<Vec<LibraryItem>, ConnectorError> {
+        let path = "/Items";
+        let limit = ITEMS_PAGE_SIZE.to_string();
+        let mut items = Vec::new();
+        loop {
+            let start = items.len().to_string();
+            let response = send_read(Service::Jellyfin, path, || {
+                self.request(reqwest::Method::GET, path)
+                    .query(&[
+                        ("userId", user_id),
+                        ("Recursive", "true"),
+                        ("enableUserData", "true"),
+                        ("StartIndex", &start),
+                        ("Limit", &limit),
+                    ])
+                    .query(filters)
+            })
+            .await?;
+            let page: ItemsPage = read_json(Service::Jellyfin, response).await?;
+            let received = page.items.len();
+            items.extend(page.items);
+            if received == 0 || items.len() >= page.total_record_count {
+                return Ok(items);
+            }
+        }
+    }
+
     /// Ends the session on the Jellyfin side; the token stops working.
     pub async fn logout(&self) -> Result<(), ConnectorError> {
         let path = "/Sessions/Logout";
@@ -218,6 +332,37 @@ mod tests {
             client.authenticate("alice", "bad").await.unwrap_err().code(),
             "jellyfin_unauthorized"
         );
+    }
+
+    #[tokio::test]
+    async fn items_are_read_page_after_page() {
+        let server = MockServer::start().await;
+        let page = |start: &str, ids: &[&str]| {
+            let items: Vec<serde_json::Value> = ids
+                .iter()
+                .map(|id| serde_json::json!({ "Id": id, "Type": "Movie", "ProviderIds": { "Tmdb": "603", "Imdb": null } }))
+                .collect();
+            Mock::given(method("GET"))
+                .and(path("/Items"))
+                .and(wiremock::matchers::query_param("userId", "u1"))
+                .and(wiremock::matchers::query_param("Filters", "IsPlayed"))
+                .and(wiremock::matchers::query_param("StartIndex", start))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .set_body_json(serde_json::json!({ "Items": items, "TotalRecordCount": 3 })),
+                )
+        };
+        page("0", &["a", "b"]).expect(1).mount(&server).await;
+        page("2", &["c"]).expect(1).mount(&server).await;
+        let client = JellyfinClient::new(reqwest::Client::new(), &server.uri(), "d", Some("tok".into()));
+        let movies = client.played_movies("u1").await.unwrap();
+        assert_eq!(
+            movies.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            ["a", "b", "c"]
+        );
+        assert_eq!(movies[0].provider_id("tmdb"), Some("603"));
+        assert_eq!(movies[0].provider_id("Imdb"), None);
+        assert!(!movies[0].user_data.played);
     }
 
     #[tokio::test]

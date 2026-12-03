@@ -111,7 +111,7 @@ pub trait SeriesIds: Send + Sync {
 #[async_trait]
 impl SeriesIds for Catalog {
     async fn tmdb_id(&self, tvdb_id: i32, imdb_id: Option<&str>) -> Option<i32> {
-        match self.series_tmdb_id(tvdb_id, imdb_id).await {
+        match self.series_tmdb_id(Some(tvdb_id), imdb_id).await {
             Ok(found) => found,
             Err(error) => {
                 tracing::debug!(tvdb_id, %error, "TMDB id of a series not found");

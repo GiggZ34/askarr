@@ -285,6 +285,8 @@ pub async fn jellyfin_connect(
         .jellyfin_connect(&body.url, body.username.trim(), &body.password)
         .await?;
     state.invalidate_status().await;
+    // The watch history is imported right away, in the background.
+    state.jellyfin_import.request();
     Ok(Json(jellyfin_view(&state.settings, section).await?))
 }
 

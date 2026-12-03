@@ -333,6 +333,13 @@ export const en: Translations = {
     disconnect: 'Sign out',
     connectedAs: 'Signed in as {{name}}.',
     syncInterval: 'Import frequency (hours)',
+    history: 'Watch history',
+    historyNote:
+      'What you watched in Jellyfin becomes a record without a rating. Your ratings and reviews are never changed.',
+    lastImport: 'Last import',
+    neverImported: 'Never',
+    importNow: 'Import now',
+    imported: 'Records created: {{created}} · updated: {{updated}} · titles left out: {{ignored}}',
   },
   general: {
     language: 'Language',

@@ -146,6 +146,14 @@ de Sonarr, Askarr retrouve donc cet identifiant sur TMDB par l'identifiant TVDB,
 IMDb. Sans cela, une telle série manquait dans la bibliothèque et paraissait absente dans
 les résultats d'une recherche.
 
+**Étape 4, import Jellyfin — 2026-12-04** : fait. Ce qui a été vu dans Jellyfin devient
+une fiche sans note : film vu en entier, série vue ou en cours avec son nombre
+d'épisodes. L'import part à la connexion de Jellyfin, puis selon la fréquence réglée, et
+sur demande depuis les réglages de l'application, qui affichent sa date et son compte
+rendu. Il ne touche jamais à une note ni à un avis. Les séries n'ont pas pu être essayées
+sur un vrai Jellyfin : l'installation de test n'en a aucune. Reste pour l'étape 4 : le
+profil de goûts et ses deux outils.
+
 ### Essai n° 1 — Claude Code piloté depuis Rust, dans un conteneur
 
 Un petit programme Rust lance `claude -p` et lit sa sortie. Questions :

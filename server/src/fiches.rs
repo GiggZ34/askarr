@@ -92,6 +92,25 @@ pub struct FicheInput {
     pub watched_at: Option<DateTime<Utc>>,
 }
 
+/// What the watch history says of a title.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Viewing {
+    pub status: WatchStatus,
+    /// Last complete viewing.
+    pub watched_at: Option<DateTime<Utc>>,
+    /// Series: episodes watched so far.
+    pub episodes_watched: Option<i32>,
+    pub jellyfin_item_id: String,
+}
+
+/// What recording a viewing did to the record of the title.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recorded {
+    Created,
+    Updated,
+    Unchanged,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FicheSort {
     /// Last changed first.
@@ -240,6 +259,91 @@ impl Fiches {
             }
         };
         Ok(view(row, details.info))
+    }
+
+    /// Writes what the watch history says of a title: creates its record, without a
+    /// rating, or brings its state up to date. The rating and the review are never
+    /// touched, and a title watched to the end never goes back to "in progress".
+    pub async fn record_viewing(
+        &self,
+        media_type: MediaType,
+        tmdb_id: i32,
+        viewing: Viewing,
+    ) -> Result<Recorded, FicheError> {
+        let status = match viewing.status {
+            WatchStatus::Watched => WATCHED,
+            WatchStatus::InProgress => IN_PROGRESS,
+        };
+        let watched_at = viewing.watched_at.map(|at| at.naive_utc());
+        // A title already known needs nothing from TMDB.
+        let known = title::Entity::find()
+            .filter(title::Column::MediaType.eq(media_type.as_str()))
+            .filter(title::Column::TmdbId.eq(tmdb_id))
+            .one(&self.db)
+            .await?;
+        let existing = match &known {
+            Some(title) => {
+                fiche::Entity::find()
+                    .filter(fiche::Column::TitleId.eq(title.id.clone()))
+                    .one(&self.db)
+                    .await?
+            }
+            None => None,
+        };
+        let now = store::now();
+        let Some(existing) = existing else {
+            let title_id = match known {
+                Some(title) => title.id,
+                None => {
+                    let details = self.catalog.details(media_type, tmdb_id).await?;
+                    self.catalog.remember(&details).await?.id
+                }
+            };
+            fiche::ActiveModel {
+                id: Set(store::new_id()),
+                title_id: Set(title_id),
+                rating: Set(None),
+                review: Set(None),
+                watch_status: Set(status.to_owned()),
+                watched_at: Set(watched_at),
+                episodes_watched: Set(viewing.episodes_watched),
+                source: Set(JELLYFIN.to_owned()),
+                jellyfin_item_id: Set(Some(viewing.jellyfin_item_id)),
+                created_at: Set(now),
+                updated_at: Set(now),
+            }
+            .insert(&self.db)
+            .await?;
+            return Ok(Recorded::Created);
+        };
+
+        let status = if existing.watch_status == WATCHED {
+            WATCHED
+        } else {
+            status
+        };
+        // The later of the two dates: a viewing noted by hand is not pushed back.
+        let watched_at = match (existing.watched_at, watched_at) {
+            (Some(stored), Some(seen)) => Some(Ord::max(stored, seen)),
+            (stored, seen) => seen.or(stored),
+        };
+        let episodes_watched = viewing.episodes_watched.or(existing.episodes_watched);
+        let jellyfin_item_id = Some(viewing.jellyfin_item_id);
+        if existing.watch_status == status
+            && existing.watched_at == watched_at
+            && existing.episodes_watched == episodes_watched
+            && existing.jellyfin_item_id == jellyfin_item_id
+        {
+            return Ok(Recorded::Unchanged);
+        }
+        let mut changed: fiche::ActiveModel = existing.into();
+        changed.watch_status = Set(status.to_owned());
+        changed.watched_at = Set(watched_at);
+        changed.episodes_watched = Set(episodes_watched);
+        changed.jellyfin_item_id = Set(jellyfin_item_id);
+        changed.updated_at = Set(now);
+        changed.update(&self.db).await?;
+        Ok(Recorded::Updated)
     }
 
     pub async fn get(&self, id: &str) -> Result<Fiche, FicheError> {

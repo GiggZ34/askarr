@@ -173,7 +173,8 @@ Authorization: MediaBrowser Client="Askarr", Device="Askarr server", DeviceId="<
 | Mauvais identifiants | même appel → `401` | **[Vérifié]** |
 | Jeton encore valable | `GET /Users/Me` → `200`, ou `401` | **[Vérifié]** |
 | Éléments de la bibliothèque | `GET /Items?userId=&Recursive=true&IncludeItemTypes=Movie,Series&Fields=ProviderIds&enableUserData=true` | **[Vérifié]** |
-| Éléments vus | même appel avec `Filters=IsPlayed` | **[Vérifié]** (aucun élément vu en entier sur l'installation de test) |
+| Films vus | `GET /Items?userId=&Recursive=true&IncludeItemTypes=Movie&Filters=IsPlayed&Fields=ProviderIds&enableUserData=true&StartIndex=&Limit=500`, page après page jusqu'à `TotalRecordCount` | **[Vérifié]** (aucun film vu en entier sur l'installation de test) |
+| Séries | même appel avec `IncludeItemTypes=Series`, sans filtre, et `Fields=ProviderIds,RecursiveItemCount` : une série en cours n'est pas « vue », le filtre l'écarterait | **[Vérifié]** pour la forme de la réponse, vide sur l'installation de test |
 | Déconnexion | `POST /Sessions/Logout` → `204`, puis le jeton rend `401` | **[Vérifié]** |
 
 Champs utiles d'un élément **[Vérifié]** sur des films :
@@ -187,9 +188,12 @@ Champs utiles d'un élément **[Vérifié]** sur des films :
 }
 ```
 
-**[À vérifier]** à l'étape 4, faute de série sur l'installation de test : les
-`ProviderIds` d'une série (`Tvdb`, `Tmdb`) et le décompte des épisodes vus dans son
-`UserData`.
+Pour une série, l'import lit `RecursiveItemCount` (tous les épisodes),
+`UserData.UnplayedItemCount` (ceux qui restent à voir) et `UserData.Played` (tous vus).
+**[À vérifier]** sur un vrai serveur : l'installation de test n'a toujours aucune série
+le 2026-12-04, ces champs sont donc écrits d'après l'API de Jellyfin et essayés contre le
+faux Jellyfin seulement. Un champ absent ne fait pas échouer l'import : la série est
+alors ignorée tant qu'elle n'est pas vue en entier.
 
 ### Règles d'import
 
@@ -202,11 +206,18 @@ Champs utiles d'un élément **[Vérifié]** sur des films :
 | Élément sans identifiant TMDB ni TVDB | Ignoré, compté dans le compte rendu de l'import |
 
 - Correspondance : `ProviderIds.Tmdb` d'abord ; sinon `Tvdb` ou `Imdb` par `GET /find`
-  de TMDB.
-- L'import ne modifie jamais une note ni un avis. Il met à jour l'état et la date.
+  de TMDB (un film n'a que `Imdb`). Le nom du site est lu sans tenir compte des
+  majuscules.
+- L'import ne modifie jamais une note ni un avis. Il met à jour l'état, la date et le
+  nombre d'épisodes vus. Un titre « vu » ne redevient jamais « en cours », et la date la
+  plus récente est gardée.
+- Deux fichiers d'un même film ne font qu'une fiche : le visionnage le plus complet
+  compte.
+- Un import ne lit TMDB que pour les titres qu'Askarr ne connaît pas encore.
 - Un titre qui disparaît de Jellyfin garde sa fiche.
-- Déclenchement : à la connexion de Jellyfin, puis toutes les 6 heures **[Proposé]**,
-  et sur demande.
+- Déclenchement : à la connexion de Jellyfin, en arrière-plan ; puis selon la fréquence
+  du réglage (6 heures par défaut, vérifiée toutes les 10 minutes) ; et sur demande. Un
+  seul import tourne à la fois.
 - Si le jeton rend `401`, l'import s'arrête et les paramètres affichent « reconnecter
   Jellyfin ».
 

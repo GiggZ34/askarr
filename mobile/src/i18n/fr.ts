@@ -331,6 +331,13 @@ export const fr = {
     disconnect: 'Se déconnecter',
     connectedAs: 'Connecté en tant que {{name}}.',
     syncInterval: "Fréquence de l'import (heures)",
+    history: 'Historique de visionnage',
+    historyNote:
+      'Ce que vous avez vu dans Jellyfin devient une fiche sans note. Vos notes et vos avis ne sont jamais modifiés.',
+    lastImport: 'Dernier import',
+    neverImported: 'Jamais',
+    importNow: 'Importer maintenant',
+    imported: 'Fiches créées : {{created}} · mises à jour : {{updated}} · titres ignorés : {{ignored}}',
   },
   general: {
     language: 'Langue',

@@ -762,6 +762,46 @@
         ]
       }
     },
+    "/api/v1/jellyfin/sync": {
+      "post": {
+        "tags": [
+          "fiches"
+        ],
+        "description": "Imports the watch history from Jellyfin now: what was watched there becomes records without a rating. Ratings and reviews are never touched. Waits for the import to end.",
+        "operationId": "sync",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`setting_missing`: Jellyfin is not connected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`jellyfin_unauthorized` (connect again), `jellyfin_unreachable`, …",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/library": {
       "get": {
         "tags": [
@@ -2262,6 +2302,40 @@
           "status": {
             "type": "string",
             "example": "ok"
+          }
+        }
+      },
+      "ImportReport": {
+        "type": "object",
+        "description": "What an import did.",
+        "required": [
+          "created",
+          "updated",
+          "ignored",
+          "lastSyncAt"
+        ],
+        "properties": {
+          "created": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Records created: titles seen as watched for the first time.",
+            "minimum": 0
+          },
+          "ignored": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Watched items left out: Jellyfin gives them no id TMDB knows, or TMDB could not\ndescribe them right now.",
+            "minimum": 0
+          },
+          "lastSyncAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Records whose state, date or episode count changed.",
+            "minimum": 0
           }
         }
       },
