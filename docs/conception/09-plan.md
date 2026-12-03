@@ -13,7 +13,7 @@ ou non.
 
 | Essai | État |
 |---|---|
-| n° 1 | Réussi sur le poste de développement. Restent le conteneur (avec le propriétaire, pour la connexion) et le mode clé d'API |
+| n° 1 | Réussi, sur le poste de développement et dans un conteneur. Reste le mode clé d'API |
 | n° 2 | À faire à l'étape OpenAI |
 | n° 3 | Réussi |
 | n° 4 | À faire avec les deux téléphones |
@@ -241,8 +241,8 @@ publication sur les magasins plus tard.
 
 | Point | Où |
 |---|---|
-| Dossiers de connexion des programmes d'agent (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) | Essais n° 1 et n° 2 |
-| Installation de Claude Code sans Node dans le conteneur ; mode clé d'API | Reste de l'essai n° 1 |
+| Dossier de connexion de Codex (`CODEX_HOME`) | Essai n° 2 |
+| Mode clé d'API de Claude Code | Reste de l'essai n° 1 |
 | Emplacement et suppression des sessions de Codex | Essai n° 2 |
 | Retrait du terminal de Codex ; moyen de lui donner des outils | Essai n° 2 |
 | HTTP simple et réseau local sur iOS et Android ; lecture du flux par Expo | Essai n° 4 |
