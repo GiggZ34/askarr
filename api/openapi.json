@@ -332,6 +332,126 @@
         ]
       }
     },
+    "/api/v1/library/additions": {
+      "get": {
+        "tags": [
+          "titles"
+        ],
+        "description": "Journal of the additions, newest first, 20 per page.",
+        "operationId": "list_additions",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "From 1",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdditionList"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "titles"
+        ],
+        "description": "Adds a film to Radarr, or the first season of a series to Sonarr, and starts the search for a download. Called on a tap of the user, never by the agent.",
+        "operationId": "add_title",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdditionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Addition"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TMDB has no such title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`already_in_library`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`not_enough_disk_space`, `setting_missing`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`radarr_unreachable`, `sonarr_unauthorized`, …",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pairing": {
       "post": {
         "tags": [
@@ -567,10 +687,247 @@
           }
         }
       }
+    },
+    "/api/v1/titles/search": {
+      "get": {
+        "tags": [
+          "titles"
+        ],
+        "description": "Searches TMDB by text. Each result carries its state in the library.",
+        "operationId": "search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Text to search for",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "description": "`movie` or `tv`; both when absent",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "From 1; 20 results per page",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`setting_missing`: no TMDB key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`tmdb_unreachable`, `tmdb_unauthorized`, …",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/titles/{mediaType}/{tmdbId}": {
+      "get": {
+        "tags": [
+          "titles"
+        ],
+        "description": "Detail of a title, with its state in the library.",
+        "operationId": "title_detail",
+        "parameters": [
+          {
+            "name": "mediaType",
+            "in": "path",
+            "description": "`movie` or `tv`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tmdbId",
+            "in": "path",
+            "description": "TMDB id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitleDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`setting_missing`: no TMDB key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "Addition": {
+        "type": "object",
+        "description": "One entry of the journal of additions.",
+        "required": [
+          "id",
+          "title",
+          "service",
+          "outcome",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "errorCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stable code when the service failed, e.g. `radarr_unreachable`."
+          },
+          "id": {
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/AdditionOutcome"
+          },
+          "service": {
+            "type": "string",
+            "description": "`radarr` or `sonarr`."
+          },
+          "title": {
+            "$ref": "#/components/schemas/Title"
+          }
+        }
+      },
+      "AdditionList": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "totalPages"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Addition"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "AdditionOutcome": {
+        "type": "string",
+        "enum": [
+          "added",
+          "failed"
+        ]
+      },
+      "AdditionRequest": {
+        "type": "object",
+        "required": [
+          "mediaType",
+          "tmdbId"
+        ],
+        "properties": {
+          "mediaType": {
+            "$ref": "#/components/schemas/MediaType"
+          },
+          "tmdbId": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
       "AgentSettings": {
         "type": "object",
         "properties": {
@@ -607,6 +964,23 @@
             "items": {
               "$ref": "#/components/schemas/RootFolderOption"
             }
+          }
+        }
+      },
+      "CastMember": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "character": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -899,6 +1273,67 @@
           "en"
         ]
       },
+      "LibraryProgress": {
+        "type": "object",
+        "properties": {
+          "episodesAvailable": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Series: episodes with a file."
+          },
+          "episodesTotal": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Series: episodes aired and monitored."
+          },
+          "percent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Share of the download already received, from 0 to 100.",
+            "minimum": 0
+          }
+        }
+      },
+      "LibraryState": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "progress": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LibraryProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/LibraryStatus"
+          }
+        }
+      },
+      "LibraryStatus": {
+        "type": "string",
+        "enum": [
+          "absent",
+          "available",
+          "downloading",
+          "wanted",
+          "unknown"
+        ]
+      },
       "Limits": {
         "type": "object",
         "required": [
@@ -917,6 +1352,14 @@
             "minimum": 0
           }
         }
+      },
+      "MediaType": {
+        "type": "string",
+        "description": "TMDB's two kinds of titles. A film goes to Radarr, a series to Sonarr.",
+        "enum": [
+          "movie",
+          "tv"
+        ]
       },
       "PairedServer": {
         "type": "object",
@@ -1162,6 +1605,32 @@
           },
           "path": {
             "type": "string"
+          }
+        }
+      },
+      "SearchResults": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "totalPages"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Title"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
@@ -1567,6 +2036,144 @@
           }
         ]
       },
+      "Title": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TitleInfo"
+          },
+          {
+            "type": "object",
+            "required": [
+              "library"
+            ],
+            "properties": {
+              "library": {
+                "$ref": "#/components/schemas/LibraryState"
+              }
+            }
+          }
+        ],
+        "description": "A title as TMDB describes it, with its state in the library."
+      },
+      "TitleDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Title"
+          },
+          {
+            "type": "object",
+            "required": [
+              "cast",
+              "directors"
+            ],
+            "properties": {
+              "cast": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CastMember"
+                }
+              },
+              "directors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Directors of a film; creators of a series, or its directors when it has none."
+              },
+              "runtimeMinutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "Films only."
+              }
+            }
+          }
+        ]
+      },
+      "TitleInfo": {
+        "type": "object",
+        "description": "What TMDB says of a title, in the language of the TMDB settings.",
+        "required": [
+          "mediaType",
+          "tmdbId",
+          "title",
+          "isAnime",
+          "genres"
+        ],
+        "properties": {
+          "episodes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Series only, and only in the detail of a title."
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "isAnime": {
+            "type": "boolean",
+            "description": "Animation from Japan. An anime series is added to Sonarr with the `anime` type."
+          },
+          "mediaType": {
+            "$ref": "#/components/schemas/MediaType"
+          },
+          "originalTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overview": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "posterUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seasons": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Series only, and only in the detail of a title."
+          },
+          "title": {
+            "type": "string"
+          },
+          "tmdbId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tmdbRating": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Out of 10. Absent when nobody voted."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "TmdbSettings": {
         "type": "object",
         "properties": {
@@ -1628,6 +2235,10 @@
     {
       "name": "server",
       "description": "Server status and installation options"
+    },
+    {
+      "name": "titles",
+      "description": "Search, detail of a title, addition and its journal"
     }
   ]
 }

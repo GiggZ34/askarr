@@ -122,6 +122,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/additions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Journal of the additions, newest first, 20 per page. */
+        get: operations["list_additions"];
+        put?: never;
+        /** @description Adds a film to Radarr, or the first season of a series to Sonarr, and starts the search for a download. Called on a tap of the user, never by the agent. */
+        post: operations["add_title"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pairing": {
         parameters: {
             query?: never;
@@ -222,10 +240,70 @@ export interface paths {
         patch: operations["patch_section"];
         trace?: never;
     };
+    "/api/v1/titles/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Searches TMDB by text. Each result carries its state in the library. */
+        get: operations["search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/titles/{mediaType}/{tmdbId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Detail of a title, with its state in the library. */
+        get: operations["title_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description One entry of the journal of additions. */
+        Addition: {
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Stable code when the service failed, e.g. `radarr_unreachable`. */
+            errorCode?: string | null;
+            id: string;
+            outcome: components["schemas"]["AdditionOutcome"];
+            /** @description `radarr` or `sonarr`. */
+            service: string;
+            title: components["schemas"]["Title"];
+        };
+        AdditionList: {
+            items: components["schemas"]["Addition"][];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            totalPages: number;
+        };
+        /** @enum {string} */
+        AdditionOutcome: "added" | "failed";
+        AdditionRequest: {
+            mediaType: components["schemas"]["MediaType"];
+            /** Format: int32 */
+            tmdbId: number;
+        };
         AgentSettings: {
             /** @default null */
             defaultProvider: components["schemas"]["ProviderId"] | null;
@@ -234,6 +312,10 @@ export interface components {
         ArrOptions: {
             qualityProfiles: components["schemas"]["QualityProfile"][];
             rootFolders: components["schemas"]["RootFolderOption"][];
+        };
+        CastMember: {
+            character?: string | null;
+            name: string;
         };
         ConnectionTest: {
             /** @description Stable code when `ok` is false, e.g. `radarr_unauthorized` or `setting_missing`. */
@@ -349,12 +431,40 @@ export interface components {
         };
         /** @enum {string} */
         Language: "fr" | "en";
+        LibraryProgress: {
+            /**
+             * Format: int32
+             * @description Series: episodes with a file.
+             */
+            episodesAvailable?: number | null;
+            /**
+             * Format: int32
+             * @description Series: episodes aired and monitored.
+             */
+            episodesTotal?: number | null;
+            /**
+             * Format: int32
+             * @description Share of the download already received, from 0 to 100.
+             */
+            percent?: number | null;
+        };
+        LibraryState: {
+            progress?: components["schemas"]["LibraryProgress"] | null;
+            status: components["schemas"]["LibraryStatus"];
+        };
+        /** @enum {string} */
+        LibraryStatus: "absent" | "available" | "downloading" | "wanted" | "unknown";
         Limits: {
             /** Format: int32 */
             dailyMessageLimit: number;
             /** Format: int32 */
             messagesToday: number;
         };
+        /**
+         * @description TMDB's two kinds of titles. A film goes to Radarr, a series to Sonarr.
+         * @enum {string}
+         */
+        MediaType: "movie" | "tv";
         PairedServer: {
             serverId: string;
             version: string;
@@ -436,6 +546,13 @@ export interface components {
             /** Format: int64 */
             freeSpaceGb?: number | null;
             path: string;
+        };
+        SearchResults: {
+            items: components["schemas"]["Title"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            totalPages: number;
         };
         /** @description A secret is never returned; only whether it is set. */
         SecretState: {
@@ -570,6 +687,50 @@ export interface components {
         };
         SonarrView: components["schemas"]["SonarrSettings"] & {
             apiKey: components["schemas"]["SecretState"];
+        };
+        /** @description A title as TMDB describes it, with its state in the library. */
+        Title: components["schemas"]["TitleInfo"] & {
+            library: components["schemas"]["LibraryState"];
+        };
+        TitleDetail: components["schemas"]["Title"] & {
+            cast: components["schemas"]["CastMember"][];
+            /** @description Directors of a film; creators of a series, or its directors when it has none. */
+            directors: string[];
+            /**
+             * Format: int32
+             * @description Films only.
+             */
+            runtimeMinutes?: number | null;
+        };
+        /** @description What TMDB says of a title, in the language of the TMDB settings. */
+        TitleInfo: {
+            /**
+             * Format: int32
+             * @description Series only, and only in the detail of a title.
+             */
+            episodes?: number | null;
+            genres: string[];
+            /** @description Animation from Japan. An anime series is added to Sonarr with the `anime` type. */
+            isAnime: boolean;
+            mediaType: components["schemas"]["MediaType"];
+            originalTitle?: string | null;
+            overview?: string | null;
+            posterUrl?: string | null;
+            /**
+             * Format: int32
+             * @description Series only, and only in the detail of a title.
+             */
+            seasons?: number | null;
+            title: string;
+            /** Format: int32 */
+            tmdbId: number;
+            /**
+             * Format: double
+             * @description Out of 10. Absent when nobody voted.
+             */
+            tmdbRating?: number | null;
+            /** Format: int32 */
+            year?: number | null;
         };
         TmdbSettings: {
             /**
@@ -853,6 +1014,104 @@ export interface operations {
             };
         };
     };
+    list_additions: {
+        parameters: {
+            query?: {
+                /** @description From 1 */
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdditionList"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    add_title: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdditionRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Addition"];
+                };
+            };
+            /** @description `validation_failed` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description TMDB has no such title */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `already_in_library` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_enough_disk_space`, `setting_missing` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `radarr_unreachable`, `sonarr_unauthorized`, … */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     pair: {
         parameters: {
             query?: never;
@@ -1032,6 +1291,108 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    search: {
+        parameters: {
+            query: {
+                /** @description Text to search for */
+                q: string;
+                /** @description `movie` or `tv`; both when absent */
+                type?: string;
+                /** @description From 1; 20 results per page */
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResults"];
+                };
+            };
+            /** @description `validation_failed` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `setting_missing`: no TMDB key */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `tmdb_unreachable`, `tmdb_unauthorized`, … */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    title_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `movie` or `tv` */
+                mediaType: string;
+                /** @description TMDB id */
+                tmdbId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TitleDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `setting_missing`: no TMDB key */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

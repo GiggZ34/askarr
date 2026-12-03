@@ -1,0 +1,446 @@
+//! Fake Radarr and Sonarr: status, profiles, root folders, and a small library kept in
+//! memory with its download queue, lookup and addition.
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::Instant,
+};
+
+use axum::{
+    Json, Router,
+    extract::{Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use serde_json::{Value, json};
+
+use super::{
+    titles::{self, CATALOGUE, FakeTitle},
+    unauthorized,
+};
+use crate::connectors::tmdb::MediaType;
+
+const BYTES_PER_GB: i64 = 1_000_000_000;
+/// Size given to every download of the queue.
+const DOWNLOAD_BYTES: f64 = 4_000_000_000.0;
+/// Simulated downloads: a title added waits this long, then downloads this long. Askarr
+/// reads a library once a minute at most, so a shorter download would never be seen.
+const SIMULATED_WAIT_SECS: u64 = 8;
+const SIMULATED_DOWNLOAD_SECS: u64 = 150;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Wanted,
+    /// Percent received.
+    Downloading(u8),
+    Available,
+}
+
+#[derive(Debug)]
+struct Item {
+    /// Identifier in the service.
+    id: i32,
+    title: &'static FakeTitle,
+    stage: Stage,
+    /// The stage follows the time since the addition instead of `stage`.
+    simulated: bool,
+    added_at: Instant,
+    /// Series: `standard` or `anime`, as sent with the addition.
+    series_type: String,
+    /// Series: episodes Sonarr monitors, i.e. those of the first season after an addition.
+    episodes_monitored: i32,
+}
+
+impl Item {
+    fn stage(&self) -> Stage {
+        if !self.simulated {
+            return self.stage;
+        }
+        let elapsed = self.added_at.elapsed().as_secs();
+        if elapsed < SIMULATED_WAIT_SECS {
+            Stage::Wanted
+        } else if elapsed < SIMULATED_WAIT_SECS + SIMULATED_DOWNLOAD_SECS {
+            let percent = (elapsed - SIMULATED_WAIT_SECS) * 100 / SIMULATED_DOWNLOAD_SECS;
+            Stage::Downloading(u8::try_from(percent).unwrap_or(100))
+        } else {
+            Stage::Available
+        }
+    }
+
+    /// As an entry of `GET /movie` or `GET /series`.
+    fn json(&self) -> Value {
+        let stage = self.stage();
+        match self.title.media_type {
+            MediaType::Movie => json!({
+                "id": self.id,
+                "title": self.title.original_title,
+                "tmdbId": self.title.tmdb_id,
+                "year": self.title.year,
+                "monitored": true,
+                "hasFile": stage == Stage::Available,
+                "status": "released",
+            }),
+            MediaType::Tv => {
+                let files = match stage {
+                    Stage::Wanted => 0,
+                    Stage::Downloading(percent) => self.episodes_monitored * i32::from(percent) / 100,
+                    Stage::Available => self.episodes_monitored,
+                };
+                json!({
+                    "id": self.id,
+                    "title": self.title.original_title,
+                    "tvdbId": self.title.tvdb_id,
+                    "tmdbId": self.title.tmdb_id,
+                    "year": self.title.year,
+                    "monitored": true,
+                    "seriesType": self.series_type,
+                    "statistics": {
+                        "episodeFileCount": files,
+                        "episodeCount": self.episodes_monitored,
+                        "totalEpisodeCount": self.title.episodes,
+                    },
+                })
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+struct ArrState {
+    media_type: MediaType,
+    app_name: &'static str,
+    version: &'static str,
+    key: &'static str,
+    folders: Vec<String>,
+    free_space: i64,
+    simulate_downloads: bool,
+    next_id: i32,
+    items: Vec<Item>,
+    /// Bodies of the additions accepted, as received.
+    posted: Vec<Value>,
+}
+
+impl ArrState {
+    fn refusal(&self, headers: &HeaderMap) -> Option<Response> {
+        if headers.get("x-api-key").and_then(|v| v.to_str().ok()) == Some(self.key) {
+            None
+        } else {
+            Some(unauthorized())
+        }
+    }
+
+    fn insert(&mut self, title: &'static FakeTitle, stage: Stage, simulated: bool, series_type: &str) -> i32 {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.items.push(Item {
+            id,
+            title,
+            stage,
+            simulated,
+            added_at: Instant::now(),
+            series_type: series_type.to_owned(),
+            episodes_monitored: if stage == Stage::Available {
+                title.episodes
+            } else {
+                title.first_season_episodes()
+            },
+        });
+        id
+    }
+}
+
+/// Handle on a fake Radarr or Sonarr. The tests use it to change what the service
+/// reports and to read what it received.
+#[derive(Debug, Clone)]
+pub struct ArrFake(Arc<Mutex<ArrState>>);
+
+impl ArrFake {
+    pub(super) fn new(
+        app_name: &'static str,
+        version: &'static str,
+        key: &'static str,
+        folders: &[&str],
+        simulate_downloads: bool,
+    ) -> Self {
+        Self(Arc::new(Mutex::new(ArrState {
+            media_type: if app_name == "Radarr" {
+                MediaType::Movie
+            } else {
+                MediaType::Tv
+            },
+            app_name,
+            version,
+            key,
+            folders: folders.iter().map(|f| (*f).to_owned()).collect(),
+            free_space: 530 * BYTES_PER_GB,
+            simulate_downloads,
+            next_id: 1,
+            items: Vec::new(),
+            posted: Vec::new(),
+        })))
+    }
+
+    fn state(&self) -> MutexGuard<'_, ArrState> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Puts a title of the catalogue in the library, complete, as if added long ago.
+    pub(super) fn seed(&self, tmdb_id: i32) {
+        let mut state = self.state();
+        if let Some(title) = titles::find(state.media_type, tmdb_id) {
+            state.insert(title, Stage::Available, false, "standard");
+        }
+    }
+
+    /// Free space reported for every root folder.
+    pub fn set_free_space_gb(&self, gb: i64) {
+        self.state().free_space = gb * BYTES_PER_GB;
+    }
+
+    /// Makes a title of the library download, with this share already received.
+    pub fn set_downloading(&self, tmdb_id: i32, percent: u8) {
+        self.set_stage(tmdb_id, Stage::Downloading(percent.min(100)));
+    }
+
+    /// Gives a title of the library its file, or its monitored episodes.
+    pub fn set_available(&self, tmdb_id: i32) {
+        self.set_stage(tmdb_id, Stage::Available);
+    }
+
+    fn set_stage(&self, tmdb_id: i32, stage: Stage) {
+        for item in &mut self.state().items {
+            if item.title.tmdb_id == tmdb_id {
+                item.stage = stage;
+                item.simulated = false;
+            }
+        }
+    }
+
+    /// Whether the library holds the title with this TMDB id.
+    pub fn holds(&self, tmdb_id: i32) -> bool {
+        self.state().items.iter().any(|i| i.title.tmdb_id == tmdb_id)
+    }
+
+    /// Bodies of the additions accepted so far, oldest first.
+    pub fn posted(&self) -> Vec<Value> {
+        self.state().posted.clone()
+    }
+}
+
+pub(super) fn router(fake: ArrFake) -> Router {
+    let media_type = fake.state().media_type;
+    let router = Router::new()
+        .route("/api/v3/system/status", get(status))
+        .route("/api/v3/qualityprofile", get(quality_profiles))
+        .route("/api/v3/rootfolder", get(root_folders))
+        .route("/api/v3/queue", get(queue));
+    let router = match media_type {
+        MediaType::Movie => router
+            .route("/api/v3/movie", get(list).post(add))
+            .route("/api/v3/movie/lookup/tmdb", get(lookup_movie)),
+        MediaType::Tv => router
+            .route("/api/v3/series", get(list).post(add))
+            .route("/api/v3/series/lookup", get(lookup_series)),
+    };
+    router.with_state(fake)
+}
+
+/// The `400` Radarr and Sonarr answer when they refuse a body.
+fn validation(code: &str, message: &str) -> Response {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!([{
+            "propertyName": "",
+            "errorMessage": message,
+            "errorCode": code,
+            "severity": "error"
+        }])),
+    )
+        .into_response()
+}
+
+async fn status(State(fake): State<ArrFake>, headers: HeaderMap) -> Response {
+    let state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    Json(json!({
+        "appName": state.app_name,
+        "instanceName": state.app_name,
+        "version": state.version,
+        "isDocker": true,
+        "branch": "main"
+    }))
+    .into_response()
+}
+
+async fn quality_profiles(State(fake): State<ArrFake>, headers: HeaderMap) -> Response {
+    if let Some(refusal) = fake.state().refusal(&headers) {
+        return refusal;
+    }
+    Json(json!([
+        { "id": 1, "name": "Any" },
+        { "id": 2, "name": "SD" },
+        { "id": 3, "name": "HD-720p" },
+        { "id": 4, "name": "HD-1080p" },
+        { "id": 5, "name": "Ultra-HD" },
+        { "id": 6, "name": "HD - 720p/1080p" }
+    ]))
+    .into_response()
+}
+
+async fn root_folders(State(fake): State<ArrFake>, headers: HeaderMap) -> Response {
+    let state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    let folders: Vec<Value> = state
+        .folders
+        .iter()
+        .enumerate()
+        .map(|(i, path)| json!({ "id": i + 1, "path": path, "accessible": true, "freeSpace": state.free_space }))
+        .collect();
+    Json(folders).into_response()
+}
+
+async fn queue(State(fake): State<ArrFake>, headers: HeaderMap) -> Response {
+    let state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    let owner = match state.media_type {
+        MediaType::Movie => "movieId",
+        MediaType::Tv => "seriesId",
+    };
+    let records: Vec<Value> = state
+        .items
+        .iter()
+        .filter_map(|item| match item.stage() {
+            Stage::Downloading(percent) => Some(json!({
+                "id": 1000 + item.id,
+                owner: item.id,
+                "size": DOWNLOAD_BYTES,
+                "sizeleft": DOWNLOAD_BYTES * f64::from(100 - percent) / 100.0,
+                "status": "downloading",
+            })),
+            _ => None,
+        })
+        .collect();
+    let total = records.len();
+    Json(json!({ "page": 1, "pageSize": 1000, "totalRecords": total, "records": records })).into_response()
+}
+
+/// `GET /movie` and `GET /series`, whole or narrowed by `tmdbId` or `tvdbId`.
+async fn list(
+    State(fake): State<ArrFake>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    let id = |name: &str| params.get(name).and_then(|raw| raw.parse::<i32>().ok());
+    let items: Vec<Value> = state
+        .items
+        .iter()
+        .filter(|item| id("tmdbId").is_none_or(|wanted| item.title.tmdb_id == wanted))
+        .filter(|item| id("tvdbId").is_none_or(|wanted| item.title.tvdb_id == wanted))
+        .map(Item::json)
+        .collect();
+    Json(items).into_response()
+}
+
+async fn lookup_movie(
+    State(fake): State<ArrFake>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(refusal) = fake.state().refusal(&headers) {
+        return refusal;
+    }
+    let title = params
+        .get("tmdbId")
+        .and_then(|raw| raw.parse().ok())
+        .and_then(|id| titles::find(MediaType::Movie, id));
+    match title {
+        Some(title) => Json(title.lookup()).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// `term` is `tmdb:<id>`, `tvdb:<id>` or a text.
+async fn lookup_series(
+    State(fake): State<ArrFake>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(refusal) = fake.state().refusal(&headers) {
+        return refusal;
+    }
+    let term = params.get("term").map(String::as_str).unwrap_or_default();
+    let series = CATALOGUE.iter().filter(|t| t.media_type == MediaType::Tv);
+    let found: Vec<Value> = match term.split_once(':') {
+        Some(("tmdb", id)) => series
+            .filter(|t| id.parse() == Ok(t.tmdb_id))
+            .map(FakeTitle::lookup)
+            .collect(),
+        Some(("tvdb", id)) => series
+            .filter(|t| id.parse() == Ok(t.tvdb_id))
+            .map(FakeTitle::lookup)
+            .collect(),
+        _ => series
+            .filter(|t| !term.is_empty() && t.matches(&term.to_lowercase()))
+            .map(FakeTitle::lookup)
+            .collect(),
+    };
+    Json(found).into_response()
+}
+
+/// `POST /movie` and `POST /series`, with the validations seen on the real services.
+async fn add(State(fake): State<ArrFake>, headers: HeaderMap, Json(mut body): Json<Value>) -> Response {
+    let mut state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    let (id_field, exists) = match state.media_type {
+        MediaType::Movie => ("tmdbId", "MovieExistsValidator"),
+        MediaType::Tv => ("tvdbId", "SeriesExistsValidator"),
+    };
+    let media_type = state.media_type;
+    let title = body.get(id_field).and_then(Value::as_i64).and_then(|id| {
+        CATALOGUE.iter().find(|t| {
+            t.media_type == media_type
+                && i64::from(match media_type {
+                    MediaType::Movie => t.tmdb_id,
+                    MediaType::Tv => t.tvdb_id,
+                }) == id
+        })
+    });
+    let Some(title) = title else {
+        return validation("NotEmptyValidator", "Unknown title");
+    };
+    if state.items.iter().any(|i| i.title.tmdb_id == title.tmdb_id) {
+        return validation(exists, "This title has already been added");
+    }
+    let profile = body.get("qualityProfileId").and_then(Value::as_i64);
+    if !profile.is_some_and(|id| (1..=6).contains(&id)) {
+        return validation("QualityProfileExistsValidator", "Quality Profile does not exist");
+    }
+    let folder = body.get("rootFolderPath").and_then(Value::as_str);
+    if !folder.is_some_and(|path| state.folders.iter().any(|f| f == path)) {
+        return validation("RootFolderExistsValidator", "Root folder does not exist");
+    }
+    let series_type = body
+        .get("seriesType")
+        .and_then(Value::as_str)
+        .unwrap_or("standard")
+        .to_owned();
+    let simulated = state.simulate_downloads;
+    let id = state.insert(title, Stage::Wanted, simulated, &series_type);
+    state.posted.push(body.clone());
+    body["id"] = json!(id);
+    (StatusCode::CREATED, Json(body)).into_response()
+}

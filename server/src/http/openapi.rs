@@ -6,7 +6,7 @@ use utoipa::{
     openapi::security::{Http, HttpAuthScheme, SecurityScheme},
 };
 
-use super::{pairing, settings, status};
+use super::{pairing, settings, status, titles};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -30,6 +30,10 @@ use super::{pairing, settings, status};
         settings::jellyfin_connect,
         settings::jellyfin_disconnect,
         status::server_status,
+        titles::search,
+        titles::title_detail,
+        titles::add_title,
+        titles::list_additions,
     ),
     components(schemas(crate::error::ErrorBody)),
     modifiers(&DeviceToken),
@@ -38,6 +42,7 @@ use super::{pairing, settings, status};
         (name = "pairing", description = "Server identity, pairing and devices"),
         (name = "settings", description = "Settings and connections to the services"),
         (name = "server", description = "Server status and installation options"),
+        (name = "titles", description = "Search, detail of a title, addition and its journal"),
     )
 )]
 pub struct ApiDoc;

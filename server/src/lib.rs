@@ -2,14 +2,17 @@
 //!
 //! Design documents: docs/conception/ (French). Module map: 02-architecture.md, section 3.
 
+pub mod additions;
 pub mod app;
 pub mod auth;
+pub mod catalog;
 pub mod config;
 pub mod connections;
 pub mod connectors;
 pub mod devfakes;
 pub mod error;
 pub mod http;
+pub mod library;
 pub mod secrets;
 pub mod settings;
 pub mod store;

@@ -8,12 +8,16 @@
 pub use sea_orm_migration::prelude::*;
 
 mod m20261203_000001_access_and_settings;
+mod m20261203_000002_titles_and_additions;
 
 pub struct Migrator;
 
 #[async_trait::async_trait]
 impl MigratorTrait for Migrator {
     fn migrations() -> Vec<Box<dyn MigrationTrait>> {
-        vec![Box::new(m20261203_000001_access_and_settings::Migration)]
+        vec![
+            Box::new(m20261203_000001_access_and_settings::Migration),
+            Box::new(m20261203_000002_titles_and_additions::Migration),
+        ]
     }
 }

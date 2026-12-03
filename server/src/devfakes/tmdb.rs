@@ -1,0 +1,168 @@
+//! Fake TMDB: configuration, search by text, details and genre lists.
+
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
+
+use axum::{
+    Json, Router,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use serde_json::{Value, json};
+
+use super::{
+    TMDB_TOKEN,
+    titles::{self, CATALOGUE, MOVIE_GENRES, TV_GENRES},
+};
+use crate::connectors::tmdb::MediaType;
+
+/// Handle on the fake TMDB: the tests read how many calls it received, to check that
+/// answers are cached.
+#[derive(Debug, Clone, Default)]
+pub struct TmdbFake {
+    requests: Arc<AtomicUsize>,
+}
+
+impl TmdbFake {
+    /// Calls received since the start, whatever their answer.
+    pub fn requests(&self) -> usize {
+        self.requests.load(Ordering::SeqCst)
+    }
+
+    /// Counts the call, and gives the answer to send when the token is wrong.
+    fn refusal(&self, headers: &HeaderMap) -> Option<Response> {
+        self.requests.fetch_add(1, Ordering::SeqCst);
+        let expected = format!("Bearer {TMDB_TOKEN}");
+        if headers.get("authorization").and_then(|v| v.to_str().ok()) == Some(expected.as_str()) {
+            return None;
+        }
+        Some(
+            (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({ "success": false, "status_code": 7, "status_message": "Invalid API key" })),
+            )
+                .into_response(),
+        )
+    }
+}
+
+pub(super) fn router(fake: TmdbFake) -> Router {
+    Router::new()
+        .route("/3/configuration", get(configuration))
+        .route("/3/search/{scope}", get(search))
+        .route("/3/movie/{id}", get(movie))
+        .route("/3/tv/{id}", get(series))
+        .route("/3/genre/{media_type}/list", get(genres))
+        .with_state(fake)
+}
+
+fn not_found() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        Json(json!({
+            "success": false,
+            "status_code": 34,
+            "status_message": "The resource you requested could not be found."
+        })),
+    )
+        .into_response()
+}
+
+async fn configuration(State(fake): State<TmdbFake>, headers: HeaderMap) -> Response {
+    if let Some(refusal) = fake.refusal(&headers) {
+        return refusal;
+    }
+    Json(json!({
+        "images": {
+            "base_url": "http://image.tmdb.org/t/p/",
+            "secure_base_url": "https://image.tmdb.org/t/p/",
+            "poster_sizes": ["w92", "w154", "w185", "w342", "w500", "w780", "original"]
+        },
+        "change_keys": []
+    }))
+    .into_response()
+}
+
+async fn search(
+    State(fake): State<TmdbFake>,
+    headers: HeaderMap,
+    Path(scope): Path<String>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(refusal) = fake.refusal(&headers) {
+        return refusal;
+    }
+    let scope = match scope.as_str() {
+        "multi" => None,
+        other => match MediaType::parse(other) {
+            Some(media_type) => Some(media_type),
+            None => return not_found(),
+        },
+    };
+    let text = params
+        .get("query")
+        .map(|q| q.trim().to_lowercase())
+        .unwrap_or_default();
+    let mut results: Vec<Value> = CATALOGUE
+        .iter()
+        .filter(|title| !text.is_empty() && scope.is_none_or(|s| s == title.media_type))
+        .filter(|title| title.matches(&text))
+        .map(|title| title.search_result(scope.is_none()))
+        .collect();
+    // A search on both kinds also returns people, which Askarr must leave out.
+    if scope.is_none() && !text.is_empty() && "keanu reeves".contains(&text) {
+        results.push(json!({
+            "id": 6384,
+            "media_type": "person",
+            "name": "Keanu Reeves",
+            "known_for_department": "Acting"
+        }));
+    }
+    let total = results.len();
+    Json(json!({ "page": 1, "results": results, "total_pages": 1, "total_results": total })).into_response()
+}
+
+fn details(fake: &TmdbFake, headers: &HeaderMap, media_type: MediaType, id: &str) -> Response {
+    if let Some(refusal) = fake.refusal(headers) {
+        return refusal;
+    }
+    match id.parse().ok().and_then(|id| titles::find(media_type, id)) {
+        Some(title) => Json(title.details()).into_response(),
+        None => not_found(),
+    }
+}
+
+async fn movie(State(fake): State<TmdbFake>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    details(&fake, &headers, MediaType::Movie, &id)
+}
+
+async fn series(State(fake): State<TmdbFake>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    details(&fake, &headers, MediaType::Tv, &id)
+}
+
+async fn genres(
+    State(fake): State<TmdbFake>,
+    headers: HeaderMap,
+    Path(media_type): Path<String>,
+) -> Response {
+    if let Some(refusal) = fake.refusal(&headers) {
+        return refusal;
+    }
+    let names = match MediaType::parse(&media_type) {
+        Some(MediaType::Movie) => MOVIE_GENRES,
+        Some(MediaType::Tv) => TV_GENRES,
+        None => return not_found(),
+    };
+    let genres: Vec<Value> = names
+        .iter()
+        .map(|(id, name)| json!({ "id": id, "name": name }))
+        .collect();
+    Json(json!({ "genres": genres })).into_response()
+}

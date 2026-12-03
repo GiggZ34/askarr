@@ -1,0 +1,645 @@
+//! State of a title in Radarr and Sonarr, and the addition
+//! (docs/conception/06-connecteurs.md, section 5).
+//!
+//! [`Library::add`] is the only code that writes to Radarr or Sonarr. It asks for a
+//! [`UserAction`], which only the HTTP routes can create: nothing else can add
+//! (docs/conception/02-architecture.md, "La frontière qui porte le garde-fou").
+
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use serde::Serialize;
+use serde_json::{Value, json};
+use thiserror::Error;
+use tokio::sync::Mutex;
+use utoipa::ToSchema;
+
+use crate::{
+    connectors::{
+        ConnectorError, Service,
+        arr::{ArrAddError, ArrClient, ArrKind, LibraryMovie, LibrarySeries, QueueRecord},
+        tmdb::MediaType,
+    },
+    http::UserAction,
+    settings::{RadarrSettings, SettingsError, SettingsStore, SonarrSettings, secret_names},
+};
+
+/// The whole library of a service is read at most this often.
+const SNAPSHOT_TTL: Duration = Duration::from_secs(60);
+/// A service that did not answer is asked again after this long.
+const FAILURE_TTL: Duration = Duration::from_secs(10);
+const BYTES_PER_GB: i64 = 1_000_000_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum LibraryStatus {
+    /// Not in the library: it can be added.
+    Absent,
+    /// A file is there. For a series, at least one episode.
+    Available,
+    Downloading,
+    /// In the library, with no file and no download yet.
+    Wanted,
+    /// Radarr or Sonarr is not configured or did not answer.
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryProgress {
+    /// Share of the download already received, from 0 to 100.
+    pub percent: Option<u8>,
+    /// Series: episodes with a file.
+    pub episodes_available: Option<i32>,
+    /// Series: episodes aired and monitored.
+    pub episodes_total: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct LibraryState {
+    pub status: LibraryStatus,
+    pub progress: Option<LibraryProgress>,
+}
+
+impl LibraryState {
+    fn plain(status: LibraryStatus) -> Self {
+        Self {
+            status,
+            progress: None,
+        }
+    }
+}
+
+/// What identifies a title in the library.
+#[derive(Debug, Clone, Copy)]
+pub struct TitleRef {
+    pub media_type: MediaType,
+    pub tmdb_id: i32,
+    /// Series: known from the detail of a title only.
+    pub tvdb_id: Option<i32>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct AddRequest {
+    pub title: TitleRef,
+    pub is_anime: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Added {
+    pub service: Service,
+    /// Identifier of the film or series in Radarr or Sonarr.
+    pub service_id: i32,
+}
+
+#[derive(Debug, Error)]
+pub enum AddError {
+    #[error("{0} is not configured")]
+    SettingMissing(String),
+    #[error("already in the library")]
+    AlreadyInLibrary,
+    #[error("not enough free space: {free_gb} GB free, {min_gb} GB required")]
+    NotEnoughDiskSpace { free_gb: u64, min_gb: u32 },
+    #[error(transparent)]
+    Connector(#[from] ConnectorError),
+    #[error(transparent)]
+    Settings(#[from] SettingsError),
+}
+
+/// Why a library could not be read. The titles of that service are then `unknown`.
+#[derive(Debug, Error)]
+enum ReadError {
+    #[error(transparent)]
+    Connector(#[from] ConnectorError),
+    #[error(transparent)]
+    Settings(#[from] SettingsError),
+}
+
+/// The service a kind of title is added to. An anime film goes to Radarr like any film.
+pub fn service_for(media_type: MediaType) -> Service {
+    match media_type {
+        MediaType::Movie => Service::Radarr,
+        MediaType::Tv => Service::Sonarr,
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Download {
+    size: f64,
+    left: f64,
+}
+
+impl Download {
+    fn percent(self) -> u8 {
+        if self.size <= 0.0 {
+            return 0;
+        }
+        ((self.size - self.left) / self.size * 100.0).clamp(0.0, 100.0) as u8
+    }
+}
+
+/// The library and the download queue of one service, indexed.
+#[derive(Debug, Default)]
+struct Snapshot {
+    /// By TMDB id.
+    movies: HashMap<i32, LibraryMovie>,
+    series: Vec<LibrarySeries>,
+    series_by_tmdb: HashMap<i32, usize>,
+    series_by_tvdb: HashMap<i32, usize>,
+    /// By the id of the film or series in the service.
+    downloads: HashMap<i32, Download>,
+}
+
+impl Snapshot {
+    fn of_radarr(movies: Vec<LibraryMovie>, queue: &[QueueRecord]) -> Self {
+        Self {
+            movies: movies.into_iter().map(|m| (m.tmdb_id, m)).collect(),
+            downloads: downloads(queue, |record| record.movie_id),
+            ..Self::default()
+        }
+    }
+
+    fn of_sonarr(series: Vec<LibrarySeries>, queue: &[QueueRecord]) -> Self {
+        let index = |id: fn(&LibrarySeries) -> i32| {
+            series
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| id(s) > 0)
+                .map(|(position, s)| (id(s), position))
+                .collect()
+        };
+        Self {
+            series_by_tmdb: index(|s| s.tmdb_id),
+            series_by_tvdb: index(|s| s.tvdb_id),
+            downloads: downloads(queue, |record| record.series_id),
+            series,
+            ..Self::default()
+        }
+    }
+
+    fn movie_state(&self, tmdb_id: i32) -> LibraryState {
+        let Some(movie) = self.movies.get(&tmdb_id) else {
+            return LibraryState::plain(LibraryStatus::Absent);
+        };
+        if movie.has_file {
+            return LibraryState::plain(LibraryStatus::Available);
+        }
+        match self.downloads.get(&movie.id) {
+            Some(download) => LibraryState {
+                status: LibraryStatus::Downloading,
+                progress: Some(LibraryProgress {
+                    percent: Some(download.percent()),
+                    episodes_available: None,
+                    episodes_total: None,
+                }),
+            },
+            None => LibraryState::plain(LibraryStatus::Wanted),
+        }
+    }
+
+    fn series_state(&self, tmdb_id: i32, tvdb_id: Option<i32>) -> LibraryState {
+        let position = self
+            .series_by_tmdb
+            .get(&tmdb_id)
+            .or_else(|| tvdb_id.and_then(|id| self.series_by_tvdb.get(&id)));
+        let Some(series) = position.and_then(|p| self.series.get(*p)) else {
+            return LibraryState::plain(LibraryStatus::Absent);
+        };
+        let download = self.downloads.get(&series.id);
+        let files = series.statistics.episode_file_count;
+        let status = if download.is_some() {
+            LibraryStatus::Downloading
+        } else if files > 0 {
+            LibraryStatus::Available
+        } else {
+            LibraryStatus::Wanted
+        };
+        LibraryState {
+            status,
+            progress: Some(LibraryProgress {
+                percent: download.map(|d| d.percent()),
+                episodes_available: Some(files),
+                episodes_total: Some(series.statistics.episode_count),
+            }),
+        }
+    }
+}
+
+/// Sums the downloads of each film or series: a series may download several episodes.
+fn downloads(queue: &[QueueRecord], id: impl Fn(&QueueRecord) -> Option<i32>) -> HashMap<i32, Download> {
+    let mut downloads: HashMap<i32, Download> = HashMap::new();
+    for record in queue {
+        if let Some(id) = id(record) {
+            let download = downloads.entry(id).or_default();
+            download.size += record.size;
+            download.left += record.sizeleft;
+        }
+    }
+    downloads
+}
+
+/// A snapshot and when it was taken. `None`: the service gave none.
+struct Slot {
+    at: Instant,
+    snapshot: Option<Arc<Snapshot>>,
+}
+
+pub struct Library {
+    settings: SettingsStore,
+    http: reqwest::Client,
+    radarr: Mutex<Option<Slot>>,
+    sonarr: Mutex<Option<Slot>>,
+    /// Held during an addition: one at a time.
+    adding: Mutex<()>,
+}
+
+impl Library {
+    pub fn new(settings: SettingsStore, http: reqwest::Client) -> Self {
+        Self {
+            settings,
+            http,
+            radarr: Mutex::new(None),
+            sonarr: Mutex::new(None),
+            adding: Mutex::new(()),
+        }
+    }
+
+    /// State of each title, in the same order. Reads each service at most once a minute.
+    pub async fn states(&self, titles: &[TitleRef]) -> Vec<LibraryState> {
+        let wanted = |media_type| titles.iter().any(|t| t.media_type == media_type);
+        let (radarr, sonarr) = tokio::join!(
+            async {
+                if wanted(MediaType::Movie) {
+                    self.snapshot(ArrKind::Radarr).await
+                } else {
+                    None
+                }
+            },
+            async {
+                if wanted(MediaType::Tv) {
+                    self.snapshot(ArrKind::Sonarr).await
+                } else {
+                    None
+                }
+            },
+        );
+        let unknown = || LibraryState::plain(LibraryStatus::Unknown);
+        titles
+            .iter()
+            .map(|title| match title.media_type {
+                MediaType::Movie => radarr
+                    .as_deref()
+                    .map_or_else(unknown, |s| s.movie_state(title.tmdb_id)),
+                MediaType::Tv => sonarr
+                    .as_deref()
+                    .map_or_else(unknown, |s| s.series_state(title.tmdb_id, title.tvdb_id)),
+            })
+            .collect()
+    }
+
+    pub async fn state(&self, title: TitleRef) -> LibraryState {
+        self.states(&[title])
+            .await
+            .pop()
+            .unwrap_or_else(|| LibraryState::plain(LibraryStatus::Unknown))
+    }
+
+    /// Forgets what was read from Radarr and Sonarr: after an addition or a settings
+    /// change, the next question reads them again.
+    pub async fn forget(&self) {
+        *self.radarr.lock().await = None;
+        *self.sonarr.lock().await = None;
+    }
+
+    async fn snapshot(&self, kind: ArrKind) -> Option<Arc<Snapshot>> {
+        let slot = match kind {
+            ArrKind::Radarr => &self.radarr,
+            ArrKind::Sonarr => &self.sonarr,
+        };
+        // The lock is held while reading, so that concurrent requests share one read.
+        let mut slot = slot.lock().await;
+        if let Some(current) = slot.as_ref() {
+            let ttl = if current.snapshot.is_some() {
+                SNAPSHOT_TTL
+            } else {
+                FAILURE_TTL
+            };
+            if current.at.elapsed() < ttl {
+                return current.snapshot.clone();
+            }
+        }
+        let snapshot = match self.read(kind).await {
+            Ok(snapshot) => snapshot.map(Arc::new),
+            Err(error) => {
+                tracing::warn!(service = kind.service().as_str(), %error, "could not read the library");
+                None
+            }
+        };
+        *slot = Some(Slot {
+            at: Instant::now(),
+            snapshot: snapshot.clone(),
+        });
+        snapshot
+    }
+
+    /// `None` when the service is not configured.
+    async fn read(&self, kind: ArrKind) -> Result<Option<Snapshot>, ReadError> {
+        let Some(client) = self.client(kind).await? else {
+            return Ok(None);
+        };
+        Ok(Some(match kind {
+            ArrKind::Radarr => {
+                let (movies, queue) = tokio::try_join!(client.movies(), client.queue())?;
+                Snapshot::of_radarr(movies, &queue)
+            }
+            ArrKind::Sonarr => {
+                let (series, queue) = tokio::try_join!(client.series(), client.queue())?;
+                Snapshot::of_sonarr(series, &queue)
+            }
+        }))
+    }
+
+    async fn client(&self, kind: ArrKind) -> Result<Option<ArrClient>, SettingsError> {
+        let (url, secret) = match kind {
+            ArrKind::Radarr => (
+                self.settings.load::<RadarrSettings>().await?.url,
+                secret_names::RADARR_API_KEY,
+            ),
+            ArrKind::Sonarr => (
+                self.settings.load::<SonarrSettings>().await?.url,
+                secret_names::SONARR_API_KEY,
+            ),
+        };
+        let (Some(url), Some(key)) = (url, self.settings.secret(secret).await?) else {
+            return Ok(None);
+        };
+        Ok(Some(ArrClient::new(self.http.clone(), kind, &url, &key)))
+    }
+
+    /// Adds a film to Radarr or the first season of a series to Sonarr, after checking
+    /// that it is not there yet and that the target folder has room.
+    pub async fn add(&self, _proof: UserAction, request: AddRequest) -> Result<Added, AddError> {
+        // One at a time: the second of two taps finds the title already there.
+        let _one_at_a_time = self.adding.lock().await;
+        let result = match request.title.media_type {
+            MediaType::Movie => self.add_movie(request).await,
+            MediaType::Tv => self.add_series(request).await,
+        };
+        // Also after a failure: a call that timed out may have gone through.
+        self.forget().await;
+        result
+    }
+
+    async fn add_movie(&self, request: AddRequest) -> Result<Added, AddError> {
+        let settings = self.settings.load::<RadarrSettings>().await?;
+        let client = self
+            .client(ArrKind::Radarr)
+            .await?
+            .ok_or_else(|| missing("Radarr"))?;
+        let profile = settings
+            .quality_profile_id
+            .ok_or_else(|| missing("Radarr quality profile"))?;
+        let folder = settings
+            .root_folder_path
+            .ok_or_else(|| missing("Radarr root folder"))?;
+
+        let tmdb_id = request.title.tmdb_id;
+        if !client.movies_by_tmdb(tmdb_id).await?.is_empty() {
+            return Err(AddError::AlreadyInLibrary);
+        }
+        let mut body = client.lookup_movie(tmdb_id).await?;
+        check_free_space(&client, ArrKind::Radarr, &folder, settings.min_free_space_gb).await?;
+        complete(
+            &mut body,
+            Service::Radarr,
+            json!({
+                "qualityProfileId": profile,
+                "rootFolderPath": folder,
+                "monitored": true,
+                "minimumAvailability": "released",
+                "addOptions": { "searchForMovie": true },
+            }),
+        )?;
+        let service_id = client.add(&body).await.map_err(|e| refused(e, Service::Radarr))?;
+        Ok(Added {
+            service: Service::Radarr,
+            service_id,
+        })
+    }
+
+    async fn add_series(&self, request: AddRequest) -> Result<Added, AddError> {
+        let settings = self.settings.load::<SonarrSettings>().await?;
+        let client = self
+            .client(ArrKind::Sonarr)
+            .await?
+            .ok_or_else(|| missing("Sonarr"))?;
+        // Anime have their own profile and folder when these are set.
+        let (profile, folder) = if request.is_anime {
+            (
+                settings.anime_quality_profile_id.or(settings.quality_profile_id),
+                settings.anime_root_folder_path.or(settings.root_folder_path),
+            )
+        } else {
+            (settings.quality_profile_id, settings.root_folder_path)
+        };
+        let profile = profile.ok_or_else(|| missing("Sonarr quality profile"))?;
+        let folder = folder.ok_or_else(|| missing("Sonarr root folder"))?;
+
+        // Sonarr converts the TMDB id to the TVDB id it works with.
+        let mut found = client
+            .lookup_series(&format!("tmdb:{}", request.title.tmdb_id))
+            .await?;
+        if found.is_empty()
+            && let Some(tvdb_id) = request.title.tvdb_id
+        {
+            found = client.lookup_series(&format!("tvdb:{tvdb_id}")).await?;
+        }
+        let mut body = found.into_iter().next().ok_or(ConnectorError::NotFound {
+            service: Service::Sonarr,
+        })?;
+        let tvdb_id = body
+            .get("tvdbId")
+            .and_then(Value::as_i64)
+            .and_then(|id| i32::try_from(id).ok())
+            .filter(|id| *id > 0)
+            .ok_or_else(|| ConnectorError::InvalidResponse {
+                service: Service::Sonarr,
+                detail: "the series has no TVDB id".into(),
+            })?;
+        if !client.series_by_tvdb(tvdb_id).await?.is_empty() {
+            return Err(AddError::AlreadyInLibrary);
+        }
+        check_free_space(&client, ArrKind::Sonarr, &folder, settings.min_free_space_gb).await?;
+        complete(
+            &mut body,
+            Service::Sonarr,
+            json!({
+                "qualityProfileId": profile,
+                "rootFolderPath": folder,
+                "monitored": true,
+                "seasonFolder": true,
+                "seriesType": if request.is_anime { "anime" } else { "standard" },
+                // Without this, Sonarr would monitor every season announced later.
+                "monitorNewItems": "none",
+                "addOptions": { "monitor": "firstSeason", "searchForMissingEpisodes": true },
+            }),
+        )?;
+        let service_id = client.add(&body).await.map_err(|e| refused(e, Service::Sonarr))?;
+        Ok(Added {
+            service: Service::Sonarr,
+            service_id,
+        })
+    }
+}
+
+fn missing(what: &str) -> AddError {
+    AddError::SettingMissing(what.to_owned())
+}
+
+fn refused(error: ArrAddError, service: Service) -> AddError {
+    match error {
+        ArrAddError::AlreadyExists => AddError::AlreadyInLibrary,
+        ArrAddError::Rejected(codes) => AddError::SettingMissing(format!(
+            "A quality profile and a root folder that {} accepts ({codes})",
+            service.display_name()
+        )),
+        ArrAddError::Connector(e) => AddError::Connector(e),
+    }
+}
+
+/// Writes Askarr's choices over the record the service gave for the title.
+fn complete(body: &mut Value, service: Service, choices: Value) -> Result<(), AddError> {
+    let (Value::Object(fields), Value::Object(choices)) = (body, choices) else {
+        return Err(ConnectorError::InvalidResponse {
+            service,
+            detail: "the lookup did not return an object".into(),
+        }
+        .into());
+    };
+    fields.extend(choices);
+    Ok(())
+}
+
+/// Refuses the addition when the target folder has less free space than the threshold.
+async fn check_free_space(
+    client: &ArrClient,
+    kind: ArrKind,
+    folder: &str,
+    min_gb: u32,
+) -> Result<(), AddError> {
+    let service = kind.service();
+    let same = |path: &str| path.trim_end_matches('/') == folder.trim_end_matches('/');
+    let target = client
+        .root_folders()
+        .await?
+        .into_iter()
+        .find(|f| same(&f.path))
+        .ok_or_else(|| missing(&format!("{} root folder {folder}", service.display_name())))?;
+    let free =
+        target
+            .free_space
+            .filter(|_| target.accessible)
+            .ok_or_else(|| ConnectorError::InvalidResponse {
+                service,
+                detail: format!("the root folder {folder} is not accessible"),
+            })?;
+    if free < i64::from(min_gb) * BYTES_PER_GB {
+        return Err(AddError::NotEnoughDiskSpace {
+            free_gb: u64::try_from(free / BYTES_PER_GB).unwrap_or(0),
+            min_gb,
+        });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::connectors::arr::SeriesStatistics;
+
+    fn movie(id: i32, tmdb_id: i32, has_file: bool) -> LibraryMovie {
+        LibraryMovie {
+            id,
+            tmdb_id,
+            has_file,
+        }
+    }
+
+    fn series(id: i32, tmdb_id: i32, tvdb_id: i32, files: i32, episodes: i32) -> LibrarySeries {
+        LibrarySeries {
+            id,
+            tvdb_id,
+            tmdb_id,
+            statistics: SeriesStatistics {
+                episode_file_count: files,
+                episode_count: episodes,
+            },
+        }
+    }
+
+    fn download(movie_id: Option<i32>, series_id: Option<i32>, size: f64, sizeleft: f64) -> QueueRecord {
+        QueueRecord {
+            movie_id,
+            series_id,
+            size,
+            sizeleft,
+        }
+    }
+
+    #[test]
+    fn a_film_is_absent_wanted_downloading_or_available() {
+        let snapshot = Snapshot::of_radarr(
+            vec![movie(1, 603, false), movie(2, 604, false), movie(3, 605, true)],
+            &[download(Some(2), None, 4000.0, 1000.0)],
+        );
+        assert_eq!(snapshot.movie_state(1).status, LibraryStatus::Absent);
+        assert_eq!(snapshot.movie_state(603).status, LibraryStatus::Wanted);
+        let downloading = snapshot.movie_state(604);
+        assert_eq!(downloading.status, LibraryStatus::Downloading);
+        assert_eq!(downloading.progress.unwrap().percent, Some(75));
+        assert_eq!(snapshot.movie_state(605).status, LibraryStatus::Available);
+    }
+
+    #[test]
+    fn a_series_is_found_by_either_id_and_counts_its_episodes() {
+        let snapshot = Snapshot::of_sonarr(
+            vec![series(7, 1396, 81189, 62, 62), series(8, 0, 76885, 0, 26)],
+            &[],
+        );
+        let available = snapshot.series_state(1396, None);
+        assert_eq!(available.status, LibraryStatus::Available);
+        let progress = available.progress.unwrap();
+        assert_eq!(
+            (progress.episodes_available, progress.episodes_total),
+            (Some(62), Some(62))
+        );
+        // Sonarr does not know the TMDB id of this one: the TVDB id finds it.
+        assert_eq!(snapshot.series_state(30991, None).status, LibraryStatus::Absent);
+        assert_eq!(
+            snapshot.series_state(30991, Some(76885)).status,
+            LibraryStatus::Wanted
+        );
+    }
+
+    #[test]
+    fn the_downloads_of_a_series_add_up() {
+        let snapshot = Snapshot::of_sonarr(
+            vec![series(7, 1396, 81189, 3, 7)],
+            &[
+                download(None, Some(7), 1000.0, 1000.0),
+                download(None, Some(7), 1000.0, 0.0),
+            ],
+        );
+        let state = snapshot.series_state(1396, None);
+        assert_eq!(state.status, LibraryStatus::Downloading);
+        assert_eq!(state.progress.unwrap().percent, Some(50));
+    }
+
+    #[test]
+    fn a_download_without_a_size_is_at_zero() {
+        assert_eq!(Download::default().percent(), 0);
+    }
+}

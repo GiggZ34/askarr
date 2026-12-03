@@ -86,6 +86,95 @@ pub mod setting {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
+pub mod title {
+    use sea_orm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
+    #[sea_orm(table_name = "titles")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub id: String,
+        /// `movie` or `tv`.
+        pub media_type: String,
+        pub tmdb_id: i32,
+        /// Series only: what Sonarr identifies them by.
+        pub tvdb_id: Option<i32>,
+        pub imdb_id: Option<String>,
+        /// In the language of the TMDB settings.
+        #[sea_orm(column_type = "Text")]
+        pub title: String,
+        #[sea_orm(column_type = "Text", nullable)]
+        pub original_title: Option<String>,
+        pub year: Option<i32>,
+        pub is_anime: bool,
+        /// JSON list of genre names.
+        #[sea_orm(column_type = "Text")]
+        pub genres: String,
+        pub runtime_minutes: Option<i32>,
+        pub seasons: Option<i32>,
+        pub episodes: Option<i32>,
+        #[sea_orm(column_type = "Double", nullable)]
+        pub tmdb_rating: Option<f64>,
+        pub poster_path: Option<String>,
+        #[sea_orm(column_type = "Text", nullable)]
+        pub overview: Option<String>,
+        pub fetched_at: DateTime,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
+pub mod tmdb_cache {
+    use sea_orm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "tmdb_cache")]
+    pub struct Model {
+        /// SHA-256 of the TMDB path and its parameters. Never holds the key.
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub key: String,
+        /// JSON of what Askarr keeps from the answer.
+        #[sea_orm(column_type = "Text")]
+        pub body: String,
+        pub expires_at: DateTime,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
+pub mod addition {
+    use sea_orm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "additions")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub id: String,
+        pub title_id: String,
+        /// Empty for an addition made by hand.
+        pub proposal_id: Option<String>,
+        /// `radarr` or `sonarr`.
+        pub service: String,
+        /// Identifier of the film or series in Radarr or Sonarr.
+        pub service_id: Option<i32>,
+        /// `added` or `failed`.
+        pub outcome: String,
+        pub error_code: Option<String>,
+        pub created_at: DateTime,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
 pub mod secret {
     use sea_orm::entity::prelude::*;
 

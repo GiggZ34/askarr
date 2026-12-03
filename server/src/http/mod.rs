@@ -5,6 +5,7 @@ pub mod openapi;
 pub mod pairing;
 pub mod settings;
 pub mod status;
+pub mod titles;
 
 use axum::{
     Router,
@@ -21,6 +22,17 @@ pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Oldest app version this server accepts. Raised only for a breaking change.
 pub const MIN_APP_VERSION: &str = "0.1.0";
 const MAX_BODY_BYTES: usize = 64 * 1024;
+
+/// Proof that an addition was asked by a tap of the user. Only the routes of this module
+/// can create one, and `Library::add` requires it: no other code, and no tool given to a
+/// model, can add a title (docs/conception/02-architecture.md, section 3).
+pub struct UserAction(());
+
+impl UserAction {
+    fn tap() -> Self {
+        Self(())
+    }
+}
 
 pub fn min_app_version() -> semver::Version {
     semver::Version::parse(MIN_APP_VERSION).unwrap_or_else(|_| unreachable!("valid constant"))
@@ -55,6 +67,12 @@ pub fn router(state: AppState) -> Router {
         .route("/connections/jellyfin/connect", post(settings::jellyfin_connect))
         .route("/connections/jellyfin", delete(settings::jellyfin_disconnect))
         .route("/server/status", get(status::server_status))
+        .route("/titles/search", get(titles::search))
+        .route("/titles/{media_type}/{tmdb_id}", get(titles::title_detail))
+        .route(
+            "/library/additions",
+            get(titles::list_additions).post(titles::add_title),
+        )
         .route_layer(from_fn_with_state(state.clone(), extract::require_device));
 
     Router::new()
