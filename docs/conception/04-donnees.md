@@ -177,6 +177,19 @@ Règles :
 - une fiche saisie à la main et retrouvée ensuite dans Jellyfin garde `source = 'manual'`
   et reçoit `jellyfin_item_id`.
 
+**La bibliothèque n'est pas stockée.** La liste des titres possédés est lue dans Radarr
+et Sonarr, par le même instantané d'une minute que l'état d'un titre, puis croisée avec
+`fiches` :
+
+- un titre possédé et jamais vu n'a pas de fiche ; elle se crée à la première note, au
+  premier avis ou à l'import Jellyfin ;
+- une fiche dont le titre n'est pas dans la bibliothèque (vu au cinéma, fichier supprimé
+  depuis) est un titre « vu ailleurs ». Elle n'est jamais supprimée d'office : retirer un
+  titre de Radarr ou de Sonarr ne touche ni à la note ni à l'avis ;
+- le titre, l'année et l'affiche affichés dans la liste viennent de Radarr et de Sonarr,
+  sans appel à TMDB pour chaque titre. **[À vérifier]** à l'étape 4 : l'adresse de
+  l'affiche dans leurs réponses.
+
 ### Recherche dans les avis (si RAG)
 
 ```sql

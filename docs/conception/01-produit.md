@@ -25,7 +25,8 @@ Dans le périmètre :
 - voir pour chaque titre s'il est absent, déjà disponible ou en cours de téléchargement ;
 - ajouter un titre dans Radarr ou Sonarr après confirmation ;
 - chercher et ajouter un titre à la main, sans l'agent ;
-- tenir une fiche par titre vu : note sur 10 et avis ;
+- parcourir sa bibliothèque, c'est-à-dire les titres présents dans Radarr et Sonarr ;
+- tenir une fiche par titre : note sur 10 et avis ;
 - importer l'historique de visionnage depuis Jellyfin ;
 - une recherche sémantique dans ses avis, optionnelle (RAG).
 
@@ -89,9 +90,19 @@ Un champ de recherche interroge TMDB par le serveur. Les résultats portent les 
 états et le même bouton « Ajouter » avec la même confirmation. Ce parcours fonctionne
 sans fournisseur de modèle.
 
-### 3.4 Fiches
+### 3.4 Bibliothèque et fiches
 
-- L'onglet « Fiches » liste les titres vus, filtrables par type, note et « sans note ».
+- L'onglet « Bibliothèque » liste les titres possédés : ceux de Radarr et de Sonarr,
+  qu'ils aient été vus ou non. Chaque titre porte son état (disponible, en cours,
+  attendu), son statut de visionnage lu dans Jellyfin (vu, en cours, pas encore vu) et sa
+  note s'il en a une.
+- La liste se filtre par type, par statut de visionnage, et par « noté » ou « sans note ».
+- La note et l'avis d'un titre forment sa **fiche**. Elle se remplit depuis la
+  bibliothèque ou depuis le détail d'un titre.
+- Le filtre « Vus ailleurs » montre les titres vus ou notés qui ne sont pas dans la
+  bibliothèque : vus au cinéma, ou dont le fichier a été supprimé depuis. Leur fiche est
+  gardée, pour que la note ne disparaisse pas avec le fichier et que l'agent continue
+  d'en tenir compte.
 - L'import Jellyfin crée des fiches sans note. Un bandeau propose de noter les derniers
   titres vus.
 - Une fiche se crée aussi à la main, depuis la recherche.
@@ -143,13 +154,14 @@ n'a pas besoin d'un écran propre.
 
 ## 4. Écrans
 
-Barre d'onglets : **Discussion**, **Recherche**, **Fiches**, **Réglages**.
+Barre d'onglets : **Discussion**, **Recherche**, **Bibliothèque**, **Réglages**.
 
 1. **Appairage** — adresse du serveur, code, puis assistant de connexion.
 2. **Discussion** — fil de la discussion courante, cartes de proposition dans le fil ;
    la liste des discussions s'ouvre depuis l'en-tête.
 3. **Recherche** — champ, résultats en cartes.
-4. **Fiches** — liste, puis fiche détaillée (note, avis, date de visionnage).
+4. **Bibliothèque** — titres possédés et « vus ailleurs », puis fiche détaillée (note,
+   avis, date de visionnage).
 5. **Détail d'un titre** — ouvert depuis une carte : résumé, distribution, état, fiche.
 6. **Réglages** — sections du tableau ci-dessus, dont l'écran **Serveur**.
 7. **À propos** — version de l'application et du serveur, licence, mention TMDB

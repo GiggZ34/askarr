@@ -263,11 +263,12 @@ Contrôles de `confirm`, dans l'ordre ; le premier qui échoue arrête tout :
 Une proposition ne porte qu'un identifiant : le client ne peut pas changer le titre, le
 profil ou le dossier au moment de confirmer.
 
-## 7. Fiches
+## 7. Bibliothèque et fiches
 
 | Méthode et chemin | Rôle |
 |---|---|
-| `GET /fiches?type=&rated=&sort=&page=` | Liste |
+| `GET /library?type=&watch=&rated=&sort=&page=` | Titres possédés, lus dans Radarr et Sonarr. Chacun porte son état, son statut de visionnage et sa fiche éventuelle. `watch` : `watched`, `in_progress` ou `unwatched` |
+| `GET /fiches?type=&rated=&owned=&sort=&page=` | Liste des fiches. `owned=false` rend les titres « vus ailleurs » : notés ou vus, mais absents de la bibliothèque |
 | `GET /fiches/{id}` | Détail |
 | `PUT /titles/{mediaType}/{tmdbId}/fiche` | Crée ou met à jour. Corps : `rating` (0 à 10 par pas de 0,5, ou `null`), `review`, `watchedAt` |
 | `DELETE /fiches/{id}` | Supprime |
