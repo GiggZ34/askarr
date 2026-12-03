@@ -26,7 +26,8 @@ export default function MainLayout() {
       }}
     >
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-      <Stack.Screen name="title/[mediaType]/[tmdbId]" options={{ title: '' }} />
+      {/* The page of a title runs under the status bar and draws its own back button. */}
+      <Stack.Screen name="title/[mediaType]/[tmdbId]" options={{ headerShown: false }} />
       <Stack.Screen name="journal" options={{ title: t('journal.title') }} />
       <Stack.Screen name="history" options={{ title: t('history.title') }} />
       <Stack.Screen name="provider/claude" options={{ title: t('provider.claude') }} />

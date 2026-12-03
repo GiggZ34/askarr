@@ -33,6 +33,7 @@ const keys = {
   search: (query: string, scope: SearchScope) => ['titles', 'search', query, scope] as const,
   title: (mediaType: Schemas['MediaType'], tmdbId: number) => ['titles', 'detail', mediaType, tmdbId] as const,
   additions: ['additions'] as const,
+  fiche: (id: string) => ['fiches', 'one', id] as const,
 };
 
 function isMoving(title: Schemas['Title']): boolean {
@@ -187,6 +188,43 @@ export function useTitle(mediaType: Schemas['MediaType'], tmdbId: number) {
     queryFn: () =>
       call((api) => api.GET('/api/v1/titles/{mediaType}/{tmdbId}', { params: { path: { mediaType, tmdbId } } })),
     refetchInterval: (current) => (current.state.data && isMoving(current.state.data) ? MOVING_REFRESH_MS : false),
+  });
+}
+
+/** The record of a title with its review. Nothing is asked while `id` is null. */
+export function useFiche(id: string | null) {
+  const call = useApiCall();
+  return useQuery({
+    queryKey: keys.fiche(id ?? ''),
+    queryFn: () => call((api) => api.GET('/api/v1/fiches/{id}', { params: { path: { id: id ?? '' } } })),
+    enabled: id !== null,
+  });
+}
+
+/** Writes the rating and the review of a title. Every field replaces the stored one. */
+export function useSaveFiche(mediaType: Schemas['MediaType'], tmdbId: number) {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Schemas['FicheBody']) =>
+      call((api) => api.PUT('/api/v1/titles/{mediaType}/{tmdbId}/fiche', { params: { path: { mediaType, tmdbId } }, body })),
+    onSuccess: (fiche) => {
+      queryClient.setQueryData(keys.fiche(fiche.id), fiche);
+      // Every list of titles shows the rating.
+      void queryClient.invalidateQueries({ queryKey: keys.titles });
+    },
+  });
+}
+
+export function useDeleteFiche() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => call((api) => api.DELETE('/api/v1/fiches/{id}', { params: { path: { id } } })),
+    onSuccess: (_, id) => {
+      queryClient.removeQueries({ queryKey: keys.fiche(id) });
+      void queryClient.invalidateQueries({ queryKey: keys.titles });
+    },
   });
 }
 
