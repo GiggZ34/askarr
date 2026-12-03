@@ -290,7 +290,6 @@ profil ou le dossier au moment de confirmer.
 | `PUT /titles/{mediaType}/{tmdbId}/fiche` | Crée ou met à jour. Corps : `rating` (entier de 1 à 10, ou `null`), `review`, `watchedAt` |
 | `DELETE /fiches/{id}` | Supprime |
 | `POST /jellyfin/sync` | Lance un import et attend sa fin. Rend `{ "created", "updated", "ignored", "lastSyncAt" }` : fiches créées, fiches mises à jour, éléments vus laissés de côté faute d'identifiant connu de TMDB. `422 setting_missing` si Jellyfin n'est pas connecté, `502 jellyfin_unauthorized` si le jeton n'est plus valable |
-| `GET /taste-profile` | Le profil de goûts tel que l'agent le reçoit |
 | `POST /rag/reindex` | Recalcule tous les vecteurs. `422 option_disabled` si le RAG n'est pas activé sur le serveur |
 
 `GET /library` rend `{ "items", "page", "totalPages", "total", "unread" }` :
@@ -310,7 +309,8 @@ profil ou le dossier au moment de confirmer.
 `GET /fiches?owned=false` : un titre dont le service ne répond pas n'est dans aucune des
 deux listes ; un service qui n'est pas réglé ne possède rien.
 
-`GET /taste-profile` montre à l'utilisateur exactement ce que l'agent lit sur lui.
+Le profil de goûts n'a pas de route : l'écran qui le montrait a été retiré le 2026-12-03.
+Il reste un outil de l'agent (`get_taste_profile`, voir [03-agent.md](03-agent.md)).
 
 ## 8. Évolution
 

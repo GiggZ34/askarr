@@ -206,11 +206,11 @@ et bornés, pour ne pas remplir le contexte du modèle.
 
 | Outil | Entrée | Sortie |
 |---|---|---|
-| `search_titles` | `mode` (`search`, `discover`, `similar`, `recommendations`), `query`, `media_type` (`movie`, `tv`, `any`), `genres`, `year_from`, `year_to`, `anime_only`, `max_runtime_minutes`, `similar_to` (`media_type` + `tmdb_id`), `sort`, `page` | Au plus 20 titres : `tmdb_id`, `media_type`, titre, année, genres, note et nombre de votes TMDB, résumé coupé à 300 caractères, `is_anime`, **état en bibliothèque**, **vu ou non**, **ma note** |
+| `search_titles` | `mode` (`search`, `discover`, `similar`, `recommendations`), `query`, `media_type` (`movie`, `tv`, `any`), `genres`, `year_from`, `year_to`, `anime_only`, `max_runtime_minutes`, `similar_to` (`media_type` + `tmdb_id`), `sort`, `page` | Au plus 20 titres : `tmdb_id`, `media_type`, titre, année, genres, note TMDB, résumé coupé à 300 caractères, `is_anime`, **état en bibliothèque** et, pour un titre qui a une fiche, `watch` (`watched` ou `in_progress`) et `my_rating` |
 | `get_title` | `media_type`, `tmdb_id` | Durée ou nombre de saisons et d'épisodes, statut, réalisation ou création, 5 premiers rôles, mots-clés, résumé complet, état, fiche si elle existe |
 | `check_library` | liste de `media_type` + `tmdb_id` (20 au plus) | Pour chacun : `absent`, `available`, `downloading` (avec pourcentage), `wanted` |
-| `get_taste_profile` | — | Résumé calculé : nombre de fiches, genres préférés et évités, 15 titres les mieux notés, 10 les moins bien notés, courts extraits d'avis |
-| `get_watch_history` | `limit` (50 au plus), `since`, `media_type` | Titres vus, du plus récent au plus ancien, avec date et note |
+| `get_taste_profile` | — | Résumé calculé : nombre de fiches et de notes, moyenne, 6 genres les mieux notés (moyenne de 7 ou plus) et 6 les moins bien notés (4 ou moins), parmi ceux qui ont au moins deux titres notés ; 15 titres les mieux notés (7 ou plus) et 10 les moins bien notés (4 ou moins), avec le début de l'avis (140 caractères) |
+| `get_watch_history` | `limit` (1 à 50, 20 par défaut), `since` (`AAAA-MM-JJ`), `media_type` | Titres vus, du plus récent au plus ancien, avec le jour, `watch`, la note et le nombre d'épisodes vus. Sans date de visionnage, le jour du dernier changement de la fiche sert de date |
 | `search_reviews` | `query`, `limit` (10 au plus) | Avis les plus proches du sens de la requête. **Déclaré seulement si le RAG est activé** |
 | `propose_titles` | `proposals` : 1 à 5 éléments `{ media_type, tmdb_id, reason }` | Accusé de réception, ou erreur expliquée |
 
