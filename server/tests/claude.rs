@@ -30,7 +30,7 @@ cat > "$dir/message"
 case "$*" in
   *"--resume gone"*) echo "No conversation found with session ID: gone" >&2; exit 1 ;;
 esac
-echo '{"type":"system","subtype":"init","session_id":"11111111-1111-4111-8111-111111111111","tools":["mcp__askarr__search_titles","mcp__askarr__get_title","mcp__askarr__check_library","mcp__askarr__propose_titles"]}'
+echo '{"type":"system","subtype":"init","session_id":"11111111-1111-4111-8111-111111111111","tools":["mcp__askarr__search_titles","mcp__askarr__get_title","mcp__askarr__check_library","mcp__askarr__get_taste_profile","mcp__askarr__get_watch_history","mcp__askarr__propose_titles"]}'
 echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed"}}'
 echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Bonjour "}}}'
 echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"vous."}}}'

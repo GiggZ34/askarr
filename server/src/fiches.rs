@@ -23,6 +23,7 @@ use crate::{
         self, Db,
         entities::{fiche, title},
     },
+    taste::Rated,
 };
 
 /// Records per page of a list.
@@ -90,6 +91,18 @@ pub struct FicheInput {
     pub rating: Option<i32>,
     pub review: Option<String>,
     pub watched_at: Option<DateTime<Utc>>,
+}
+
+/// A title of the watch history, as the agent reads it.
+#[derive(Debug, Clone)]
+pub struct Viewed {
+    pub title: TitleInfo,
+    pub status: WatchStatus,
+    /// When it was watched; when its record last changed if the date is not known.
+    pub date: DateTime<Utc>,
+    pub rating: Option<i32>,
+    /// Series: episodes watched so far.
+    pub episodes_watched: Option<i32>,
 }
 
 /// What the watch history says of a title.
@@ -344,6 +357,75 @@ impl Fiches {
         changed.updated_at = Set(now);
         changed.update(&self.db).await?;
         Ok(Recorded::Updated)
+    }
+
+    /// How many titles have a record.
+    pub async fn count(&self) -> Result<u64, FicheError> {
+        Ok(fiche::Entity::find().count(&self.db).await?)
+    }
+
+    /// Every rated title, for the taste profile.
+    pub async fn rated(&self) -> Result<Vec<Rated>, FicheError> {
+        let rows = fiche::Entity::find()
+            .filter(fiche::Column::Rating.is_not_null())
+            .all(&self.db)
+            .await?;
+        let titles = self.titles_of(&rows).await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| {
+                Some(Rated {
+                    title: catalog::stored_title(titles.get(&row.title_id)?)?,
+                    rating: row.rating?,
+                    review: row.review,
+                    updated_at: row.updated_at.and_utc(),
+                })
+            })
+            .collect())
+    }
+
+    /// The titles watched, the most recent first: those of one kind or of both, since a
+    /// day or since ever.
+    pub async fn watch_history(
+        &self,
+        media_type: Option<MediaType>,
+        since: Option<DateTime<Utc>>,
+        limit: usize,
+    ) -> Result<Vec<Viewed>, FicheError> {
+        let filter = FicheFilter {
+            media_type,
+            ..FicheFilter::default()
+        };
+        let rows = Self::selection(filter).all(&self.db).await?;
+        let titles = self.titles_of(&rows).await?;
+        let mut viewed: Vec<Viewed> = rows
+            .into_iter()
+            .filter_map(|row| {
+                Some(Viewed {
+                    title: catalog::stored_title(titles.get(&row.title_id)?)?,
+                    status: watch_status(&row),
+                    date: row.watched_at.unwrap_or(row.updated_at).and_utc(),
+                    rating: row.rating,
+                    episodes_watched: row.episodes_watched,
+                })
+            })
+            .filter(|viewed| since.is_none_or(|since| viewed.date >= since))
+            .collect();
+        // The dates are compared here: where a record has none, the day it changed
+        // stands for it, which the database cannot sort on the same way everywhere.
+        viewed.sort_by(|a, b| b.date.cmp(&a.date).then(a.title.tmdb_id.cmp(&b.title.tmdb_id)));
+        viewed.truncate(limit);
+        Ok(viewed)
+    }
+
+    async fn titles_of(&self, rows: &[fiche::Model]) -> Result<HashMap<String, title::Model>, FicheError> {
+        Ok(title::Entity::find()
+            .filter(title::Column::Id.is_in(rows.iter().map(|row| row.title_id.clone())))
+            .all(&self.db)
+            .await?
+            .into_iter()
+            .map(|title| (title.id.clone(), title))
+            .collect())
     }
 
     pub async fn get(&self, id: &str) -> Result<Fiche, FicheError> {

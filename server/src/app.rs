@@ -109,6 +109,7 @@ impl AppState {
             catalog.clone(),
             library.clone(),
             proposals.clone(),
+            fiches.clone(),
         ));
         let agent = Arc::new(Agent::new(
             db.clone(),
