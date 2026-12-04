@@ -216,7 +216,37 @@ la même façon. Le processus est tué, la réponse échoue avec `provider_unava
 conteneur reste la seconde barrière : Codex y tourne sous un utilisateur sans droit d'écriture hors
 de son dossier, sans accès au fichier de base ni à la clé de chiffrement.
 
-### 3.4 Faux fournisseur
+### 3.4 OpenRouter
+
+OpenRouter donne accès à des centaines de modèles par une seule API, payée à l'usage
+avec une clé. Aucun programme d'agent ne tourne sur le serveur : `OpenRouterBackend`
+parle lui-même à OpenRouter (`POST /chat/completions`, réponse lue au fil de l'eau).
+
+- **Déroulé d'un tour.** Askarr envoie les consignes, la discussion et ses outils ; le
+  modèle répond par du texte ou demande des outils ; Askarr les exécute lui-même (les
+  mêmes que pour les autres fournisseurs, sans passer par le point MCP) et renvoie leurs
+  résultats ; ainsi de suite jusqu'à une réponse sans demande d'outil. Les limites de
+  la section 8 s'appliquent. Comme aucun programme n'est lancé, il n'y a ni second
+  utilisateur ni dossier à isoler.
+- **Mémoire.** OpenRouter ne garde rien entre deux requêtes. Askarr garde en mémoire
+  les six derniers tours des soixante-quatre dernières discussions ; au-delà, ou après
+  un redémarrage, la discussion reprend avec le récapitulatif de la section 7.
+- **Modèles.** Seuls ceux qui savent utiliser des outils sont proposés
+  (`GET /models?supported_parameters=tools`, environ 380 le 2026-12-04). Le propriétaire
+  en retient au plus vingt ; l'application ne propose que ceux-là. Aucun modèle n'est
+  choisi d'office : le routage automatique d'OpenRouter peut tomber sur un modèle cher.
+  Un modèle dont le nom dépasse 64 caractères n'est pas proposé, une discussion ne
+  pouvant pas le garder.
+- **Connexion.** OpenRouter prévoit la connexion d'applications tierces (« OAuth
+  PKCE ») : l'application ouvre sa page, le propriétaire s'y identifie, la page lui
+  montre un code qu'il recolle dans l'application. Le serveur échange ce code, avec un
+  secret qu'il est seul à détenir, contre une clé qu'il garde chiffrée. Le propriétaire
+  peut aussi saisir une clé à la main. Se déconnecter fait oublier la clé au serveur ;
+  elle reste valable chez OpenRouter tant qu'il ne l'y supprime pas.
+- **Rien d'autre n'est envoyé.** Askarr ne joint ni adresse de site ni nom
+  d'application aux requêtes.
+
+### 3.5 Faux fournisseur
 
 `FakeBackend` rejoue un scénario écrit dans un fichier : suite d'appels d'outils et de
 morceaux de texte. Il appelle les vrais outils d'Askarr. Les tests et le développement de
@@ -346,6 +376,7 @@ survit à l'arrêt du serveur.
 | Fournisseur non connecté ou connexion expirée | `provider_not_connected` | Non : raccourci vers les réglages |
 | Limite du forfait ou de débit atteinte | `provider_rate_limited` | Oui, plus tard |
 | Le modèle refuse de répondre | `provider_refused` | Non |
+| Crédit épuisé chez le fournisseur (OpenRouter) | `provider_out_of_credit` | Non |
 | Programme d'agent absent ou planté | `provider_unavailable` | Oui |
 | Durée ou nombre de tours dépassé | `turn_limit_reached` | Oui |
 | Plafond du jour atteint | `daily_limit_reached` | Non |

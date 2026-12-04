@@ -1,4 +1,5 @@
-//! Fake TMDB, Radarr, Sonarr and Jellyfin for the development server and the tests.
+//! Fake TMDB, Radarr, Sonarr, Jellyfin and OpenRouter for the development server and
+//! the tests.
 //!
 //! They answer like the real services did on the test installation (versions and shapes
 //! from docs/conception/06-connecteurs.md), with made-up data. Nothing here needs an
@@ -7,6 +8,7 @@
 
 mod arr;
 mod jellyfin;
+pub mod openrouter;
 mod titles;
 mod tmdb;
 
@@ -21,6 +23,7 @@ use tokio::net::TcpListener;
 pub use self::{
     arr::ArrFake,
     jellyfin::{Ids, JellyfinFake},
+    openrouter::OpenRouterFake,
     tmdb::TmdbFake,
 };
 use crate::settings::{RadarrSettings, SettingsError, SettingsStore, SonarrSettings, secret_names};
@@ -55,10 +58,13 @@ pub struct FakeServices {
     pub radarr_url: String,
     pub sonarr_url: String,
     pub jellyfin_url: String,
+    /// Stands for `https://openrouter.ai/api/v1`.
+    pub openrouter_url: String,
     pub tmdb: TmdbFake,
     pub radarr: ArrFake,
     pub sonarr: ArrFake,
     pub jellyfin: JellyfinFake,
+    pub openrouter: OpenRouterFake,
 }
 
 /// Starts the four fakes on free local ports. They run until the process ends. A title
@@ -102,6 +108,7 @@ async fn start_fakes(simulate_downloads: bool) -> std::io::Result<FakeServices> 
         }
     }
     let jellyfin = JellyfinFake::default();
+    let openrouter = OpenRouterFake::default();
     if simulate_downloads {
         // What the development Jellyfin says was watched: two films, a series to the
         // end and one in progress.
@@ -116,10 +123,12 @@ async fn start_fakes(simulate_downloads: bool) -> std::io::Result<FakeServices> 
         radarr_url: spawn(arr::router(radarr.clone())).await?,
         sonarr_url: spawn(arr::router(sonarr.clone())).await?,
         jellyfin_url: spawn(jellyfin::router(jellyfin.clone())).await?,
+        openrouter_url: spawn(openrouter::router(openrouter.clone())).await?,
         tmdb,
         radarr,
         sonarr,
         jellyfin,
+        openrouter,
     })
 }
 

@@ -83,6 +83,8 @@ pub struct Config {
     pub claude_bin: String,
     /// Name or path of the Codex program.
     pub codex_bin: String,
+    /// OpenRouter's API. Changed only to try Askarr against a stand-in.
+    pub openrouter_base_url: String,
     /// Development mode: fake services and a fixed pairing code.
     pub dev: bool,
 }
@@ -104,6 +106,7 @@ impl std::fmt::Debug for Config {
             .field("rag", &self.rag)
             .field("claude_bin", &self.claude_bin)
             .field("codex_bin", &self.codex_bin)
+            .field("openrouter_base_url", &self.openrouter_base_url)
             .field("dev", &self.dev)
             .finish()
     }
@@ -144,6 +147,14 @@ impl Config {
             })?;
         }
 
+        let openrouter_base_url = get("ASKARR_OPENROUTER_BASE_URL")
+            .map(|url| url.trim_end_matches('/').to_owned())
+            .unwrap_or_else(|| crate::agent::openrouter::DEFAULT_BASE_URL.to_owned());
+        parse_http_url(&openrouter_base_url).map_err(|reason| ConfigError::Invalid {
+            name: "ASKARR_OPENROUTER_BASE_URL",
+            reason,
+        })?;
+
         Ok(Config {
             port,
             data_dir,
@@ -152,6 +163,7 @@ impl Config {
             secret_key: get("ASKARR_SECRET_KEY"),
             claude_bin: get("ASKARR_CLAUDE_BIN").unwrap_or_else(|| "claude".into()),
             codex_bin: get("ASKARR_CODEX_BIN").unwrap_or_else(|| "codex".into()),
+            openrouter_base_url,
             log_level: get("ASKARR_LOG_LEVEL").unwrap_or_else(|| "info".into()),
             trust_proxy: parse_bool("ASKARR_TRUST_PROXY", get("ASKARR_TRUST_PROXY"))?,
             rag: rag_from(&get)?,

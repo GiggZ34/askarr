@@ -4,7 +4,10 @@
 use std::{process::ExitCode, sync::Arc};
 
 use askarr::{
-    agent::{claude::ClaudeBackend, codex::CodexBackend, fake::FakeBackend, identity::AgentUser},
+    agent::{
+        claude::ClaudeBackend, codex::CodexBackend, fake::FakeBackend, identity::AgentUser,
+        openrouter::OpenRouterBackend,
+    },
     app::{self, AppState},
     auth::Auth,
     config::Config,
@@ -186,6 +189,18 @@ async fn serve(dev: bool, real_provider: bool, agent_user: AgentUser) -> Result<
             .run_as(agent_user),
         ));
     }
+    // OpenRouter is spoken to directly: no program, so nothing to run as another user.
+    // The development server talks to a fake one, unless the real providers are asked for.
+    let openrouter_url = match &fakes {
+        Some(fakes) if !real_provider => fakes.openrouter_url.clone(),
+        _ => state.config.openrouter_base_url.clone(),
+    };
+    state.agent.register(Arc::new(OpenRouterBackend::new(
+        state.settings.clone(),
+        askarr::connectors::http_client().map_err(|e| e.to_string())?,
+        &openrouter_url,
+        state.tools.clone(),
+    )));
     if let Some(fakes) = &fakes {
         devfakes::configure(&state.settings, fakes)
             .await
@@ -216,6 +231,12 @@ async fn serve(dev: bool, real_provider: bool, agent_user: AgentUser) -> Result<
             password = devfakes::JELLYFIN_PASSWORD,
             "fake Jellyfin, to try the sign-in from the app"
         );
+        if !real_provider {
+            tracing::info!(
+                code = devfakes::openrouter::SIGN_IN_CODE,
+                "fake OpenRouter: this code ends its sign-in from the app"
+            );
+        }
     }
     state.announce_pairing_code().await.map_err(|e| e.to_string())?;
 

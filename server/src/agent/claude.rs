@@ -585,6 +585,8 @@ impl AgentBackend for ClaudeBackend {
                 name: (*name).to_owned(),
                 description: Some((*description).to_owned()),
                 is_default: position == 0,
+                input_price_per_million: None,
+                output_price_per_million: None,
             })
             .collect();
         if !models.iter().any(|model| model.id == chosen) {
@@ -593,6 +595,8 @@ impl AgentBackend for ClaudeBackend {
                 id: chosen,
                 description: None,
                 is_default: false,
+                input_price_per_million: None,
+                output_price_per_million: None,
             });
         }
         Ok(models)

@@ -15,8 +15,8 @@ use crate::{
     connectors::{Service, arr::ArrKind},
     error::{ApiError, ApiResult, ErrorBody},
     settings::{
-        AgentSettings, ClaudeSettings, GeneralSettings, JellyfinSettings, OpenAiSettings, RadarrSettings,
-        Section, SettingsStore, SonarrSettings, TmdbSettings, secret_names,
+        AgentSettings, ClaudeSettings, GeneralSettings, JellyfinSettings, OpenAiSettings, OpenRouterSettings,
+        RadarrSettings, Section, SettingsStore, SonarrSettings, TmdbSettings, secret_names,
     },
 };
 
@@ -81,6 +81,15 @@ pub struct OpenAiView {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenRouterView {
+    #[serde(flatten)]
+    pub settings: OpenRouterSettings,
+    /// The key, obtained by the sign-in or entered by hand.
+    pub api_key: SecretState,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct SettingsView {
     pub general: GeneralSettings,
     pub tmdb: TmdbView,
@@ -90,12 +99,13 @@ pub struct SettingsView {
     pub agent: AgentSettings,
     pub claude: ClaudeView,
     pub openai: OpenAiView,
+    pub openrouter: OpenRouterView,
 }
 
 /// Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;
 /// `null` resets a field. For `tmdb`, `radarr` and `sonarr`, `apiKey` sets the key and
 /// `null` removes it; the same goes for `claude` and `openai`, whose key serves the
-/// `api_key` mode.
+/// `api_key` mode, and for `openrouter`.
 /// For `jellyfin`, only `syncIntervalHours` can be changed.
 /// `maxMovieSizeGb` and `maxSizePerHourGb` are written into Radarr and Sonarr, where
 /// they hold for every title; they are saved only once the service took them.
@@ -124,7 +134,10 @@ pub struct SettingsPatch {
     /// `claude`, `openai`: `subscription` or `api_key`.
     pub mode: Option<String>,
     /// `claude`, `openai`: model of the conversations that do not name one.
+    /// `openrouter`: one of `models`.
     pub default_model: Option<String>,
+    /// `openrouter`: the models kept among OpenRouter's, at most 20.
+    pub models: Option<Vec<String>>,
 }
 
 /// Jellyfin credentials. The password is used once and never stored.
@@ -169,6 +182,10 @@ async fn view(settings: &SettingsStore) -> ApiResult<SettingsView> {
             settings: settings.load().await?,
             api_key: is_set(secret_names::OPENAI_API_KEY).await?,
         },
+        openrouter: OpenRouterView {
+            settings: settings.load().await?,
+            api_key: is_set(secret_names::OPENROUTER_API_KEY).await?,
+        },
     })
 }
 
@@ -195,7 +212,7 @@ pub async fn get_settings(
 
 #[utoipa::path(
     patch, path = "/api/v1/settings/{section}", tag = "settings",
-    params(("section" = String, Path, description = "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent`, `claude` or `openai`")),
+    params(("section" = String, Path, description = "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent`, `claude`, `openai` or `openrouter`")),
     request_body = SettingsPatch,
     responses(
         (status = 200, body = SettingsView, description = "All settings after the change"),
@@ -221,6 +238,7 @@ pub async fn patch_section(
         "agent" => apply::<AgentSettings>(settings, patch).await?,
         "claude" => apply::<ClaudeSettings>(settings, patch).await?,
         "openai" => apply::<OpenAiSettings>(settings, patch).await?,
+        "openrouter" => apply::<OpenRouterSettings>(settings, patch).await?,
         _ => return Err(ApiError::not_found("Settings section")),
     }
     tracing::info!(section, device_id = %device.id, "settings changed");

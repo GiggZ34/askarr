@@ -671,6 +671,8 @@ impl CodexBackend {
                         .filter(|text| !text.is_empty())
                         .map(str::to_owned),
                     is_default: model["isDefault"] == true,
+                    input_price_per_million: None,
+                    output_price_per_million: None,
                 })
             })
             .collect())
@@ -753,7 +755,7 @@ impl AgentBackend for CodexBackend {
         }
         let state = LoginState::Pending {
             verification_url: verification_url.to_owned(),
-            user_code: user_code.to_owned(),
+            user_code: Some(user_code.to_owned()),
             expires_at: Utc::now() + LOGIN_TTL,
         };
 

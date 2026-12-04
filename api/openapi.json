@@ -1239,6 +1239,66 @@
         }
       }
     },
+    "/api/v1/providers/{provider}/catalogue": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "description": "Every model of a provider the owner can keep. For OpenRouter: its models that can use tools, the most used first, with their prices. For the others: the same as their models.",
+        "operationId": "catalogue",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "`claude`, `openai` or `openrouter`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelList"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`provider_not_available`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_unavailable`: the provider did not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/providers/{provider}/login": {
       "get": {
         "tags": [
@@ -1282,13 +1342,13 @@
         "tags": [
           "settings"
         ],
-        "description": "Starts a sign-in: gives a page of the provider and a code to enter there. The password never goes through Askarr. A sign-in already waiting is replaced.",
+        "description": "Starts a sign-in: gives a page of the provider, and for OpenAI a code to enter there. The password never goes through Askarr. A sign-in already waiting is replaced.",
         "operationId": "start_login",
         "parameters": [
           {
             "name": "provider",
             "in": "path",
-            "description": "`openai`",
+            "description": "`openai` or `openrouter`",
             "required": true,
             "schema": {
               "type": "string"
@@ -1358,18 +1418,81 @@
         }
       }
     },
+    "/api/v1/providers/{provider}/login/code": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "description": "Ends a sign-in with the code the provider's site showed. The server exchanges it for a key, which it keeps encrypted.",
+        "operationId": "finish_login",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "`openrouter`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "409": {
+            "description": "`login_not_waiting`: no sign-in is waiting, or it expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`login_code_refused`, `login_not_supported`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/providers/{provider}/logout": {
       "post": {
         "tags": [
           "settings"
         ],
-        "description": "Signs out of the subscription on the server.",
+        "description": "Signs out of the subscription on the server. For OpenRouter: forgets the key, which stays valid at OpenRouter until it is deleted there.",
         "operationId": "logout",
         "parameters": [
           {
             "name": "provider",
             "in": "path",
-            "description": "`openai`",
+            "description": "`openai` or `openrouter`",
             "required": true,
             "schema": {
               "type": "string"
@@ -1405,13 +1528,13 @@
         "tags": [
           "settings"
         ],
-        "description": "The models a provider offers, for the lists of the app. OpenAI's come from its program; Claude's are a fixed list.",
+        "description": "The models a provider offers, for the lists of the app. OpenAI's come from its program; Claude's are a fixed list; OpenRouter's are the ones the owner kept.",
         "operationId": "models",
         "parameters": [
           {
             "name": "provider",
             "in": "path",
-            "description": "`claude` or `openai`",
+            "description": "`claude`, `openai` or `openrouter`",
             "required": true,
             "schema": {
               "type": "string"
@@ -1604,7 +1727,7 @@
           {
             "name": "section",
             "in": "path",
-            "description": "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent`, `claude` or `openai`",
+            "description": "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent`, `claude`, `openai` or `openrouter`",
             "required": true,
             "schema": {
               "type": "string"
@@ -2854,6 +2977,19 @@
           }
         }
       },
+      "LoginCode": {
+        "type": "object",
+        "description": "The code the provider's site showed at the end of the sign-in.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "LoginStatus": {
         "type": "string",
         "enum": [
@@ -2892,14 +3028,14 @@
               "string",
               "null"
             ],
-            "description": "`pending`: the code to enter there."
+            "description": "`pending`: the code to enter on that page. Without one, the page shows a code\nto send to `POST /providers/{provider}/login/code`."
           },
           "verificationUrl": {
             "type": [
               "string",
               "null"
             ],
-            "description": "`pending`: the page of the provider where the code is entered."
+            "description": "`pending`: the page of the provider where the owner signs in."
           }
         }
       },
@@ -2995,12 +3131,28 @@
           "id": {
             "type": "string"
           },
+          "inputPricePerMillion": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "What a million tokens read by the model cost, in US dollars, when the provider\nbills by use and says its prices."
+          },
           "isDefault": {
             "type": "boolean",
             "description": "The one the provider itself would pick."
           },
           "name": {
             "type": "string"
+          },
+          "outputPricePerMillion": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The same for the tokens the model writes."
           }
         }
       },
@@ -3088,6 +3240,51 @@
               "apiKey": {
                 "$ref": "#/components/schemas/SecretState",
                 "description": "The key of the API key mode. A subscription has none: the owner signs in on\nOpenAI's site, with a code the app shows."
+              }
+            }
+          }
+        ]
+      },
+      "OpenRouterSettings": {
+        "type": "object",
+        "description": "OpenRouter, reached directly with a key. It has hundreds of models: the owner keeps\na few, which the app then offers.",
+        "properties": {
+          "defaultModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Model of the conversations that do not name one: one of `models`. Set to the\nfirst of them when it is missing or no longer kept.",
+            "default": null
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The models kept, in the order the app shows them.",
+            "example": [
+              "google/gemini-2.5-flash"
+            ],
+            "default": []
+          }
+        },
+        "additionalProperties": false
+      },
+      "OpenRouterView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/OpenRouterSettings"
+          },
+          {
+            "type": "object",
+            "required": [
+              "apiKey"
+            ],
+            "properties": {
+              "apiKey": {
+                "$ref": "#/components/schemas/SecretState",
+                "description": "The key, obtained by the sign-in or entered by hand."
               }
             }
           }
@@ -3271,7 +3468,8 @@
         "type": "string",
         "enum": [
           "claude",
-          "openai"
+          "openai",
+          "openrouter"
         ]
       },
       "ProviderMode": {
@@ -3314,7 +3512,8 @@
         "type": "object",
         "required": [
           "claude",
-          "openai"
+          "openai",
+          "openrouter"
         ],
         "properties": {
           "claude": {
@@ -3322,6 +3521,10 @@
           },
           "openai": {
             "$ref": "#/components/schemas/ProviderStatus"
+          },
+          "openrouter": {
+            "$ref": "#/components/schemas/ProviderStatus",
+            "description": "No program here: `installed` is always true. `connected` asks for a key and a\nmodel kept."
           }
         }
       },
@@ -3686,7 +3889,7 @@
       },
       "SettingsPatch": {
         "type": "object",
-        "description": "Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;\n`null` resets a field. For `tmdb`, `radarr` and `sonarr`, `apiKey` sets the key and\n`null` removes it; the same goes for `claude` and `openai`, whose key serves the\n`api_key` mode.\nFor `jellyfin`, only `syncIntervalHours` can be changed.\n`maxMovieSizeGb` and `maxSizePerHourGb` are written into Radarr and Sonarr, where\nthey hold for every title; they are saved only once the service took them.",
+        "description": "Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;\n`null` resets a field. For `tmdb`, `radarr` and `sonarr`, `apiKey` sets the key and\n`null` removes it; the same goes for `claude` and `openai`, whose key serves the\n`api_key` mode, and for `openrouter`.\nFor `jellyfin`, only `syncIntervalHours` can be changed.\n`maxMovieSizeGb` and `maxSizePerHourGb` are written into Radarr and Sonarr, where\nthey hold for every title; they are saved only once the service took them.",
         "properties": {
           "animeQualityProfileId": {
             "type": [
@@ -3728,7 +3931,7 @@
               "string",
               "null"
             ],
-            "description": "`claude`, `openai`: model of the conversations that do not name one."
+            "description": "`claude`, `openai`: model of the conversations that do not name one.\n`openrouter`: one of `models`."
           },
           "defaultProvider": {
             "type": [
@@ -3772,6 +3975,16 @@
               "null"
             ],
             "description": "`claude`, `openai`: `subscription` or `api_key`."
+          },
+          "models": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "`openrouter`: the models kept among OpenRouter's, at most 20."
           },
           "proposalTtlDays": {
             "type": [
@@ -3826,7 +4039,8 @@
           "jellyfin",
           "agent",
           "claude",
-          "openai"
+          "openai",
+          "openrouter"
         ],
         "properties": {
           "agent": {
@@ -3843,6 +4057,9 @@
           },
           "openai": {
             "$ref": "#/components/schemas/OpenAiView"
+          },
+          "openrouter": {
+            "$ref": "#/components/schemas/OpenRouterView"
           },
           "radarr": {
             "$ref": "#/components/schemas/RadarrView"

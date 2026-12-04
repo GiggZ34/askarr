@@ -440,6 +440,19 @@ séparément, ce que Sonarr applique aussitôt.
 Non essayé : le téléchargement d'un épisode sous la limite de Sonarr (aucune série sur
 ces installations).
 
+## OpenRouter
+
+Le 2026-12-04, côté serveur seulement.
+
+| Question | Réponse |
+|---|---|
+| La liste des modèles se lit-elle chez le vrai OpenRouter ? | **Oui**, sans clé : 379 modèles qui savent utiliser des outils, triés par usage, avec leurs prix ; nom le plus long : 50 caractères |
+| La page de connexion est-elle celle qu'OpenRouter documente ? | **Oui** pour sa forme (`/auth?code_challenge=…&code_challenge_method=S256&key_label=Askarr`) ; elle n'a pas été ouverte |
+| Un tour complet fonctionne-t-il ? | **Oui contre un faux OpenRouter** écrit d'après sa documentation : texte au fil de l'eau, appel d'outil reçu en morceaux, résultat renvoyé, propositions, jetons additionnés, erreurs distinguées |
+
+Non essayé : la connexion et un tour avec un vrai compte OpenRouter. Il faut le compte
+du propriétaire et son accord, l'usage étant facturé.
+
 ## Appels TMDB
 
 Tous les appels de [06-connecteurs.md](06-connecteurs.md) répondent avec le jeton de
