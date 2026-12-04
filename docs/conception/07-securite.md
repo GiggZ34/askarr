@@ -56,6 +56,14 @@ ni ajouter, ni lire un secret, ni écrire dans une fiche, ni joindre un autre se
 - **Durée** : jusqu'au retrait de l'appareil, ou 180 jours sans activité.
 - **Tous les téléphones perdus** : `askarr devices revoke --all`, puis `askarr pair`.
   Qui a la main sur le serveur a la main sur Askarr ; c'est voulu.
+- **Codes annulés** : cinq codes faux, d'où qu'ils viennent, annulent tous les codes en
+  cours. C'est ce qui empêche de deviner un code ; en contrepartie, quelqu'un sur le
+  réseau peut empêcher un appairage. Le serveur l'écrit alors dans ses journaux, et un
+  nouveau code se crée par `askarr pair` sur le serveur, que personne d'autre n'atteint.
+- **Le jeton ne va qu'au serveur qui l'a émis** : avant de l'envoyer, l'application
+  demande au serveur son identifiant (`GET /server`, sans jeton) et le compare à celui
+  de l'appairage. S'il a changé, elle n'envoie plus rien et demande un nouvel appairage.
+  Le contrôle est refait au plus une fois par minute.
 - **Pas de mot de passe** : il n'y a qu'un propriétaire, et le téléphone est déjà
   verrouillé. Un verrouillage de l'application par empreinte ou visage pourra s'ajouter.
 
@@ -197,13 +205,24 @@ déjà. Les points ci-dessous valent pour la publication publique, plus tard.
 ## 6. Dépendances et image
 
 - Versions figées par le fichier de verrouillage ; mises à jour par lots, avec les tests.
+- Ce qui entre dans l'image est figé et vérifié : images de base par empreinte, Claude
+  Code et Codex par la somme de contrôle publiée avec leur version. Les actions de
+  l'intégration continue sont figées par commit. Dependabot propose les mises à jour.
+- L'intégration continue contrôle aussi l'application : types, tests, et audit des
+  dépendances livrées (échec à partir d'une gravité haute).
 - L'image tourne sous un utilisateur sans privilège ; seul `/data` est inscriptible.
 - Les programmes d'agent n'ont pas accès en lecture à `/data/askarr.db` ni à
   `/data/secret.key` : ils tournent sous un second utilisateur du conteneur, qui ne
   possède que son dossier sous `/data/providers`. **[Vérifié]** dans l'image, pour
   Claude Code et pour Codex.
-- Les programmes d'agent ne reçoivent aucune variable `ASKARR_*` du serveur : la clé
-  maîtresse et l'adresse de la base peuvent s'y trouver.
+- Les programmes d'agent ne reçoivent de l'environnement du serveur qu'une courte liste :
+  chemins, langue, fuseau, certificats, proxy, et les réglages que l'image leur
+  destine. Ni les variables `ASKARR_*`, ni ce que le propriétaire a pu poser à côté (un
+  mot de passe de base, une clé).
+- L'adresse de connexion que donne Codex n'est transmise à l'application que si elle
+  est en HTTPS ; l'application n'ouvre que des pages en HTTPS.
+- Le jeton d'un tour est retiré à la fin du tour, même si le tour plante ; les fichiers
+  d'un tour interrompu par un arrêt du serveur sont effacés au démarrage suivant.
 - Pour lancer et interrompre un programme sous ce second utilisateur, le binaire du
   serveur porte trois capacités Linux (`cap_setuid`, `cap_setgid`, `cap_kill`), en mode
   « permises » seulement : il les active lui-même au démarrage. Si le conteneur les lui
