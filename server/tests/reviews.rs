@@ -202,7 +202,7 @@ async fn reviews_are_found_by_their_meaning() {
     // What leaves the server: the title, the year, the genres, the rating, the review.
     let sent = setup.sent().await;
     assert_eq!(sent.len(), 1, "one call for the three reviews");
-    assert_eq!(sent[0]["model"], "voyage-3.5");
+    assert_eq!(sent[0]["model"], "voyage-4");
     assert_eq!(sent[0]["input_type"], "document");
     let texts: Vec<&str> = sent[0]["input"]
         .as_array()
@@ -239,7 +239,7 @@ async fn reviews_are_found_by_their_meaning() {
     assert_eq!(option["error"], Value::Null);
     assert_eq!(
         option["details"],
-        json!({ "provider": "voyage", "model": "voyage-3.5", "indexedReviews": 3, "pendingReviews": 0 })
+        json!({ "provider": "voyage", "model": "voyage-4", "indexedReviews": 3, "pendingReviews": 0 })
     );
 }
 
