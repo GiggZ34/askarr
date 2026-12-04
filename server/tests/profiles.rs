@@ -111,6 +111,30 @@ async fn a_phone_paired_with_a_code_is_the_owners() {
 }
 
 #[tokio::test]
+async fn an_owner_linked_before_profiles_takes_the_name_at_start() {
+    let (app, owner) = ready().await;
+    // As the migration leaves it: Jellyfin linked, the owner's profile without a name.
+    app.state.profiles.name_owner("").await.expect("unnamed");
+    let me = app.get("/api/v1/me", &owner).await;
+    assert_eq!(me.body["profile"]["name"], "");
+
+    // The server starts again on the same data.
+    let again = askarr::app::AppState::build(app.state.config.clone(), app.fakes.tmdb_base_url.clone())
+        .await
+        .expect("second start");
+    let me = app.get("/api/v1/me", &owner).await;
+    assert_eq!(me.body["profile"]["name"], devfakes::JELLYFIN_USER);
+
+    // A name already there is kept.
+    again.profiles.name_owner("Alex").await.expect("named");
+    askarr::app::AppState::build(app.state.config.clone(), app.fakes.tmdb_base_url.clone())
+        .await
+        .expect("third start");
+    let me = app.get("/api/v1/me", &owner).await;
+    assert_eq!(me.body["profile"]["name"], "Alex");
+}
+
+#[tokio::test]
 async fn a_person_signs_in_with_their_jellyfin_account() {
     let (app, owner) = ready().await;
     // The owner's profile took the name of the account they linked.

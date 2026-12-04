@@ -29,7 +29,7 @@ use crate::{
     proposals::Proposals,
     reviews_index::ReviewsIndex,
     secrets::{CryptoError, MasterKey},
-    settings::SettingsStore,
+    settings::{JellyfinSettings, SettingsStore},
     sources::Sources,
     store::{self, DatabaseKind, Db, entities::server_identity},
     tools::{self, ToolBox},
@@ -151,6 +151,15 @@ impl AppState {
         // The titles of the lists are checked at the indexers one by one, in the background.
         tokio::spawn(sources.clone().run());
         let profiles = Profiles::new(db.clone());
+        // Jellyfin linked before profiles existed: the owner's profile takes that name.
+        match settings.load::<JellyfinSettings>().await {
+            Ok(linked) => {
+                if let Some(name) = &linked.user_name {
+                    profiles.name_owner_if_unnamed(name).await?;
+                }
+            }
+            Err(error) => tracing::warn!(%error, "Jellyfin settings unreadable at start"),
+        }
         Ok(Self(Arc::new(AppInner {
             auth: Auth::new(db.clone(), config.dev),
             library,
