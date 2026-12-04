@@ -1,16 +1,21 @@
-import type { ReactNode } from 'react';
+import { type ComponentRef, type ReactNode, type RefObject, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
+  type StyleProp,
   StyleSheet,
   Switch,
   Text,
   TextInput,
   type TextInputProps,
   View,
+  type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -26,6 +31,9 @@ export type Tone = 'info' | 'success' | 'warning' | 'error';
 function toneColor(colors: Colors, tone: Tone): string {
   return { info: colors.muted, success: colors.success, warning: colors.warning, error: colors.danger }[tone];
 }
+
+/** Room left under the last thing of a page. */
+const SCREEN_END = spacing.xl * 2;
 
 /**
  * Scrolling page with the standard margins.
@@ -48,13 +56,28 @@ export function Screen({
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const scroll = useRef<Page>(null);
+  const offset = useRef(0);
+  useFocusedFieldInView(scroll, offset);
   return (
-    <View style={[styles.flex, { backgroundColor: colors.background }]}>
+    <AboveKeyboard style={{ backgroundColor: colors.background }}>
       <ScrollView
+        ref={scroll}
         style={styles.flex}
-        contentContainerStyle={[styles.screen, inset && { paddingTop: insets.top + spacing.xl }]}
+        onScroll={(event) => {
+          offset.current = event.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={32}
+        contentContainerStyle={[
+          styles.screen,
+          inset && { paddingTop: insets.top + spacing.xl },
+          // Android draws the page under its navigation bar: the end of the page clears it.
+          Platform.OS === 'android' && { paddingBottom: SCREEN_END + insets.bottom },
+        ]}
         // With `inset` the top margin is set here; letting iOS add its own would double it.
         contentInsetAdjustmentBehavior={inset ? 'never' : 'automatic'}
+        // iOS: the end of the page can be scrolled above the keyboard.
+        automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         refreshControl={
           onRefresh ? (
@@ -65,7 +88,55 @@ export function Screen({
         {children}
       </ScrollView>
       {footer ? <View style={[styles.footerBar, { paddingBottom: insets.bottom + spacing.l }]}>{footer}</View> : null}
-    </View>
+    </AboveKeyboard>
+  );
+}
+
+type Page = ComponentRef<typeof ScrollView>;
+
+/** Room kept between the field being typed in, with its hint, and the keyboard. */
+const FIELD_ROOM = 48;
+
+/**
+ * Android: once the keyboard is open, brings the field being typed in wholly above it.
+ * The page already ends above the keyboard, but nothing scrolls it to the field. iOS
+ * does this itself.
+ */
+function useFocusedFieldInView(scroll: RefObject<Page | null>, offset: RefObject<number>) {
+  useEffect(() => {
+    if (Platform.OS !== 'android') return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const shown = Keyboard.addListener('keyboardDidShow', () => {
+      // After the page has taken its new height.
+      timer = setTimeout(() => {
+        const field = TextInput.State.currentlyFocusedInput();
+        const page = scroll.current;
+        if (!field || !page) return;
+        page.measureInWindow((_x, pageTop, _width, pageHeight) => {
+          field.measureInWindow((_fieldX, fieldTop, _fieldWidth, fieldHeight) => {
+            const hidden = fieldTop + fieldHeight + FIELD_ROOM - (pageTop + pageHeight);
+            if (hidden > 0) page.scrollTo({ y: offset.current + hidden, animated: true });
+          });
+        });
+      }, 80);
+    });
+    return () => {
+      shown.remove();
+      clearTimeout(timer);
+    };
+  }, [scroll, offset]);
+}
+
+/**
+ * Fills the screen and, on Android, ends above the keyboard: there the window no longer
+ * shrinks when the keyboard opens, so what is at the bottom would stay under it. On iOS
+ * the scroll views make room for the keyboard themselves.
+ */
+export function AboveKeyboard({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  return (
+    <KeyboardAvoidingView style={[styles.flex, style]} behavior={Platform.OS === 'android' ? 'padding' : undefined}>
+      {children}
+    </KeyboardAvoidingView>
   );
 }
 
@@ -522,7 +593,7 @@ export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => v
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  screen: { padding: spacing.l, gap: 20, paddingBottom: spacing.xl * 2 },
+  screen: { padding: spacing.l, gap: 20, paddingBottom: SCREEN_END },
   footerBar: { paddingHorizontal: spacing.l, paddingTop: spacing.m, gap: spacing.l },
   title: { fontFamily: fonts.title, letterSpacing: -0.8 },
   section: { gap: spacing.s },

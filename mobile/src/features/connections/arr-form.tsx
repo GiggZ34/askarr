@@ -30,20 +30,22 @@ function ArrFields({ service, stored }: { service: ArrService; stored: ArrView }
   const sizeField = service === 'radarr' ? 'maxMovieSizeGb' : 'maxSizePerHourGb';
   const [maxSize, setMaxSize] = useState(formatSize(stored[sizeField], i18n.language));
   const [maxSizeRefused, setMaxSizeRefused] = useState(false);
+  // A server older than the app does not know size limits: it sends none, not even an empty one.
+  const sizeKnown = stored[sizeField] !== undefined;
   const test = useTestConnection(service);
   const save = usePatchSettings(service);
   const configured = Boolean(stored.url) && stored.apiKey.isSet;
 
   const saveConnection = () => {
     const threshold = Number.parseInt(minFreeSpace, 10);
-    const size = parseSize(maxSize);
+    const size = sizeKnown ? parseSize(maxSize) : null;
     setMaxSizeRefused(size === undefined);
     if (size === undefined) return;
     save.mutate({
       url: url.trim() === '' ? null : url.trim(),
       ...(apiKey ? { apiKey } : {}),
       ...(Number.isNaN(threshold) ? {} : { minFreeSpaceGb: threshold }),
-      [sizeField]: size,
+      ...(sizeKnown ? { [sizeField]: size } : {}),
     });
   };
 
@@ -71,14 +73,16 @@ function ArrFields({ service, stored }: { service: ArrService; stored: ArrView }
           keyboardType="number-pad"
           hint={t('connection.minFreeSpaceHint')}
         />
-        <Field
-          label={t(service === 'radarr' ? 'connection.maxMovieSize' : 'connection.maxSizePerHour')}
-          value={maxSize}
-          onChangeText={setMaxSize}
-          keyboardType="decimal-pad"
-          hint={t(service === 'radarr' ? 'connection.maxMovieSizeHint' : 'connection.maxSizePerHourHint')}
-          error={maxSizeRefused ? t('connection.maxSizeInvalid') : undefined}
-        />
+        {sizeKnown ? (
+          <Field
+            label={t(service === 'radarr' ? 'connection.maxMovieSize' : 'connection.maxSizePerHour')}
+            value={maxSize}
+            onChangeText={setMaxSize}
+            keyboardType="decimal-pad"
+            hint={t(service === 'radarr' ? 'connection.maxMovieSizeHint' : 'connection.maxSizePerHourHint')}
+            error={maxSizeRefused ? t('connection.maxSizeInvalid') : undefined}
+          />
+        ) : null}
         <ButtonRow>
           <Button
             title={t('common.test')}
