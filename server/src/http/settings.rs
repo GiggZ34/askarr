@@ -15,8 +15,8 @@ use crate::{
     connectors::{Service, arr::ArrKind},
     error::{ApiError, ApiResult, ErrorBody},
     settings::{
-        AgentSettings, ClaudeSettings, GeneralSettings, JellyfinSettings, RadarrSettings, Section,
-        SettingsStore, SonarrSettings, TmdbSettings, secret_names,
+        AgentSettings, ClaudeSettings, GeneralSettings, JellyfinSettings, OpenAiSettings, RadarrSettings,
+        Section, SettingsStore, SonarrSettings, TmdbSettings, secret_names,
     },
 };
 
@@ -71,6 +71,16 @@ pub struct ClaudeView {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenAiView {
+    #[serde(flatten)]
+    pub settings: OpenAiSettings,
+    /// The key of the API key mode. A subscription has none: the owner signs in on
+    /// OpenAI's site, with a code the app shows.
+    pub api_key: SecretState,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct SettingsView {
     pub general: GeneralSettings,
     pub tmdb: TmdbView,
@@ -79,11 +89,13 @@ pub struct SettingsView {
     pub jellyfin: JellyfinView,
     pub agent: AgentSettings,
     pub claude: ClaudeView,
+    pub openai: OpenAiView,
 }
 
 /// Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;
 /// `null` resets a field. For `tmdb`, `radarr` and `sonarr`, `apiKey` sets the key and
-/// `null` removes it; the same goes for `claude`, whose key serves the `api_key` mode.
+/// `null` removes it; the same goes for `claude` and `openai`, whose key serves the
+/// `api_key` mode.
 /// For `jellyfin`, only `syncIntervalHours` can be changed.
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -103,9 +115,9 @@ pub struct SettingsPatch {
     pub min_free_space_gb: Option<u32>,
     pub sync_interval_hours: Option<u32>,
     pub default_provider: Option<String>,
-    /// `claude`: `subscription` or `api_key`.
+    /// `claude`, `openai`: `subscription` or `api_key`.
     pub mode: Option<String>,
-    /// `claude`: model of the conversations that do not name one.
+    /// `claude`, `openai`: model of the conversations that do not name one.
     pub default_model: Option<String>,
 }
 
@@ -147,6 +159,10 @@ async fn view(settings: &SettingsStore) -> ApiResult<SettingsView> {
             settings: settings.load().await?,
             api_key: is_set(secret_names::CLAUDE_API_KEY).await?,
         },
+        openai: OpenAiView {
+            settings: settings.load().await?,
+            api_key: is_set(secret_names::OPENAI_API_KEY).await?,
+        },
     })
 }
 
@@ -173,7 +189,7 @@ pub async fn get_settings(
 
 #[utoipa::path(
     patch, path = "/api/v1/settings/{section}", tag = "settings",
-    params(("section" = String, Path, description = "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent` or `claude`")),
+    params(("section" = String, Path, description = "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent`, `claude` or `openai`")),
     request_body = SettingsPatch,
     responses(
         (status = 200, body = SettingsView, description = "All settings after the change"),
@@ -196,6 +212,7 @@ pub async fn patch_section(
         "jellyfin" => apply::<JellyfinSettings>(settings, patch).await?,
         "agent" => apply::<AgentSettings>(settings, patch).await?,
         "claude" => apply::<ClaudeSettings>(settings, patch).await?,
+        "openai" => apply::<OpenAiSettings>(settings, patch).await?,
         _ => return Err(ApiError::not_found("Settings section")),
     }
     tracing::info!(section, device_id = %device.id, "settings changed");

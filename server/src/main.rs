@@ -4,7 +4,7 @@
 use std::{process::ExitCode, sync::Arc};
 
 use askarr::{
-    agent::{claude::ClaudeBackend, fake::FakeBackend},
+    agent::{claude::ClaudeBackend, codex::CodexBackend, fake::FakeBackend},
     app::{self, AppState},
     auth::Auth,
     config::Config,
@@ -139,6 +139,11 @@ async fn serve(dev: bool, real_provider: bool) -> Result<(), String> {
         state.agent.register(Arc::new(ClaudeBackend::new(
             state.settings.clone(),
             state.config.claude_bin.clone(),
+            &state.config.data_dir,
+        )));
+        state.agent.register(Arc::new(CodexBackend::new(
+            state.settings.clone(),
+            state.config.codex_bin.clone(),
             &state.config.data_dir,
         )));
     }

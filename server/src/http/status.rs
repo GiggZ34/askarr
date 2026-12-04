@@ -107,8 +107,8 @@ pub async fn server_status(
         },
         services,
         providers: Providers {
-            claude: claude_status(&state).await,
-            openai: provider("codex"),
+            claude: provider_status(&state, ProviderId::Claude, "claude").await,
+            openai: provider_status(&state, ProviderId::Openai, "codex").await,
         },
         options: vec![rag_option(&state.config.rag)],
         limits: Limits {
@@ -118,17 +118,17 @@ pub async fn server_status(
     }))
 }
 
-/// What the Claude program says of itself. Before it is wired (development server with
-/// the fake provider aside), only its presence is known.
-async fn claude_status(state: &AppState) -> ProviderStatus {
-    match state.agent.provider_status(ProviderId::Claude).await {
+/// What the program of a provider says of itself. Before it is wired (development server
+/// with the fake provider aside), only its presence is known.
+async fn provider_status(state: &AppState, id: ProviderId, binary: &str) -> ProviderStatus {
+    match state.agent.provider_status(id).await {
         Some((status, default_model)) => ProviderStatus {
             installed: status.installed,
             connected: status.connected,
             mode: Some(status.mode.as_str().to_owned()),
             default_model: Some(default_model),
         },
-        None => provider("claude"),
+        None => provider(binary),
     }
 }
 

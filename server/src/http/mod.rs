@@ -8,6 +8,7 @@ pub mod library;
 pub mod openapi;
 pub mod pairing;
 pub mod proposals;
+pub mod providers;
 pub mod settings;
 pub mod status;
 pub mod titles;
@@ -72,6 +73,14 @@ pub fn router(state: AppState) -> Router {
         .route("/connections/jellyfin/connect", post(settings::jellyfin_connect))
         .route("/connections/jellyfin", delete(settings::jellyfin_disconnect))
         .route("/server/status", get(status::server_status))
+        .route("/providers/{provider}/models", get(providers::models))
+        .route(
+            "/providers/{provider}/login",
+            get(providers::login_state)
+                .post(providers::start_login)
+                .delete(providers::cancel_login),
+        )
+        .route("/providers/{provider}/logout", post(providers::logout))
         .route("/titles/search", get(titles::search))
         .route("/titles/{media_type}/{tmdb_id}", get(titles::title_detail))
         .route("/titles/{media_type}/{tmdb_id}/fiche", put(fiches::put_fiche))

@@ -1239,6 +1239,227 @@
         }
       }
     },
+    "/api/v1/providers/{provider}/login": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "description": "Where the sign-in started from the app stands. Once it is `none` again, the status of the server says whether the provider is connected.",
+        "operationId": "login_state",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "`claude` or `openai`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginView"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "description": "Starts a sign-in: gives a page of the provider and a code to enter there. The password never goes through Askarr. A sign-in already waiting is replaced.",
+        "operationId": "start_login",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "`openai`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`login_not_supported` (Claude), `provider_not_available`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "settings"
+        ],
+        "description": "Gives up the sign-in that is waiting.",
+        "operationId": "cancel_login",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "`claude` or `openai`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/providers/{provider}/logout": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "description": "Signs out of the subscription on the server.",
+        "operationId": "logout",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "`openai`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "422": {
+            "description": "`login_not_supported` (Claude)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/providers/{provider}/models": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "description": "The models a provider offers, for the lists of the app. OpenAI's come from its program; Claude's are a fixed list.",
+        "operationId": "models",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "`claude` or `openai`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelList"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`provider_not_available`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_unavailable`: the program did not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/server": {
       "get": {
         "tags": [
@@ -1343,7 +1564,7 @@
           {
             "name": "section",
             "in": "path",
-            "description": "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent` or `claude`",
+            "description": "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent`, `claude` or `openai`",
             "required": true,
             "schema": {
               "type": "string"
@@ -2573,6 +2794,55 @@
           }
         }
       },
+      "LoginStatus": {
+        "type": "string",
+        "enum": [
+          "none",
+          "pending",
+          "failed"
+        ]
+      },
+      "LoginView": {
+        "type": "object",
+        "description": "Where a sign-in started from the app stands.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`failed`: what the provider's program said, in English, for the logs."
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "`pending`: until when the code can be used."
+          },
+          "status": {
+            "$ref": "#/components/schemas/LoginStatus"
+          },
+          "userCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`pending`: the code to enter there."
+          },
+          "verificationUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`pending`: the page of the provider where the code is entered."
+          }
+        }
+      },
       "MediaType": {
         "type": "string",
         "description": "TMDB's two kinds of titles. A film goes to Radarr, a series to Sonarr.",
@@ -2647,6 +2917,47 @@
           "error"
         ]
       },
+      "ModelChoice": {
+        "type": "object",
+        "description": "A model a provider offers, for the lists of the app.",
+        "required": [
+          "id",
+          "name",
+          "isDefault"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean",
+            "description": "The one the provider itself would pick."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ModelList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelChoice"
+            }
+          }
+        }
+      },
       "NewConversation": {
         "type": "object",
         "properties": {
@@ -2682,6 +2993,45 @@
           }
         },
         "additionalProperties": false
+      },
+      "OpenAiSettings": {
+        "type": "object",
+        "description": "How OpenAI is reached, through the Codex program.",
+        "properties": {
+          "defaultModel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Model of the conversations that do not name one. Empty: the one the program\npicks itself, which follows its versions.",
+            "default": null,
+            "example": "gpt-6.2-sol"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ProviderMode",
+            "default": "subscription"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OpenAiView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/OpenAiSettings"
+          },
+          {
+            "type": "object",
+            "required": [
+              "apiKey"
+            ],
+            "properties": {
+              "apiKey": {
+                "$ref": "#/components/schemas/SecretState",
+                "description": "The key of the API key mode. A subscription has none: the owner signs in on\nOpenAI's site, with a code the app shows."
+              }
+            }
+          }
+        ]
       },
       "PairedServer": {
         "type": "object",
@@ -3247,7 +3597,7 @@
       },
       "SettingsPatch": {
         "type": "object",
-        "description": "Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;\n`null` resets a field. For `tmdb`, `radarr` and `sonarr`, `apiKey` sets the key and\n`null` removes it; the same goes for `claude`, whose key serves the `api_key` mode.\nFor `jellyfin`, only `syncIntervalHours` can be changed.",
+        "description": "Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;\n`null` resets a field. For `tmdb`, `radarr` and `sonarr`, `apiKey` sets the key and\n`null` removes it; the same goes for `claude` and `openai`, whose key serves the\n`api_key` mode.\nFor `jellyfin`, only `syncIntervalHours` can be changed.",
         "properties": {
           "animeQualityProfileId": {
             "type": [
@@ -3289,7 +3639,7 @@
               "string",
               "null"
             ],
-            "description": "`claude`: model of the conversations that do not name one."
+            "description": "`claude`, `openai`: model of the conversations that do not name one."
           },
           "defaultProvider": {
             "type": [
@@ -3316,7 +3666,7 @@
               "string",
               "null"
             ],
-            "description": "`claude`: `subscription` or `api_key`."
+            "description": "`claude`, `openai`: `subscription` or `api_key`."
           },
           "proposalTtlDays": {
             "type": [
@@ -3370,7 +3720,8 @@
           "sonarr",
           "jellyfin",
           "agent",
-          "claude"
+          "claude",
+          "openai"
         ],
         "properties": {
           "agent": {
@@ -3384,6 +3735,9 @@
           },
           "jellyfin": {
             "$ref": "#/components/schemas/JellyfinView"
+          },
+          "openai": {
+            "$ref": "#/components/schemas/OpenAiView"
           },
           "radarr": {
             "$ref": "#/components/schemas/RadarrView"

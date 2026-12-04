@@ -318,6 +318,10 @@ par défaut et par discussion.
 Terminé quand : les scénarios de l'étape 3 passent avec OpenAI, et une discussion
 commencée avec un fournisseur ne casse pas si l'on change le fournisseur par défaut.
 
+Fait côté serveur : pilote de Codex, modèles, connexion par code, tests avec un faux
+programme. Reste : les écrans, Codex dans l'image, et les scénarios rejoués avec un vrai
+compte.
+
 ### Étape 6 — Recherche dans les avis
 
 Contenu : option RAG définie sur le serveur, connexion Voyage AI ou Mistral, indexation,

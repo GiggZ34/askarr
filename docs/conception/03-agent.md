@@ -25,34 +25,42 @@ Chaque fournisseur a deux modes, choisis dans les réglages.
 
 | Mode | Mise en place | Facturation |
 |---|---|---|
-| **Abonnement** | Le propriétaire lance une commande de connexion sur le serveur, dans un terminal. Askarr ne voit ni ne stocke aucun identifiant. | Décomptée du forfait du propriétaire |
+| **Abonnement** | Le propriétaire se connecte auprès du fournisseur : par une commande sur le serveur pour Claude, par un code saisi sur le site d'OpenAI pour OpenAI. Askarr ne voit ni ne stocke aucun identifiant. | Décomptée du forfait du propriétaire |
 | **Clé d'API** | La clé est saisie dans les réglages, chiffrée en base, et passée au programme à chaque lancement. | À l'usage |
 
-Commandes de connexion affichées par l'écran des réglages, à lancer dans un terminal sur
-le serveur :
+**Claude** : l'écran des réglages affiche la commande, à lancer dans un terminal sur le
+serveur :
 
 ```
 docker compose exec askarr claude auth login
-docker compose exec askarr codex login
 ```
 
 L'application ne propose **pas** de bouton « Se connecter avec Claude » : Anthropic
 interdit à une application tierce de proposer cette connexion ou de manipuler ces
-identifiants (voir [07-securite.md](07-securite.md)). Elle affiche la commande, avec un
-bouton pour la copier, puis un bouton « Vérifier » qui teste la connexion par un tour
-minimal. La connexion ne se fait donc pas depuis le téléphone.
+identifiants (voir [07-securite.md](07-securite.md)). Un bouton « Vérifier » relit
+l'état de la connexion.
+
+**OpenAI** : la connexion se lance depuis l'application. Le serveur demande à Codex un
+code (`account/login/start`, type `chatgptDeviceCode`) ; l'application affiche ce code
+et ouvre la page d'OpenAI où le propriétaire le saisit, avec son propre compte. Le mot
+de passe ne passe ni par l'application ni par le serveur. Le code vaut quinze minutes ;
+Codex annonce la fin par `account/login/completed`. La commande `codex login
+--device-auth` sur le serveur fait la même chose.
 
 Les programmes rangent leur connexion dans le volume de données, pour qu'elle survive à
 une mise à jour du conteneur : `/data/providers/claude` et `/data/providers/codex`,
 désignés par les variables `CLAUDE_CONFIG_DIR` (**[Vérifié]** dans un conteneur : la
-connexion survit à sa recréation) et `CODEX_HOME` **[À vérifier]**.
+connexion survit à sa recréation) et `CODEX_HOME` **[Vérifié]** par l'essai n° 2. Le
+dossier de Codex a deux sous-dossiers, `subscription` et `api-key`, pour qu'une clé
+d'API ne remplace jamais la connexion d'un abonnement ; Codex y range sa connexion dans
+un fichier (`cli_auth_credentials_store = "file"`), pas dans un trousseau.
 L'état de la connexion de Claude se lit par `claude auth status`, qui rend du JSON
 **[Vérifié]** dans la documentation.
 
 Réglages par fournisseur : mode, modèle par défaut, niveau d'effort. La liste des modèles
-est demandée au programme (`model/list` pour Codex **[Vérifié]** ; pour Claude, liste
-tenue par Askarr avec saisie libre **[Proposé]**). Valeur de départ pour Claude :
-`claude-opus-5-5`.
+est demandée au programme (`model/list` pour Codex **[Vérifié]**, gardée une heure ;
+pour Claude, liste tenue par Askarr). Valeur de départ pour Claude : `claude-opus-5-5` ;
+pour OpenAI, le modèle que Codex donne par défaut.
 
 ## 3. Interface commune
 
@@ -200,9 +208,12 @@ termine par `turn/completed`.
   d'Askarr, sinon Codex le refuse sans l'appeler ;
 - la reprise se fait par `thread/resume`.
 
-Au premier tour d'un processus, Askarr contrôle la liste des outils atteints et refuse
-de continuer si elle contient autre chose que ses outils et ces cinq-là. Le conteneur
-reste la seconde barrière : Codex y tourne sous un utilisateur sans droit d'écriture hors
+Le protocole ne donne pas la liste des outils déclarés au modèle. Askarr surveille donc
+ce que Codex **fait** : chaque action commencée est annoncée par `item/started`, et le
+tour est arrêté à la première qui n'est ni du texte, ni un raisonnement, ni un appel à
+un outil du serveur `askarr`. Une demande d'approbation est refusée et arrête le tour de
+la même façon. Le processus est tué, la réponse échoue avec `provider_unavailable`. Le
+conteneur reste la seconde barrière : Codex y tourne sous un utilisateur sans droit d'écriture hors
 de son dossier, sans accès au fichier de base ni à la clé de chiffrement.
 
 ### 3.4 Faux fournisseur

@@ -155,8 +155,16 @@ Sources : <https://developers.openai.com/siwc/quickstart>,
   distance doit demander l'accès.
 - Rien n'est écrit sur un serveur domestique utilisé à distance par son propriétaire.
 
-Askarr retient pour OpenAI la même prudence que pour Claude : connexion faite par le
-propriétaire dans le programme d'OpenAI (`codex login`), aucun identifiant manipulé.
+Source pour le protocole de Codex : <https://developers.openai.com/codex/app-server>.
+OpenAI y écrit : « App-server authentication has never been permitted for commercial or
+hosted services. » Les applications locales ou libres peuvent continuer à s'en servir,
+OpenAI leur recommandant de passer à « Sign in with ChatGPT ».
+
+Askarr est libre et tourne chez son propriétaire : l'application peut donc lancer la
+connexion d'OpenAI. Elle le fait par le code de Codex : le propriétaire saisit ce code
+sur le site d'OpenAI, avec son compte ; Askarr ne voit ni mot de passe ni jeton, qui
+restent dans le dossier de Codex. Cette lecture est à refaire avant la publication, et
+à chaque changement des règles d'OpenAI.
 
 ### Avant de publier le dépôt
 

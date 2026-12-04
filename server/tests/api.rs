@@ -202,6 +202,11 @@ async fn every_other_route_requires_a_device_token() {
         (Method::GET, "/api/v1/fiches"),
         (Method::GET, "/api/v1/library"),
         (Method::POST, "/api/v1/jellyfin/sync"),
+        (Method::GET, "/api/v1/providers/openai/models"),
+        (Method::POST, "/api/v1/providers/openai/login"),
+        (Method::GET, "/api/v1/providers/openai/login"),
+        (Method::DELETE, "/api/v1/providers/openai/login"),
+        (Method::POST, "/api/v1/providers/openai/logout"),
         (Method::GET, "/api/v1/fiches/x"),
         (Method::DELETE, "/api/v1/fiches/x"),
     ];
@@ -252,6 +257,10 @@ async fn settings_have_defaults_and_merge_patches() {
     assert_eq!(settings.body["general"]["dailyMessageLimit"], 50);
     assert_eq!(settings.body["general"]["conversationRetentionDays"], 0);
     assert_eq!(settings.body["tmdb"]["language"], "fr-FR");
+    assert_eq!(
+        settings.body["openai"],
+        json!({ "mode": "subscription", "defaultModel": null, "apiKey": { "isSet": false } })
+    );
     assert_eq!(settings.body["radarr"]["minFreeSpaceGb"], 50);
     assert_eq!(settings.body["radarr"]["apiKey"]["isSet"], false);
     assert_eq!(settings.body["jellyfin"]["connected"], false);
