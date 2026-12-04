@@ -2,17 +2,24 @@
 //! tools (docs/conception/03-agent.md, section 3.4). The tests and the development
 //! server need no account.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, Mutex, PoisonError},
+    time::{Duration, Instant},
+};
 
 use async_trait::async_trait;
+use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use super::{AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, TurnInput, Usage};
+use super::{
+    AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, LoginError, LoginState, ModelChoice, TurnInput,
+    Usage,
+};
 use crate::{
     catalog::MAX_QUERY_CHARS,
-    settings::{Language, ProviderId, ProviderMode},
+    settings::{ClaudeSettings, Language, OpenAiSettings, ProviderId, ProviderMode, SettingsStore},
     tools::{self, ToolBox},
 };
 
@@ -20,6 +27,20 @@ pub const MODEL: &str = "fake";
 /// Time between two words of an answer on the development server, to watch it arrive.
 const DEVELOPMENT_PAUSE: Duration = Duration::from_millis(40);
 const DEVELOPMENT_PROPOSALS: usize = 4;
+/// The models the development server shows: id, name, description.
+const CLAUDE_MODELS: [(&str, &str, &str); 3] = [
+    ("claude-opus-5-5", "Claude Opus 5.5", "The most capable"),
+    ("claude-sonnet-5-5", "Claude Sonnet 5.5", "Balanced"),
+    ("claude-haiku-5-5", "Claude Haiku 5.5", "Fast and affordable"),
+];
+const OPENAI_MODELS: [(&str, &str, &str); 3] = [
+    ("gpt-6.2-sol", "GPT-6.2-Sol", "Fast, for every day"),
+    ("gpt-6.2-astra", "GPT-6.2-Astra", "The most capable"),
+    ("gpt-6-luna", "GPT-6-Luna", "Fast and affordable"),
+];
+/// How long the fake sign-in waits before it succeeds on its own, to watch the screen.
+const FAKE_LOGIN_DELAY: Duration = Duration::from_secs(8);
+const FAKE_LOGIN_VALIDITY: Duration = Duration::from_secs(15 * 60);
 
 /// One thing the fake provider does in a turn.
 #[derive(Debug, Clone, Deserialize)]
@@ -45,28 +66,85 @@ pub struct Scenario {
 }
 
 pub struct FakeBackend {
+    id: ProviderId,
     tools: Arc<ToolBox>,
     /// None: the built-in scenario of the development server.
     scenario: Option<Scenario>,
     pause: Duration,
+    /// Development server: where the default model chosen in the app is read.
+    settings: Option<SettingsStore>,
+    sign_in: Mutex<SignIn>,
+}
+
+/// The sign-in the development server plays, so that the screens can be tried.
+struct SignIn {
+    connected: bool,
+    /// When the waiting sign-in succeeds, and what the app was told.
+    pending: Option<(Instant, LoginState)>,
 }
 
 impl FakeBackend {
     /// Answers any message with a search and a few proposals, slowly enough to watch.
-    pub fn for_development(tools: Arc<ToolBox>) -> Self {
+    pub fn for_development(tools: Arc<ToolBox>, settings: SettingsStore) -> Self {
         Self {
+            id: ProviderId::Claude,
             tools,
             scenario: None,
             pause: DEVELOPMENT_PAUSE,
+            settings: Some(settings),
+            sign_in: Mutex::new(SignIn {
+                connected: true,
+                pending: None,
+            }),
+        }
+    }
+
+    /// The same answers under OpenAI's name, signed out at first: its sign-in by code
+    /// succeeds on its own after a few seconds.
+    pub fn for_development_as_openai(tools: Arc<ToolBox>, settings: SettingsStore) -> Self {
+        Self {
+            id: ProviderId::Openai,
+            sign_in: Mutex::new(SignIn {
+                connected: false,
+                pending: None,
+            }),
+            ..Self::for_development(tools, settings)
         }
     }
 
     /// Plays a scenario at once.
     pub fn playing(tools: Arc<ToolBox>, scenario: Scenario) -> Self {
         Self {
+            id: ProviderId::Claude,
             tools,
             scenario: Some(scenario),
             pause: Duration::ZERO,
+            settings: None,
+            sign_in: Mutex::new(SignIn {
+                connected: true,
+                pending: None,
+            }),
+        }
+    }
+
+    /// The sign-in, once a waiting one that reached its time has succeeded.
+    fn sign_in(&self) -> std::sync::MutexGuard<'_, SignIn> {
+        let mut sign_in = self.sign_in.lock().unwrap_or_else(PoisonError::into_inner);
+        if sign_in
+            .pending
+            .as_ref()
+            .is_some_and(|(done_at, _)| Instant::now() >= *done_at)
+        {
+            sign_in.pending = None;
+            sign_in.connected = true;
+        }
+        sign_in
+    }
+
+    fn listed(&self) -> &'static [(&'static str, &'static str, &'static str); 3] {
+        match self.id {
+            ProviderId::Claude => &CLAUDE_MODELS,
+            ProviderId::Openai => &OPENAI_MODELS,
         }
     }
 
@@ -121,19 +199,82 @@ fn development_steps(language: Language) -> Vec<Step> {
 #[async_trait]
 impl AgentBackend for FakeBackend {
     fn id(&self) -> ProviderId {
-        ProviderId::Claude
+        self.id
     }
 
     async fn default_model(&self) -> String {
-        MODEL.to_owned()
+        let Some(settings) = &self.settings else {
+            return MODEL.to_owned();
+        };
+        let chosen = match self.id {
+            ProviderId::Claude => settings
+                .load::<ClaudeSettings>()
+                .await
+                .ok()
+                .map(|claude| claude.default_model),
+            ProviderId::Openai => settings
+                .load::<OpenAiSettings>()
+                .await
+                .ok()
+                .and_then(|openai| openai.default_model),
+        };
+        chosen.unwrap_or_else(|| self.listed()[0].0.to_owned())
     }
 
     async fn status(&self) -> BackendStatus {
         BackendStatus {
             installed: true,
-            connected: true,
+            connected: self.sign_in().connected,
             mode: ProviderMode::Subscription,
         }
+    }
+
+    async fn models(&self) -> Result<Vec<ModelChoice>, String> {
+        Ok(self
+            .listed()
+            .iter()
+            .enumerate()
+            .map(|(position, (id, name, description))| ModelChoice {
+                id: (*id).to_owned(),
+                name: (*name).to_owned(),
+                description: Some((*description).to_owned()),
+                is_default: position == 0,
+            })
+            .collect())
+    }
+
+    async fn start_login(&self) -> Result<LoginState, LoginError> {
+        if self.id != ProviderId::Openai {
+            return Err(LoginError::Unsupported);
+        }
+        let pending = LoginState::Pending {
+            verification_url: "https://example.com/".into(),
+            user_code: "FAKE-12345".into(),
+            expires_at: Utc::now() + FAKE_LOGIN_VALIDITY,
+        };
+        self.sign_in().pending = Some((Instant::now() + FAKE_LOGIN_DELAY, pending.clone()));
+        Ok(pending)
+    }
+
+    async fn login_state(&self) -> LoginState {
+        match &self.sign_in().pending {
+            Some((_, pending)) => pending.clone(),
+            None => LoginState::None,
+        }
+    }
+
+    async fn cancel_login(&self) {
+        self.sign_in().pending = None;
+    }
+
+    async fn logout(&self) -> Result<(), LoginError> {
+        if self.id != ProviderId::Openai {
+            return Err(LoginError::Unsupported);
+        }
+        let mut sign_in = self.sign_in();
+        sign_in.pending = None;
+        sign_in.connected = false;
+        Ok(())
     }
 
     async fn run_turn(&self, input: TurnInput, events: mpsc::UnboundedSender<AgentEvent>) {

@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
@@ -15,14 +15,16 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError, type Schemas } from '@/api/client';
-import { useConversation, useServerStatus } from '@/api/hooks';
+import { useConversation } from '@/api/hooks';
 import { Icon } from '@/components/icons';
 import { Button, ButtonRow, Failure, Notice, Title } from '@/components/ui';
 import { Composer } from '@/features/discussion/composer';
 import { useCurrentConversation } from '@/features/discussion/current';
 import { Activity, AssistantText, UserBubble } from '@/features/discussion/messages';
+import { ModelSheet } from '@/features/discussion/model-sheet';
 import { ProposalCard } from '@/features/discussion/proposal-card';
 import { type LiveTurn, useTurn } from '@/features/discussion/use-turn';
+import { type ModelPick, pickName, shortModelName, useProviders } from '@/features/providers/models';
 import { AddSheet } from '@/features/titles/add-sheet';
 import { errorCodeText, errorText } from '@/i18n';
 import { fonts, spacing, useColors } from '@/theme';
@@ -40,10 +42,13 @@ export default function DiscussionScreen() {
   const insets = useSafeAreaInsets();
   const { id, open } = useCurrentConversation();
   const conversation = useConversation(id);
-  const status = useServerStatus();
   const { live, refusal, send, cancel, dismissRefusal } = useTurn();
   const [text, setText] = useState('');
   const [adding, setAdding] = useState<Proposal | null>(null);
+  const { providers, fallback, ready } = useProviders();
+  /** The model picked for the conversation about to start. None: the default one. */
+  const [pick, setPick] = useState<ModelPick | null>(null);
+  const [picking, setPicking] = useState(false);
   const list = useRef<FlatList<Item>>(null);
 
   const kept = (conversation.data?.messages ?? []).filter((message) => !live?.ids.includes(message.id));
@@ -51,6 +56,23 @@ export default function DiscussionScreen() {
   // An answer may be written without this phone listening, after a trip to the background.
   const answering = live !== null || last?.status === 'streaming';
   const started = id !== null || live !== null;
+  // A new conversation starts again from the default model.
+  useEffect(() => {
+    if (id === null) setPick(null);
+  }, [id]);
+  // What will answer: the model of the conversation once it exists, the choice before.
+  const next: ModelPick | undefined = pick ?? (fallback ? { provider: fallback.provider } : undefined);
+  const current = conversation.data;
+  const answers: ModelPick | undefined =
+    id === null
+      ? next
+      : current && (current.provider === 'claude' || current.provider === 'openai')
+        ? { provider: current.provider, model: current.model || undefined }
+        : undefined;
+  const modelName = pickName(
+    providers.find((provider) => provider.provider === answers?.provider),
+    answers?.model,
+  );
   const items: Item[] = [
     ...kept.map((message) => ({ key: message.id, message })),
     ...(live ? [{ key: 'live' as const, live }] : []),
@@ -62,15 +84,15 @@ export default function DiscussionScreen() {
     setText('');
     Keyboard.dismiss();
     // A message the server refused goes back in the field, to be sent again.
-    if (!(await send(message))) setText(message);
+    if (!(await send(message, next ?? null))) setText(message);
   };
   const openTitle = (proposal: Proposal) =>
     router.push({
       pathname: '/title/[mediaType]/[tmdbId]',
       params: { mediaType: proposal.title.mediaType, tmdbId: String(proposal.title.tmdbId) },
     });
-  const toProvider = () => router.push('/provider/claude');
-  const providerMissing = status.data ? !status.data.providers.claude.connected : false;
+  const toProvider = () => router.push('/models');
+  const providerMissing = ready && !fallback;
 
   return (
     <KeyboardAvoidingView
@@ -138,7 +160,7 @@ export default function DiscussionScreen() {
           <View style={styles.notice}>
             <Notice tone="warning">{t('discussion.noProvider')}</Notice>
             <ButtonRow>
-              <Button title={t('add.fix', { service: t('provider.claude') })} variant="secondary" onPress={toProvider} />
+              <Button title={t('discussion.connectProvider')} variant="secondary" onPress={toProvider} />
             </ButtonRow>
           </View>
         ) : (
@@ -149,10 +171,23 @@ export default function DiscussionScreen() {
             onStop={cancel}
             answering={answering}
             placeholder={started ? t('discussion.refine') : t('discussion.placeholder')}
+            model={modelName ? shortModelName(modelName) : undefined}
+            onPickModel={started ? undefined : () => setPicking(true)}
           />
         )}
       </View>
       <AddSheet title={adding?.title ?? null} proposalId={adding?.id} onClose={() => setAdding(null)} />
+      <ModelSheet
+        visible={picking}
+        providers={providers}
+        selected={next}
+        fallback={fallback}
+        onPick={(chosen) => {
+          setPick(chosen);
+          setPicking(false);
+        }}
+        onClose={() => setPicking(false)}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -257,7 +292,7 @@ function MessageBlock({
           <Notice tone="error">{errorCodeText(t, message.errorCode ?? 'unknown_failure')}</Notice>
           {message.errorCode === 'provider_not_connected' ? (
             <ButtonRow>
-              <Button title={t('add.fix', { service: t('provider.claude') })} variant="secondary" onPress={onFix} />
+              <Button title={t('discussion.connectProvider')} variant="secondary" onPress={onFix} />
             </ButtonRow>
           ) : null}
         </View>
@@ -275,7 +310,7 @@ function Refusal({ error, onFix, onClose }: { error: unknown; onFix: () => void;
       <Notice tone="error">{missing ? t('discussion.noProvider') : errorText(t, error)}</Notice>
       <ButtonRow>
         {missing ? (
-          <Button title={t('add.fix', { service: t('provider.claude') })} variant="secondary" onPress={onFix} />
+          <Button title={t('discussion.connectProvider')} variant="secondary" onPress={onFix} />
         ) : null}
         <Button title={t('common.close')} variant="ghost" onPress={onClose} />
       </ButtonRow>

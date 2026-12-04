@@ -2,14 +2,15 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Icon } from '@/components/icons';
-import { fonts, radius, useColors } from '@/theme';
+import { fonts, useColors } from '@/theme';
 
 /** Longest message the server accepts. */
 const MAX_MESSAGE_CHARS = 4000;
 
 /**
- * Where the person writes. While an answer is being written, the field gives way to the
- * button that stops it.
+ * Where the person writes: one rounded block, the text on top, the model and the send
+ * button under it. While an answer is being written, the field gives way to the button
+ * that stops it.
  */
 export function Composer({
   value,
@@ -18,6 +19,8 @@ export function Composer({
   onStop,
   answering,
   placeholder,
+  model,
+  onPickModel,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -25,6 +28,10 @@ export function Composer({
   onStop: () => void;
   answering: boolean;
   placeholder: string;
+  /** Name of the model that answers, when it is known. */
+  model?: string;
+  /** Opens the choice of the model. Absent once the conversation has started: it keeps its model. */
+  onPickModel?: () => void;
 }) {
   const { t } = useTranslation();
   const colors = useColors();
@@ -45,60 +52,70 @@ export function Composer({
           style={[styles.input, { color: colors.text }]}
         />
       )}
-      {answering ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('discussion.stop')}
-          onPress={onStop}
-          style={({ pressed }) => [
-            styles.button,
-            styles.stop,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-            pressed && styles.pressed,
-          ]}
-        >
-          <View style={[styles.stopMark, { backgroundColor: colors.accentText }]} />
-        </Pressable>
-      ) : (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('discussion.send')}
-          accessibilityState={{ disabled: empty }}
-          disabled={empty}
-          onPress={onSend}
-          style={({ pressed }) => [styles.button, { backgroundColor: colors.accent }, (pressed || empty) && styles.pressed]}
-        >
-          <Icon name="send" color={colors.onAccent} size={20} strokeWidth={2.4} />
-        </Pressable>
-      )}
+      <View style={styles.bar}>
+        {model ? (
+          <Pressable
+            accessibilityRole={onPickModel ? 'button' : 'text'}
+            accessibilityLabel={t(onPickModel ? 'discussion.modelChange' : 'discussion.modelFixed', { model })}
+            disabled={!onPickModel}
+            onPress={onPickModel}
+            style={({ pressed }) => [styles.pill, { backgroundColor: colors.divider }, pressed && styles.pressed]}
+          >
+            <Text numberOfLines={1} style={[styles.pillText, { color: onPickModel ? colors.text : colors.muted }]}>
+              {model}
+            </Text>
+          </Pressable>
+        ) : null}
+        <View style={styles.space} />
+        {answering ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('discussion.stop')}
+            onPress={onStop}
+            style={({ pressed }) => [
+              styles.button,
+              styles.stop,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
+          >
+            <View style={[styles.stopMark, { backgroundColor: colors.accentText }]} />
+          </Pressable>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('discussion.send')}
+            accessibilityState={{ disabled: empty }}
+            disabled={empty}
+            onPress={onSend}
+            style={({ pressed }) => [styles.button, { backgroundColor: colors.accent }, (pressed || empty) && styles.pressed]}
+          >
+            <Icon name="send" color={colors.onAccent} size={20} strokeWidth={2.4} />
+          </Pressable>
+        )}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  box: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 8,
-    minHeight: 52,
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingVertical: 5,
-    paddingLeft: 14,
-    paddingRight: 5,
-  },
+  box: { borderWidth: 1, borderRadius: 24, paddingTop: 6, paddingBottom: 8, paddingHorizontal: 8, gap: 4 },
   input: {
-    flex: 1,
-    minHeight: 40,
+    minHeight: 44,
     maxHeight: 120,
-    paddingTop: 9,
-    paddingBottom: 9,
+    paddingTop: 10,
+    paddingBottom: 6,
+    paddingHorizontal: 10,
     fontFamily: fonts.regular,
     fontSize: 16,
     lineHeight: 22,
   },
-  answering: { flex: 1, alignSelf: 'center', fontFamily: fonts.regular, fontSize: 16 },
-  button: { width: 40, height: 40, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
+  answering: { minHeight: 44, paddingTop: 10, paddingHorizontal: 10, fontFamily: fonts.regular, fontSize: 16, lineHeight: 22 },
+  bar: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  pill: { flexShrink: 1, height: 40, borderRadius: 20, paddingHorizontal: 16, justifyContent: 'center' },
+  pillText: { fontFamily: fonts.semibold, fontSize: 15 },
+  space: { flex: 1 },
+  button: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   stop: { borderWidth: 1 },
   stopMark: { width: 12, height: 12, borderRadius: 2 },
   pressed: { opacity: 0.55 },

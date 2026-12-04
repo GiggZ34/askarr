@@ -154,9 +154,16 @@ async fn serve(dev: bool, real_provider: bool) -> Result<(), String> {
         if !real_provider {
             // The fake provider answers without a model: it searches for the message and
             // proposes what it finds.
+            state.agent.register(Arc::new(FakeBackend::for_development(
+                state.tools.clone(),
+                state.settings.clone(),
+            )));
             state
                 .agent
-                .register(Arc::new(FakeBackend::for_development(state.tools.clone())));
+                .register(Arc::new(FakeBackend::for_development_as_openai(
+                    state.tools.clone(),
+                    state.settings.clone(),
+                )));
         }
         tracing::warn!(
             "development mode: fake services, {} model provider, pairing code {}",
