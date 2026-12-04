@@ -416,6 +416,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rag/reindex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Computes the vector of every review again. Waits for the end. */
+        post: operations["reindex"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/server": {
         parameters: {
             query?: never;
@@ -1072,6 +1089,10 @@ export interface components {
         };
         RadarrView: components["schemas"]["RadarrSettings"] & {
             apiKey: components["schemas"]["SecretState"];
+        };
+        ReindexReport: {
+            /** @description Reviews that can be found now. */
+            indexed: number;
         };
         RenameBody: {
             name: string;
@@ -2460,6 +2481,43 @@ export interface operations {
                 };
             };
             /** @description `provider_unavailable`: the program did not answer */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    reindex: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReindexReport"];
+                };
+            };
+            /** @description `option_disabled`: the search in reviews is not enabled on this server */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `rag_unauthorized`, `rag_unreachable`, `rag_invalid_response` */
             502: {
                 headers: {
                     [name: string]: unknown;

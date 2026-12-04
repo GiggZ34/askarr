@@ -9,6 +9,7 @@ pub mod openapi;
 pub mod pairing;
 pub mod proposals;
 pub mod providers;
+pub mod reviews;
 pub mod settings;
 pub mod status;
 pub mod titles;
@@ -91,6 +92,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/library", get(library::list_library))
         .route("/jellyfin/sync", post(jellyfin::sync))
+        .route("/rag/reindex", post(reviews::reindex))
         .route(
             "/library/additions",
             get(titles::list_additions).post(titles::add_title),

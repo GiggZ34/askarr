@@ -114,7 +114,7 @@ pub async fn server_status(
             claude: provider_status(&state, ProviderId::Claude, "claude").await,
             openai: provider_status(&state, ProviderId::Openai, "codex").await,
         },
-        options: vec![rag_option(&state.config.rag)],
+        options: vec![rag_option(&state)],
         limits: Limits {
             daily_message_limit: general.daily_message_limit,
             messages_today: state.agent.messages_today().await?,
@@ -146,12 +146,17 @@ fn provider(binary: &str) -> ProviderStatus {
     }
 }
 
-fn rag_option(rag: &RagConfig) -> ServerOption {
-    let (enabled, details) = match rag {
+fn rag_option(state: &AppState) -> ServerOption {
+    let (enabled, details) = match &state.config.rag {
         RagConfig::Disabled => (false, serde_json::json!({})),
         RagConfig::Enabled { provider, model, .. } => (
             true,
-            serde_json::json!({ "provider": provider.as_str(), "model": model }),
+            serde_json::json!({
+                "provider": provider.as_str(),
+                "model": model,
+                "indexedReviews": state.reviews.as_ref().map_or(0, |reviews| reviews.indexed()),
+                "pendingReviews": state.reviews.as_ref().map_or(0, |reviews| reviews.pending()),
+            }),
         ),
     };
     ServerOption {
@@ -159,7 +164,11 @@ fn rag_option(rag: &RagConfig) -> ServerOption {
         enabled,
         defined_by: "server".into(),
         details,
-        error: None,
+        error: state
+            .reviews
+            .as_ref()
+            .and_then(|reviews| reviews.error())
+            .map(str::to_owned),
     }
 }
 

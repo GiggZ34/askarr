@@ -49,6 +49,8 @@ pub enum RagConfig {
         provider: RagProvider,
         model: String,
         api_key: String,
+        /// Another address for the provider's API: the tests, or a gateway.
+        base_url: Option<String>,
     },
 }
 
@@ -183,6 +185,7 @@ fn rag_from(get: &impl Fn(&str) -> Option<String>) -> Result<RagConfig, ConfigEr
         provider,
         model,
         api_key,
+        base_url: get("ASKARR_RAG_BASE_URL").map(|url| url.trim_end_matches('/').to_owned()),
     })
 }
 

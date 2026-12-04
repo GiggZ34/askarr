@@ -147,6 +147,17 @@ export function useJellyfinSync() {
   });
 }
 
+/** Computes the vector of every review again, on a server where the search in reviews is enabled. */
+export function useReindexReviews() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => call((api) => api.POST('/api/v1/rag/reindex')),
+    // The status shows how many reviews are indexed, and the provider's error.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.status }),
+  });
+}
+
 export function useServerStatus() {
   const call = useApiCall();
   return useQuery({ queryKey: keys.status, queryFn: () => call((api) => api.GET('/api/v1/server/status')) });

@@ -339,6 +339,32 @@ pub mod fiche {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
+pub mod review_embedding {
+    use sea_orm::entity::prelude::*;
+
+    /// The vector of one review, with what it was computed from.
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "review_embeddings")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub fiche_id: String,
+        /// `voyage` or `mistral`.
+        pub provider: String,
+        pub model: String,
+        pub dimensions: i32,
+        /// 32-bit floats, little-endian.
+        pub vector: Vec<u8>,
+        /// SHA-256 of the indexed text: a changed review is computed again.
+        pub content_hash: String,
+        pub created_at: DateTime,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
 pub mod secret {
     use sea_orm::entity::prelude::*;
 
