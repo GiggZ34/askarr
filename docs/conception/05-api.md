@@ -92,16 +92,21 @@ son jeton.
 | Méthode et chemin | Rôle |
 |---|---|
 | `GET /settings` | Tous les réglages, sans secret ; pour chaque secret, `{ "isSet": true }` |
-| `PATCH /settings/{section}` | Modifie une section (`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent`) par fusion (JSON Merge Patch) : seuls les champs envoyés changent, `null` remet la valeur par défaut. Le champ `apiKey` porte la clé de `tmdb`, `radarr` et `sonarr` : une chaîne est chiffrée, `null` l'efface. Pour `jellyfin`, seul `syncIntervalHours` se modifie ici. Une clé appartient à une adresse : changer l'adresse sans envoyer de clé efface la clé enregistrée. Rend tous les réglages |
+| `PATCH /settings/{section}` | Modifie une section (`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent`, `claude`, `openai`) par fusion (JSON Merge Patch) : seuls les champs envoyés changent, `null` remet la valeur par défaut. Le champ `apiKey` porte la clé de `tmdb`, `radarr` et `sonarr` : une chaîne est chiffrée, `null` l'efface. Pour `jellyfin`, seul `syncIntervalHours` se modifie ici. Une clé appartient à une adresse : changer l'adresse sans envoyer de clé efface la clé enregistrée. Rend tous les réglages |
 | `POST /connections/{service}/test` | `service` : `tmdb`, `radarr`, `sonarr`, `jellyfin`. Corps facultatif `url`, `apiKey` : teste ces valeurs sans les enregistrer, ou à défaut celles enregistrées. La clé enregistrée n'est jamais envoyée à une adresse fournie dans la requête : pour tester une autre adresse, il faut envoyer sa clé. Rend toujours `200` avec `ok`, la version du service, un message et, en cas d'échec, un code d'erreur (`radarr_unauthorized`, `sonarr_wrong_service`, `setting_missing`…) |
 | `GET /server/status` | État du serveur et options disponibles (voir ci-dessous) |
 | `GET /connections/{radarr\|sonarr}/options` | Profils de qualité et dossiers racine avec leur espace libre, lus en direct |
 | `POST /connections/jellyfin/connect` | Corps : `url`, `username`, `password`. Authentifie auprès de Jellyfin, garde le jeton, oublie le mot de passe |
 | `DELETE /connections/jellyfin` | Ferme la session Jellyfin et efface le jeton |
-| `GET /providers` | Pour chaque fournisseur : installé, version, mode, connecté ou non, modèle par défaut |
-| `PATCH /providers/{claude\|openai}` | Mode, clé d'API, modèle par défaut, effort |
-| `POST /providers/{id}/check` | Vérifie la connexion par un tour minimal |
-| `GET /providers/{id}/models` | Modèles proposés par le fournisseur |
+| `GET /providers/{claude\|openai}/models` | Modèles proposés par le fournisseur : `items` de `{ id, name, description, isDefault }`. Ceux d'OpenAI viennent de son programme ; ceux de Claude sont une liste fixe |
+| `POST /providers/openai/login` | Lance la connexion par code : rend `{ status: "pending", verificationUrl, userCode, expiresAt }`. Remplace une connexion en attente. Pour Claude : `422 login_not_supported` |
+| `GET /providers/{id}/login` | Où en est la connexion : `none` (aucune en attente, ou réussie), `pending`, `failed` avec `error` |
+| `DELETE /providers/{id}/login` | Abandonne la connexion en attente |
+| `POST /providers/openai/logout` | Déconnecte l'abonnement sur le serveur |
+
+L'état des fournisseurs (installé, version, mode, connecté, modèle par défaut) est dans
+`GET /server/status` ; leur mode, leur clé d'API et leur modèle se règlent par
+`PATCH /settings/claude` et `PATCH /settings/openai`.
 | `GET /usage?from=&to=` | Consommation par jour |
 | `DELETE /data/personal` | Efface fiches, discussions et vecteurs. Corps : `confirm: "DELETE"` ; l'application demande une confirmation explicite avant |
 

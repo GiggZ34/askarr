@@ -176,17 +176,18 @@ Et dans `thread/start` : `sandbox = "read-only"`, `approvalPolicy = "never"`,
 1. **OpenAI reste dans la première version en mode abonnement.** La condition du plan
    est remplie : le terminal se retire.
 2. **Les réglages par défaut de Codex changent d'une version à l'autre.** La liste des
-   outils est donc à contrôler, pas à supposer : au premier tour d'un processus, Askarr
-   doit refuser de continuer si le modèle atteint autre chose que ses six outils et les
-   cinq outils connus de Codex. Le faux fournisseur de l'essai donne le moyen de le
-   tester sans compte.
+   outils est donc à contrôler, pas à supposer. Le protocole ne la donne pas, et le faux
+   fournisseur de l'essai ne reçoit pas tout à fait la même que le vrai : Askarr
+   surveille donc les actions de Codex et arrête le tour à la première qui n'est pas un
+   appel à ses propres outils ([03-agent.md](03-agent.md), section 3.3).
 3. **Le conteneur reste la seconde barrière**, comme prévu : Codex y tourne sous un
    utilisateur qui ne lit ni la base ni la clé de chiffrement.
 4. **L'image doit contenir les certificats racines.** Sans le paquet `ca-certificates`,
    Codex ne joint pas OpenAI et la connexion échoue avec une erreur de réseau peu claire.
 5. **La connexion peut se faire depuis l'application.** Le protocole donne l'adresse et le
    code : l'application peut les afficher, au lieu de demander une commande dans un
-   terminal. À confirmer au regard des règles d'OpenAI avant de le construire.
+   terminal. Les règles d'OpenAI le permettent à une application libre et locale
+   ([07-securite.md](07-securite.md)) : c'est construit.
 6. **Le dossier de Codex pèse lourd** : 45 Mo après neuf tours (bases, journaux,
    compétences installées). Il va dans `/data/providers/codex`, et ses sessions sont des
    fichiers `sessions/<année>/<mois>/<jour>/rollout-…-<id>.jsonl`.
