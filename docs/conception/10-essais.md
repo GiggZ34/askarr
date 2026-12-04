@@ -11,6 +11,7 @@ programmes d'essai étaient jetables ; ils ne sont pas conservés dans le dépô
 | n° 4 — Liaison téléphone–serveur | **Réussi** sur un iPhone et un Samsung | Une déclaration iOS plus large que prévu ; trois précisions pour l'application |
 | Appels TMDB | **Vérifiés** avec la clé du propriétaire | Deux précautions |
 | Recherche dans les avis | **Réussie** avec Voyage AI et Claude Haiku, le 2026-12-04 ; Mistral non essayé | Le modèle par défaut de Voyage change |
+| Première version publiée | **Installée** le 2026-12-04 à partir de l'image publiée ; aucun tour de modèle encore | L'image tient dans un conteneur Proxmox non privilégié |
 
 ## Essai n° 1 — Claude Code piloté depuis Rust
 
@@ -391,6 +392,33 @@ Ce que l'essai apprend :
 
 Non essayé : Mistral avec une vraie clé ; une clé refusée par un vrai fournisseur
 (couverte par un test avec un faux) ; l'outil avec Codex.
+
+## Première version publiée
+
+Le 2026-12-04, l'étiquette `v0.1.0` a lancé pour la première fois la publication de
+l'image : construction pour `amd64` et `arm64`, chacune sur une machine de son
+architecture, puis réunion sous `ghcr.io/giggz34/askarr:0.1.0` et `latest`. L'image est
+publique et pèse 771 Mo, sans Claude Code.
+
+Elle a été installée sur l'installation du porteur du projet : un conteneur Proxmox non
+privilégié, `amd64`, où Docker ne crée pas de réseau privé (tous les services y
+utilisent le réseau de l'hôte). L'image `amd64` n'avait jamais été construite ni lancée
+avant.
+
+| Question | Réponse |
+|---|---|
+| L'image publiée démarre-t-elle ? | **Oui**, en bonne santé au premier lancement, avec `init: true`, `cap_drop: ALL` et les trois capacités rendues |
+| L'isolement tient-il dans un conteneur Proxmox non privilégié ? | **Oui.** Le serveur annonce le second utilisateur ; le dossier de l'agent lui appartient, la base et la clé restent au serveur |
+| Le réseau de l'hôte convient-il ? | **Oui.** Les services se joignent par `127.0.0.1` |
+| `install-claude` fonctionne-t-il ? | **Oui.** Claude Code 2.1.330 téléchargé chez Anthropic, somme de contrôle vérifiée, vu installé par le serveur |
+| Les services se règlent-ils ? | **Oui**, par l'API : TMDB, Radarr 7.0.3 et Sonarr 4.0.20 (un seul dossier racine chacun, choisi d'office ; six profils de qualité, laissés au choix dans l'application), Jellyfin, dont l'historique s'est importé aussitôt |
+
+L'application a été construite sur le poste de développement, hors EAS : pour iOS en
+mode « Release », installée sur un iPhone ; pour Android, un fichier APK.
+
+Non essayé : un tour de modèle sur cette installation (il faut la connexion du
+propriétaire à un fournisseur) ; l'application sur les téléphones contre ce serveur ;
+l'image `arm64` publiée.
 
 ## Appels TMDB
 
