@@ -336,8 +336,8 @@ refuse de démarrer.
 
 Fait : vecteurs en base, mise à jour à chaque avis écrit, réindexation, outil
 `search_reviews`, état de l'option ; dans l'application, le nombre d'avis indexés,
-l'erreur et le bouton « Réindexer » ; testé avec un faux fournisseur. Reste : un essai
-avec un vrai fournisseur et un vrai modèle.
+l'erreur et le bouton « Réindexer » ; essai réussi avec Voyage AI et Claude Haiku
+([10-essais.md](10-essais.md)). Reste : Mistral avec une vraie clé.
 
 ### Étape 7 — Publication
 

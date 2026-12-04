@@ -35,7 +35,7 @@ impl RagProvider {
 
     pub fn default_model(self) -> &'static str {
         match self {
-            RagProvider::Voyage => "voyage-3.5",
+            RagProvider::Voyage => "voyage-4",
             RagProvider::Mistral => "mistral-embed",
         }
     }

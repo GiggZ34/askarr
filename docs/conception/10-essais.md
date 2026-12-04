@@ -10,6 +10,7 @@ programmes d'essai étaient jetables ; ils ne sont pas conservés dans le dépô
 | n° 3 — Ajout réel dans Radarr et Sonarr | **Réussi** | Deux corrections à la conception |
 | n° 4 — Liaison téléphone–serveur | **Réussi** sur un iPhone et un Samsung | Une déclaration iOS plus large que prévu ; trois précisions pour l'application |
 | Appels TMDB | **Vérifiés** avec la clé du propriétaire | Deux précautions |
+| Recherche dans les avis | **Réussie** avec Voyage AI et Claude Haiku, le 2026-12-04 ; Mistral non essayé | Le modèle par défaut de Voyage change |
 
 ## Essai n° 1 — Claude Code piloté depuis Rust
 
@@ -362,6 +363,34 @@ développement. L'application envoyait son journal au serveur d'essai, d'où les
 
 - Le jeton après un redémarrage complet du téléphone : seules la relance et la mise à
   jour de l'application ont été observées.
+
+## Recherche dans les avis
+
+Menée le 2026-12-04, avec le serveur de développement lancé par
+`askarr serve --dev --real-provider`, l'option activée, Voyage AI (`voyage-4`) avec la
+clé du propriétaire, Claude Code 2.1.330 et le modèle Haiku, faux TMDB d'une dizaine de
+titres. Sept avis en français, écrits pour l'essai. Deux tours.
+
+| Question | Réponse |
+|---|---|
+| Voyage AI répond-il comme le serveur l'attend ? | **Oui.** `POST /v1/embeddings` rend `data[]` avec `embedding` et `index` ; les sept avis sont indexés, aucune erreur |
+| Un avis écrit est-il indexé sans rien demander ? | **Oui**, dans les secondes qui suivent l'enregistrement de la fiche (délai non mesuré) |
+| Le modèle se sert-il de l'outil ? | **Oui.** À « un film dans le ton de ce que j'ai écrit sur Premier Contact », il appelle `search_reviews` en premier et reprend les mots de l'avis (« lent, mélancolique, centré sur le deuil et la mémoire ») |
+| Retrouve-t-on un avis par son sens ? | **Oui.** « Qu'est-ce que j'ai dit des histoires de chute morale ? » : un seul appel, l'avis sur Breaking Bad cité en premier, celui sur Parasite donné comme lointain |
+| Un changement de modèle recalcule-t-il tout ? | **Oui.** L'avis indexé plus tôt par un faux fournisseur a été recalculé avec `voyage-4` au démarrage |
+
+Ce que l'essai apprend :
+
+1. **Le modèle par défaut de Voyage devient `voyage-4`.** Sa documentation range
+   `voyage-3.5`, prévu par la conception, parmi les anciens modèles.
+2. **Sans rien à proposer, le modèle insiste** : au premier tour, quinze appels d'outils
+   en dix-sept secondes sur un catalogue où tout est déjà vu, avant de dire qu'il ne
+   trouve rien. À revoir avec un catalogue réel.
+3. **Le modèle a mis du gras** dans une réponse, alors que les consignes demandent du
+   texte sans mise en forme.
+
+Non essayé : Mistral avec une vraie clé ; une clé refusée par un vrai fournisseur
+(couverte par un test avec un faux) ; l'outil avec Codex.
 
 ## Appels TMDB
 

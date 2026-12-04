@@ -228,6 +228,10 @@ alors ignorée tant qu'elle n'est pas vue en entier.
 | Voyage AI | `POST https://api.voyageai.com/v1/embeddings` avec `model`, `input`, `input_type` (`document` ou `query`) | 1024 par défaut **[Vérifié]** dans la documentation |
 | Mistral | `POST https://api.mistral.ai/v1/embeddings` avec `model: "mistral-embed"`, `input` | 1024 **[Vérifié]** dans la documentation |
 
+Modèles par défaut : `voyage-4` pour Voyage AI (relu dans sa documentation le
+2026-12-04 ; `voyage-3.5` y est rangé parmi les anciens modèles) et `mistral-embed` pour
+Mistral.
+
 Les deux fournisseurs rendent des vecteurs de 1024 valeurs. Ils ne sont pas comparables
 entre eux pour autant : chaque vecteur est enregistré avec son fournisseur et son modèle,
 et un changement de l'un ou de l'autre déclenche une réindexation complète.
