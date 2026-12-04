@@ -74,6 +74,7 @@ En-tête `X-Api-Key`. Base : `{url}/api/v3`.
 | Ajout | `POST /movie` → `201` | **[Vérifié]** essai n° 3 |
 | Ajout en double | `400`, `errorCode: "MovieExistsValidator"` | **[Vérifié]** essai n° 3 |
 | Profil inexistant | `400`, `errorCode: "QualityProfileExistsValidator"` | **[Vérifié]** essai n° 3 |
+| Limite de taille | `GET /customformat`, `GET /customformat/schema`, `POST` ou `PUT /customformat[/{id}]`, `DELETE /customformat/{id}`, `PUT /qualityprofile/{id}` | **[Vérifié]** le 2026-12-04 |
 
 Corps de l'ajout : l'objet rendu par `lookup`, complété par
 
@@ -101,6 +102,7 @@ En-tête `X-Api-Key`. Base : `{url}/api/v3`. Sonarr identifie les séries par **
 | Profils, dossiers, file | `GET /qualityprofile`, `/rootfolder`, `/queue` | **[Vérifié]** |
 | Ajout | `POST /series` → `201` | **[Vérifié]** essai n° 3 |
 | Ajout en double | `400`, `errorCode: "SeriesExistsValidator"` | **[Vérifié]** essai n° 3 |
+| Limite de taille | `GET /qualitydefinition`, `PUT /qualitydefinition/{id}` | **[Vérifié]** le 2026-12-04 |
 
 Constats utiles :
 
@@ -157,6 +159,29 @@ passer par le cache.
 
 **Espace disque** : `freeSpace` du dossier racine visé, lu par `GET /rootfolder` juste
 avant l'ajout. Sur l'installation de test : 530 Go libres sur un volume de 537 Go.
+
+**Limite de taille** : le propriétaire peut fixer dans Askarr la taille maximale d'un
+film et la taille maximale d'une heure d'épisode. Ni Radarr ni Sonarr n'ont ce réglage
+tel quel ; Askarr l'écrit donc chez eux, où il vaut pour **tous** les titres, y compris
+ceux ajoutés sans passer par Askarr. C'est le seul cas où Askarr modifie les réglages
+d'un service.
+
+- **Radarr** : un format personnalisé nommé `Askarr size limit`, fait d'une règle de
+  taille (`SizeSpecification`, de la limite à 10 000 Go) prise dans la liste que Radarr
+  rend lui-même, et noté `-10000` dans chaque profil de qualité. Une version plus grosse
+  passe sous le score minimal du profil : Radarr la refuse. Retirer la limite supprime
+  le format.
+- **Sonarr** : sa règle de taille compte la sortie entière, donc une saison complète ;
+  elle ne convient pas. Askarr règle la taille maximale de chaque qualité, que Sonarr
+  compte en Mo par minute et applique aussi aux saisons (1,5 Go par heure = 25,6 Mo par
+  minute). Une qualité dont la taille minimale dépasse la limite (un remux, la 4K) est
+  laissée telle quelle. Retirer la limite retire ces maximums : les valeurs que Sonarr
+  avait avant ne sont pas rétablies.
+- La modification groupée de Sonarr (`PUT /qualitydefinition/update`) répond aussitôt
+  mais n'est appliquée que cinq secondes plus tard environ ; Askarr modifie donc les
+  qualités une à une, ce qui est immédiat.
+- Un profil de qualité créé dans Radarr après coup ne refuse rien tant que la limite
+  n'a pas été enregistrée de nouveau dans Askarr.
 
 ## 6. Jellyfin
 

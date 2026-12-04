@@ -9,10 +9,10 @@ use std::{
 
 use axum::{
     Json, Router,
-    extract::{Query, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, put},
 };
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
@@ -129,9 +129,26 @@ struct ArrState {
     items: Vec<Item>,
     /// Bodies of the additions accepted, as received.
     posted: Vec<Value>,
+    /// Quality profiles, each with the score it gives to the custom formats.
+    profiles: Vec<Value>,
+    /// Radarr: custom formats, as received.
+    custom_formats: Vec<Value>,
+    next_format_id: i64,
+    /// Sonarr: sizes per quality, in MB per minute.
+    definitions: Vec<Value>,
+    /// Every change of the settings fails, as when the service breaks down.
+    refuse_changes: bool,
 }
 
 impl ArrState {
+    /// As [`Self::refusal`], for a request that changes the settings of the service.
+    fn refusal_of_change(&self, headers: &HeaderMap) -> Option<Response> {
+        if self.refuse_changes {
+            return Some(StatusCode::INTERNAL_SERVER_ERROR.into_response());
+        }
+        self.refusal(headers)
+    }
+
     fn refusal(&self, headers: &HeaderMap) -> Option<Response> {
         if headers.get("x-api-key").and_then(|v| v.to_str().ok()) == Some(self.key) {
             None
@@ -190,6 +207,26 @@ impl ArrFake {
             next_id: 1,
             items: Vec::new(),
             posted: Vec::new(),
+            profiles: [
+                (1, "Any"),
+                (2, "SD"),
+                (3, "HD-720p"),
+                (4, "HD-1080p"),
+                (5, "Ultra-HD"),
+                (6, "HD - 720p/1080p"),
+            ]
+            .into_iter()
+            .map(|(id, name)| json!({ "id": id, "name": name, "minFormatScore": 0, "formatItems": [] }))
+            .collect(),
+            custom_formats: Vec::new(),
+            next_format_id: 1,
+            refuse_changes: false,
+            // As a new Sonarr has them: a remux starts above what an hour limit allows.
+            definitions: vec![
+                json!({ "id": 1, "quality": { "id": 1, "name": "SDTV" }, "title": "SDTV", "minSize": 2.0, "preferredSize": 95.0, "maxSize": 100.0 }),
+                json!({ "id": 2, "quality": { "id": 3, "name": "WEBDL-1080p" }, "title": "WEBDL-1080p", "minSize": 4.0, "preferredSize": 95.0, "maxSize": 130.0 }),
+                json!({ "id": 3, "quality": { "id": 20, "name": "Bluray-1080p Remux" }, "title": "Bluray-1080p Remux", "minSize": 35.0, "preferredSize": 95.0, "maxSize": null }),
+            ],
         })))
     }
 
@@ -245,6 +282,45 @@ impl ArrFake {
     }
 
     /// Bodies of the additions accepted so far, oldest first.
+    /// Radarr: the size above which a release is refused in every profile, in GB.
+    /// `None` when no custom format refuses anything.
+    pub fn movie_size_limit_gb(&self) -> Option<f64> {
+        let state = self.state();
+        let format = state.custom_formats.first()?;
+        let id = format["id"].as_i64()?;
+        let refused_everywhere = state.profiles.iter().all(|profile| {
+            profile["formatItems"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|i| i["format"] == id && i["score"] == -10_000))
+        });
+        let min = format["specifications"][0]["fields"]
+            .as_array()?
+            .iter()
+            .find(|field| field["name"] == "min")?["value"]
+            .as_f64()?;
+        refused_everywhere.then_some(min)
+    }
+
+    /// From now on the service fails every change of its settings.
+    pub fn refuse_changes(&self) {
+        self.state().refuse_changes = true;
+    }
+
+    /// Radarr: how many custom formats it holds.
+    pub fn custom_format_count(&self) -> usize {
+        self.state().custom_formats.len()
+    }
+
+    /// Sonarr: the largest size of each quality, in MB per minute, in the order of the
+    /// definitions.
+    pub fn max_sizes(&self) -> Vec<Option<f64>> {
+        self.state()
+            .definitions
+            .iter()
+            .map(|d| d["maxSize"].as_f64())
+            .collect()
+    }
+
     pub fn posted(&self) -> Vec<Value> {
         self.state().posted.clone()
     }
@@ -260,10 +336,22 @@ pub(super) fn router(fake: ArrFake) -> Router {
     let router = match media_type {
         MediaType::Movie => router
             .route("/api/v3/movie", get(list).post(add))
-            .route("/api/v3/movie/lookup/tmdb", get(lookup_movie)),
+            .route("/api/v3/movie/lookup/tmdb", get(lookup_movie))
+            .route(
+                "/api/v3/customformat",
+                get(custom_formats).post(add_custom_format),
+            )
+            .route("/api/v3/customformat/schema", get(custom_format_rules))
+            .route(
+                "/api/v3/customformat/{id}",
+                put(replace_custom_format).delete(delete_custom_format),
+            )
+            .route("/api/v3/qualityprofile/{id}", put(replace_quality_profile)),
         MediaType::Tv => router
             .route("/api/v3/series", get(list).post(add))
-            .route("/api/v3/series/lookup", get(lookup_series)),
+            .route("/api/v3/series/lookup", get(lookup_series))
+            .route("/api/v3/qualitydefinition", get(definitions))
+            .route("/api/v3/qualitydefinition/{id}", put(replace_definition)),
     };
     router.with_state(fake)
 }
@@ -298,18 +386,155 @@ async fn status(State(fake): State<ArrFake>, headers: HeaderMap) -> Response {
 }
 
 async fn quality_profiles(State(fake): State<ArrFake>, headers: HeaderMap) -> Response {
+    let state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    Json(state.profiles.clone()).into_response()
+}
+
+async fn replace_quality_profile(
+    State(fake): State<ArrFake>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(body): Json<Value>,
+) -> Response {
+    let mut state = fake.state();
+    if let Some(refusal) = state.refusal_of_change(&headers) {
+        return refusal;
+    }
+    match state.profiles.iter_mut().find(|profile| profile["id"] == id) {
+        Some(profile) => {
+            *profile = body.clone();
+            (StatusCode::ACCEPTED, Json(body)).into_response()
+        }
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn custom_formats(State(fake): State<ArrFake>, headers: HeaderMap) -> Response {
+    let state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    Json(state.custom_formats.clone()).into_response()
+}
+
+/// The rules a custom format can be made of. Only the size rule is listed.
+async fn custom_format_rules(State(fake): State<ArrFake>, headers: HeaderMap) -> Response {
     if let Some(refusal) = fake.state().refusal(&headers) {
         return refusal;
     }
-    Json(json!([
-        { "id": 1, "name": "Any" },
-        { "id": 2, "name": "SD" },
-        { "id": 3, "name": "HD-720p" },
-        { "id": 4, "name": "HD-1080p" },
-        { "id": 5, "name": "Ultra-HD" },
-        { "id": 6, "name": "HD - 720p/1080p" }
-    ]))
+    Json(json!([{
+        "implementation": "SizeSpecification",
+        "implementationName": "Size",
+        "negate": false,
+        "required": false,
+        "fields": [
+            { "order": 0, "name": "min", "label": "Minimum Size", "unit": "GB", "value": 0, "type": "number" },
+            { "order": 1, "name": "max", "label": "Maximum Size", "unit": "GB", "value": 0, "type": "number" }
+        ]
+    }]))
     .into_response()
+}
+
+/// As Radarr does, a new custom format enters every quality profile with a score of 0.
+async fn add_custom_format(
+    State(fake): State<ArrFake>,
+    headers: HeaderMap,
+    Json(mut body): Json<Value>,
+) -> Response {
+    let mut state = fake.state();
+    if let Some(refusal) = state.refusal_of_change(&headers) {
+        return refusal;
+    }
+    if body["specifications"][0]["implementation"] != "SizeSpecification" {
+        return validation("CustomFormatValidator", "Unknown rule");
+    }
+    let id = state.next_format_id;
+    state.next_format_id += 1;
+    body["id"] = json!(id);
+    let name = body["name"].clone();
+    for profile in &mut state.profiles {
+        if let Some(items) = profile["formatItems"].as_array_mut() {
+            items.push(json!({ "format": id, "name": name, "score": 0 }));
+        }
+    }
+    state.custom_formats.push(body.clone());
+    (StatusCode::CREATED, Json(body)).into_response()
+}
+
+async fn replace_custom_format(
+    State(fake): State<ArrFake>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(body): Json<Value>,
+) -> Response {
+    let mut state = fake.state();
+    if let Some(refusal) = state.refusal_of_change(&headers) {
+        return refusal;
+    }
+    match state.custom_formats.iter_mut().find(|format| format["id"] == id) {
+        Some(format) => {
+            *format = body.clone();
+            (StatusCode::ACCEPTED, Json(body)).into_response()
+        }
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn delete_custom_format(
+    State(fake): State<ArrFake>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Response {
+    let mut state = fake.state();
+    if let Some(refusal) = state.refusal_of_change(&headers) {
+        return refusal;
+    }
+    state.custom_formats.retain(|format| format["id"] != id);
+    for profile in &mut state.profiles {
+        if let Some(items) = profile["formatItems"].as_array_mut() {
+            items.retain(|item| item["format"] != id);
+        }
+    }
+    Json(json!({})).into_response()
+}
+
+async fn definitions(State(fake): State<ArrFake>, headers: HeaderMap) -> Response {
+    let state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    Json(state.definitions.clone()).into_response()
+}
+
+/// As Sonarr does, a preferred or a maximum size below the minimum is refused.
+async fn replace_definition(
+    State(fake): State<ArrFake>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(body): Json<Value>,
+) -> Response {
+    let mut state = fake.state();
+    if let Some(refusal) = state.refusal_of_change(&headers) {
+        return refusal;
+    }
+    let min = body["minSize"].as_f64().unwrap_or(0.0);
+    let below = |field: &str| body[field].as_f64().is_some_and(|size| size < min);
+    if below("preferredSize") || below("maxSize") {
+        return validation(
+            "LessThanOrEqualTo",
+            "'Min Size' must be less than or equal to the others",
+        );
+    }
+    match state.definitions.iter_mut().find(|d| d["id"] == id) {
+        Some(definition) => {
+            *definition = body.clone();
+            (StatusCode::ACCEPTED, Json(body)).into_response()
+        }
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 async fn root_folders(State(fake): State<ArrFake>, headers: HeaderMap) -> Response {

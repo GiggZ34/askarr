@@ -82,6 +82,8 @@ export function usePatchSettings(section: SettingsSection) {
       void queryClient.invalidateQueries({ queryKey: keys.status });
       void queryClient.invalidateQueries({ queryKey: ['options'] });
     },
+    // A size limit the service did not take fails the call, but the other fields are saved.
+    onError: () => void queryClient.invalidateQueries({ queryKey: keys.settings }),
   });
 }
 
