@@ -4,7 +4,7 @@
 use std::{process::ExitCode, sync::Arc};
 
 use askarr::{
-    agent::{claude::ClaudeBackend, codex::CodexBackend, fake::FakeBackend},
+    agent::{claude::ClaudeBackend, codex::CodexBackend, fake::FakeBackend, identity::AgentUser},
     app::{self, AppState},
     auth::Auth,
     config::Config,
@@ -60,14 +60,37 @@ enum DevicesCommand {
     },
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
+/// The user the agent programs run as, in the image: `agent`.
+const AGENT_USER_VARIABLE: &str = "ASKARR_AGENT_USER";
+
+fn main() -> ExitCode {
+    // Both before the first thread: every thread inherits them.
+    keep_new_files_private();
+    let agent_user = AgentUser::prepare(std::env::var(AGENT_USER_VARIABLE).ok().as_deref());
+    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("askarr: cannot start: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    runtime.block_on(run(agent_user))
+}
+
+/// What the server creates is for its own user: the database and its backups must not
+/// be readable by the user the agent programs run as.
+fn keep_new_files_private() {
+    #[cfg(unix)]
+    rustix::process::umask(rustix::fs::Mode::from_bits_truncate(0o077));
+}
+
+async fn run(agent_user: AgentUser) -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command.unwrap_or(Command::Serve {
         dev: false,
         real_provider: false,
     }) {
-        Command::Serve { dev, real_provider } => serve(dev, real_provider).await,
+        Command::Serve { dev, real_provider } => serve(dev, real_provider, agent_user).await,
         Command::Pair => pair().await,
         Command::Devices { action } => devices(action).await,
         Command::Openapi => {
@@ -114,10 +137,19 @@ fn init_logs(level: &str, json: bool) {
     }
 }
 
-async fn serve(dev: bool, real_provider: bool) -> Result<(), String> {
+async fn serve(dev: bool, real_provider: bool, agent_user: AgentUser) -> Result<(), String> {
     let config = load_config(dev)?;
     // Development logs are read by a person; production logs by a machine.
     init_logs(&config.log_level, !dev);
+    let agent_user = agent_user.open_data_dir(&config.data_dir);
+    match agent_user.problem() {
+        Some(problem) => tracing::warn!(
+            problem,
+            "the agent programs run as the server's own user: they could read its data"
+        ),
+        None if agent_user.is_separate() => tracing::info!("the agent programs run as a second user"),
+        None => {}
+    }
 
     let fakes = if dev {
         Some(
@@ -136,16 +168,23 @@ async fn serve(dev: bool, real_provider: bool) -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())?;
     if !dev || real_provider {
-        state.agent.register(Arc::new(ClaudeBackend::new(
-            state.settings.clone(),
-            state.config.claude_bin.clone(),
-            &state.config.data_dir,
-        )));
-        state.agent.register(Arc::new(CodexBackend::new(
-            state.settings.clone(),
-            state.config.codex_bin.clone(),
-            &state.config.data_dir,
-        )));
+        state.agent.set_isolated(agent_user.is_separate());
+        state.agent.register(Arc::new(
+            ClaudeBackend::new(
+                state.settings.clone(),
+                state.config.claude_bin.clone(),
+                &state.config.data_dir,
+            )
+            .run_as(agent_user.clone()),
+        ));
+        state.agent.register(Arc::new(
+            CodexBackend::new(
+                state.settings.clone(),
+                state.config.codex_bin.clone(),
+                &state.config.data_dir,
+            )
+            .run_as(agent_user),
+        ));
     }
     if let Some(fakes) = &fakes {
         devfakes::configure(&state.settings, fakes)

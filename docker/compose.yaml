@@ -2,6 +2,7 @@
 #   docker compose -f docker/compose.yaml up -d
 #   docker compose -f docker/compose.yaml logs askarr     # first pairing code
 #   docker compose -f docker/compose.yaml exec askarr askarr pair
+#   docker compose -f docker/compose.yaml exec -u agent askarr claude auth login
 services:
   askarr:
     build:
@@ -9,10 +10,20 @@ services:
       dockerfile: docker/Dockerfile
     image: askarr:local
     restart: unless-stopped
+    # Collects what a stopped agent program leaves behind.
+    init: true
     ports:
       - "5056:5056"
     volumes:
       - ./data:/data
+    # The server starts the agent programs as a second user, which takes these three
+    # capabilities. Without them it still starts, and runs the programs as itself.
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+      - KILL
     environment:
       TZ: Europe/Paris
       # Address the phones use; adds a QR code to `askarr pair`.

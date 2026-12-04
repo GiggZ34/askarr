@@ -117,7 +117,7 @@ secret.
 
 ```json
 {
-  "server": { "version": "1.0.0", "startedAt": "2026-12-02T18:00:00Z", "minAppVersion": "1.0.0", "database": "sqlite" },
+  "server": { "version": "1.0.0", "startedAt": "2026-12-02T18:00:00Z", "minAppVersion": "1.0.0", "database": "sqlite", "agentIsolated": true },
   "services": {
     "tmdb":     { "configured": true, "reachable": true, "checkedAt": "…" },
     "radarr":   { "configured": true, "reachable": true, "version": "7.0.3", "freeSpaceGb": 494, "checkedAt": "…" },

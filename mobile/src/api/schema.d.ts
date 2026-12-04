@@ -1113,6 +1113,11 @@ export interface components {
             id: string;
         };
         ServerSection: {
+            /**
+             * @description The agent programs run as a second user, who cannot read the server's data.
+             *     False on a development machine, or when the container drops what it takes.
+             */
+            agentIsolated: boolean;
             /** @description Kind of database only; never its address. */
             database: components["schemas"]["DatabaseKind"];
             minAppVersion: string;

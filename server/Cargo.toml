@@ -42,3 +42,9 @@ wiremock = "0.6.5"
 
 [workspace]
 members = [".", "migration"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+caps = "0.5.6"
+
+[target."cfg(unix)".dependencies]
+rustix = { version = "1.1.6", features = ["process", "fs"] }

@@ -44,8 +44,7 @@ l'état de la connexion.
 code (`account/login/start`, type `chatgptDeviceCode`) ; l'application affiche ce code
 et ouvre la page d'OpenAI où le propriétaire le saisit, avec son propre compte. Le mot
 de passe ne passe ni par l'application ni par le serveur. Le code vaut quinze minutes ;
-Codex annonce la fin par `account/login/completed`. La commande `codex login
---device-auth` sur le serveur fait la même chose.
+Codex annonce la fin par `account/login/completed`.
 
 Les programmes rangent leur connexion dans le volume de données, pour qu'elle survive à
 une mise à jour du conteneur : `/data/providers/claude` et `/data/providers/codex`,
