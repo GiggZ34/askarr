@@ -701,3 +701,33 @@ async fn a_code_used_twice_at_once_pairs_one_device() {
         .count();
     assert_eq!(ok, 1, "{} / {}", a.text, b.text);
 }
+
+#[tokio::test]
+async fn no_answer_may_be_kept_by_a_cache() {
+    let app = TestApp::new().await;
+    let paired = app
+        .pair_with(askarr::auth::DEV_PAIRING_CODE, "Pixel", "10.0.0.1")
+        .await;
+    // Refused or accepted, with or without a token: the same header.
+    assert_eq!(paired.headers["cache-control"], "no-store", "{}", paired.status);
+    let token = app.pair("Pixel").await;
+    for path in ["/api/v1/server", "/api/v1/settings", "/api/v1/nope"] {
+        let answer = app.get(path, &token).await;
+        assert_eq!(answer.headers["cache-control"], "no-store", "{path}");
+    }
+}
+
+#[tokio::test]
+async fn a_page_far_beyond_the_end_is_an_empty_page() {
+    let app = TestApp::new().await;
+    let token = app.pair("Pixel").await;
+    for path in [
+        "/api/v1/fiches",
+        "/api/v1/conversations",
+        "/api/v1/library/additions",
+    ] {
+        let far = app.get(&format!("{path}?page={}", u64::MAX), &token).await;
+        assert_eq!(far.status, StatusCode::OK, "{path}: {}", far.text);
+        assert_eq!(far.body["items"], json!([]), "{path}");
+    }
+}

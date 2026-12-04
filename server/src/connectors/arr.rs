@@ -8,7 +8,10 @@ use utoipa::ToSchema;
 use serde_json::Value;
 use thiserror::Error;
 
-use super::{ConnectorError, Service, check_status, join, read_json, send_read, send_write};
+use super::{
+    ConnectorError, MAX_ANSWER_BYTES, Service, check_status, decode_json, join, read_json, send_read,
+    send_write,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArrKind {
@@ -253,7 +256,8 @@ impl ArrClient {
             .json(body);
         let response = send_write(service, path, request).await?;
         if response.status() == reqwest::StatusCode::BAD_REQUEST {
-            let failures: Vec<ValidationFailure> = response.json().await.unwrap_or_default();
+            let failures: Vec<ValidationFailure> =
+                decode_json(response, MAX_ANSWER_BYTES).await.unwrap_or_default();
             let codes: Vec<String> = failures.into_iter().filter_map(|f| f.error_code).collect();
             return Err(
                 if codes
@@ -266,14 +270,12 @@ impl ArrClient {
                 },
             );
         }
-        let created: Created =
-            check_status(service, response)?
-                .json()
-                .await
-                .map_err(|_| ConnectorError::InvalidResponse {
-                    service,
-                    detail: "no id in the answer to the addition".into(),
-                })?;
+        let created: Created = decode_json(check_status(service, response)?, MAX_ANSWER_BYTES)
+            .await
+            .map_err(|_| ConnectorError::InvalidResponse {
+                service,
+                detail: "no id in the answer to the addition".into(),
+            })?;
         Ok(created.id)
     }
 }

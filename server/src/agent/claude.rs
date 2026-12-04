@@ -282,11 +282,17 @@ pub struct ClaudeBackend {
 
 impl ClaudeBackend {
     pub fn new(settings: SettingsStore, program: String, data_dir: &Path) -> Self {
+        let run_dir = data_dir.join("run").join("claude");
+        // A turn cut by a crash leaves its files behind. Their token died with the
+        // server, but nothing else would remove them.
+        for left_over in std::fs::read_dir(&run_dir).into_iter().flatten().flatten() {
+            let _ = std::fs::remove_dir_all(left_over.path());
+        }
         Self {
             settings,
             program,
             work_dir: data_dir.join("providers").join("claude").join("work"),
-            run_dir: data_dir.join("run").join("claude"),
+            run_dir,
             status: Mutex::new(None),
             user: AgentUser::same(),
         }

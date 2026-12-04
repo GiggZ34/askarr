@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import type { Schemas } from '@/api/client';
 import { conversationKeys, useCancelTurn, useCreateConversation } from '@/api/hooks';
 import { streamTurn } from '@/api/turn-stream';
-import { APP_VERSION, usePairedSession } from '@/session/session';
+import { APP_VERSION, usePairedSession, useSession } from '@/session/session';
 
 import { useCurrentConversation } from './current';
 
@@ -29,6 +29,7 @@ export type LiveTurn = {
  */
 export function useTurn() {
   const session = usePairedSession();
+  const { ensureServer } = useSession();
   const queryClient = useQueryClient();
   const { id, open } = useCurrentConversation();
   const create = useCreateConversation();
@@ -49,6 +50,8 @@ export function useTurn() {
           conversationId = (await create.mutateAsync(choice)).id;
           open(conversationId);
         }
+        // The stream carries the token itself: same check as every other call.
+        await ensureServer();
         await streamTurn({
           baseUrl: session.serverUrl,
           token: session.token,
@@ -101,7 +104,7 @@ export function useTurn() {
       setLive(null);
       return true;
     },
-    [create, id, open, queryClient, session],
+    [create, ensureServer, id, open, queryClient, session],
   );
 
   const cancel = useCallback(() => {

@@ -1,5 +1,4 @@
 import * as Clipboard from 'expo-clipboard';
-import * as Linking from 'expo-linking';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -14,6 +13,7 @@ import {
 import { Icon } from '@/components/icons';
 import { Button, ButtonRow, Notice } from '@/components/ui';
 import { errorText } from '@/i18n';
+import { openWebPage } from '@/lib/links';
 import { fonts, radius, spacing, useColors } from '@/theme';
 
 /** How long the copy button shows that the code was copied. */
@@ -89,7 +89,7 @@ function Steps({
     <View style={styles.steps}>
       <Step number={1} text={t('provider.stepOpen')} />
       <ButtonRow>
-        <Button title={t('provider.openPage')} onPress={() => void Linking.openURL(url)} />
+        <Button title={t('provider.openPage')} onPress={() => openWebPage(url)} />
       </ButtonRow>
       <Step number={2} text={t('provider.stepCode')} />
       <View style={[styles.code, { backgroundColor: colors.divider }]}>

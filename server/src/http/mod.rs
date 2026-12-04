@@ -14,13 +14,14 @@ pub mod settings;
 pub mod status;
 pub mod titles;
 
+use axum::http::{HeaderValue, header::CACHE_CONTROL};
 use axum::{
     Router,
     extract::DefaultBodyLimit,
     middleware::{from_fn, from_fn_with_state},
     routing::{delete, get, patch, post, put},
 };
-use tower_http::trace::TraceLayer;
+use tower_http::{set_header::SetResponseHeaderLayer, trace::TraceLayer};
 
 use crate::{app::AppState, error::ApiError};
 
@@ -117,6 +118,11 @@ pub fn router(state: AppState) -> Router {
         .fallback(|| async { ApiError::not_found("Route") })
         .layer(from_fn(extract::check_app_version))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        // Answers carry tokens, settings and reviews: a proxy on the way must keep none.
+        .layer(SetResponseHeaderLayer::if_not_present(
+            CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        ))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

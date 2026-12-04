@@ -466,6 +466,35 @@ export function Unreachable({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+/**
+ * Another installation answers at the paired address. The phone keeps its token to
+ * itself, and can only be paired again.
+ */
+export function ServerChanged() {
+  const { t } = useTranslation();
+  const colors = useColors();
+  const { state, unpair } = useSession();
+  return (
+    <View style={[styles.serverChanged, { backgroundColor: colors.background }]}>
+      <Icon name="warning" color={colors.warning} size={56} strokeWidth={1.6} />
+      <Text accessibilityRole="header" style={[styles.unreachableTitle, { color: colors.text }]}>
+        {t('serverChanged.title')}
+      </Text>
+      <Paragraph center>{t('errors.server_changed')}</Paragraph>
+      {state.status === 'changed' ? (
+        <Text selectable style={[styles.address, { backgroundColor: colors.divider, color: colors.text }]}>
+          {state.session.serverUrl}
+        </Text>
+      ) : null}
+      <View style={styles.unreachableAction}>
+        <ButtonRow>
+          <Button title={t('serverChanged.pairAgain')} onPress={() => void unpair()} />
+        </ButtonRow>
+      </View>
+    </View>
+  );
+}
+
 /** What went wrong inside a page, with a way to try again. */
 export function Failure({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const { t } = useTranslation();
@@ -559,6 +588,7 @@ const styles = StyleSheet.create({
   loadError: { flex: 1, padding: spacing.l },
   failure: { gap: spacing.m },
   unreachable: { alignItems: 'center', gap: spacing.l, paddingVertical: spacing.xl * 2, paddingHorizontal: spacing.m },
+  serverChanged: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.l, padding: spacing.xl },
   unreachableTitle: { fontFamily: fonts.title, fontSize: 22, lineHeight: 28, letterSpacing: -0.3, textAlign: 'center' },
   unreachableAction: { alignSelf: 'stretch', marginTop: spacing.s },
   address: { fontFamily: fonts.mono, fontSize: 14, borderRadius: 8, overflow: 'hidden', paddingVertical: 6, paddingHorizontal: 10 },

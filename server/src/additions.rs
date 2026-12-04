@@ -68,7 +68,7 @@ impl Additions {
             .order_by_desc(addition::Column::Id)
             .paginate(&self.db, PAGE_SIZE);
         let total_pages = pages.num_pages().await?;
-        let entries = pages.fetch_page(page.saturating_sub(1)).await?;
+        let entries = pages.fetch_page(store::page_index(page)).await?;
 
         let title_ids: Vec<String> = entries.iter().map(|e| e.title_id.clone()).collect();
         let titles: HashMap<String, title::Model> = title::Entity::find()

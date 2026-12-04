@@ -161,19 +161,52 @@ pub(crate) async fn send_write(
     })
 }
 
+/// The largest answer read from a service. The whole library of a large installation
+/// fits; an answer without an end does not fill the memory.
+pub(crate) const MAX_ANSWER_BYTES: usize = 64 * 1024 * 1024;
+
+/// Reads a body up to `limit` bytes, and gives up beyond: on what the service declares
+/// first, then on what it really sends.
+pub(crate) async fn read_body(mut response: Response, limit: usize) -> Result<Vec<u8>, String> {
+    let too_large = || format!("the answer is larger than {limit} bytes");
+    if response
+        .content_length()
+        .is_some_and(|length| length > limit as u64)
+    {
+        return Err(too_large());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|err| describe(&err))? {
+        if body.len() + chunk.len() > limit {
+            return Err(too_large());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
+/// Decodes a JSON body read with [`read_body`]. The error says where the JSON stops
+/// making sense, never what it contains.
+pub(crate) async fn decode_json<T: DeserializeOwned>(response: Response, limit: usize) -> Result<T, String> {
+    let body = read_body(response, limit).await?;
+    serde_json::from_slice(&body).map_err(|err| {
+        format!(
+            "not the expected JSON (line {}, column {})",
+            err.line(),
+            err.column()
+        )
+    })
+}
+
 /// Checks the status, then decodes the JSON body.
 pub(crate) async fn read_json<T: DeserializeOwned>(
     service: Service,
     response: Response,
 ) -> Result<T, ConnectorError> {
     let response = check_status(service, response)?;
-    response
-        .json::<T>()
+    decode_json(response, MAX_ANSWER_BYTES)
         .await
-        .map_err(|err| ConnectorError::InvalidResponse {
-            service,
-            detail: describe(&err),
-        })
+        .map_err(|detail| ConnectorError::InvalidResponse { service, detail })
 }
 
 pub(crate) fn check_status(service: Service, response: Response) -> Result<Response, ConnectorError> {
@@ -228,6 +261,33 @@ fn describe(err: &reqwest::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn answer_of(bytes: usize) -> Response {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::any())
+            .respond_with(wiremock::ResponseTemplate::new(200).set_body_bytes(vec![b'a'; bytes]))
+            .mount(&server)
+            .await;
+        reqwest::get(server.uri()).await.expect("answer")
+    }
+
+    #[tokio::test]
+    async fn an_answer_is_read_up_to_the_limit_and_no_further() {
+        assert_eq!(
+            read_body(answer_of(1000).await, 1000)
+                .await
+                .map(|body| body.len()),
+            Ok(1000)
+        );
+        let refused = read_body(answer_of(1001).await, 1000).await;
+        assert_eq!(refused, Err("the answer is larger than 1000 bytes".into()));
+    }
+
+    #[tokio::test]
+    async fn a_json_error_does_not_quote_the_answer() {
+        let refused = decode_json::<Vec<u32>>(answer_of(12).await, 1000).await;
+        assert_eq!(refused, Err("not the expected JSON (line 1, column 1)".into()));
+    }
 
     #[test]
     fn join_keeps_base_path() {

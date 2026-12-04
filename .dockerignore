@@ -6,3 +6,10 @@ data
 docs
 mobile
 docker/data
+# Nothing private of a developer's folder enters the build.
+**/.env
+**/.env.*
+!**/.env.example
+**/*.key
+**/*.db
+**/*.db-*

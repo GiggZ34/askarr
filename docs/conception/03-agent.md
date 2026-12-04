@@ -261,7 +261,10 @@ propositions d'Askarr. Contrôles faits par le serveur, dans cet ordre :
    plus » ; le modèle doit rappeler l'outil avec une liste réduite.
 2. **Titres vus uniquement.** Chaque couple `media_type` + `tmdb_id` doit figurer dans
    les titres vus de la discussion, c'est-à-dire avoir été renvoyé par `search_titles` ou
-   `get_title`. Sinon l'appel est refusé en nommant le titre fautif.
+   `get_title`. Sinon l'appel est refusé en nommant le titre fautif. Ce contrôle écarte
+   un identifiant inventé : le titre existe sur TMDB et le serveur l'a lu. Il n'empêche
+   pas le modèle de demander n'importe quel titre existant par `get_title` puis de le
+   proposer ; la confirmation par la personne reste la seule barrière à l'ajout.
 3. **Pas de doublon** dans la liste.
 4. **État relu** à l'instant de la proposition, et enregistré avec elle.
 5. **Une seule série de propositions par réponse.** Un second appel dans le même tour

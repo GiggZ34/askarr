@@ -15,9 +15,35 @@ use std::{
 
 use tokio::process::Command;
 
-/// Everything the server is configured with starts with this: the master key and the
-/// address of the database may be among them.
-const OWN_VARIABLES: &str = "ASKARR_";
+/// What a program keeps of the server's environment: where programs and certificates
+/// are, the language and the time zone, the proxy of the installation, and the settings
+/// the image gives the programs themselves. Everything else stays with the server: its
+/// own settings, and whatever the owner put next to them (a database password, a key).
+const INHERITED: [&str; 21] = [
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LANGUAGE",
+    "TZ",
+    "TMPDIR",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "all_proxy",
+    "CLAUDE_CONFIG_DIR",
+    "CLAUDE_CODE_TMPDIR",
+    "DISABLE_AUTOUPDATER",
+];
+/// Locale settings (`LC_ALL`, `LC_CTYPE`…) are kept too.
+const INHERITED_PREFIX: &str = "LC_";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Account {
@@ -108,9 +134,10 @@ impl AgentUser {
         Ok(())
     }
 
-    /// Runs the command as the agent user, with nothing of the server's own settings.
+    /// Runs the command as the agent user, with a short list of the server's
+    /// environment. What a driver gives a program itself is set after this call.
     pub fn apply(&self, command: &mut Command) {
-        scrub(command, std::env::vars_os().map(|(name, _)| name));
+        inherit(command, std::env::vars_os());
         #[cfg(unix)]
         if let Some(account) = &self.account {
             command
@@ -158,11 +185,14 @@ impl AgentUser {
     }
 }
 
-/// Removes the server's own settings from what a program inherits.
-fn scrub(command: &mut Command, inherited: impl Iterator<Item = OsString>) {
-    for name in inherited {
-        if name.to_string_lossy().starts_with(OWN_VARIABLES) {
-            command.env_remove(name);
+/// Starts the program's environment from nothing, then gives it the few variables of
+/// the server's it may have.
+fn inherit(command: &mut Command, environment: impl Iterator<Item = (OsString, OsString)>) {
+    command.env_clear();
+    for (name, value) in environment {
+        let known = name.to_string_lossy();
+        if INHERITED.contains(&known.as_ref()) || known.starts_with(INHERITED_PREFIX) {
+            command.env(name, value);
         }
     }
 }
@@ -272,19 +302,29 @@ mod tests {
     }
 
     #[test]
-    fn the_servers_own_settings_do_not_reach_a_program() {
+    fn a_program_gets_a_short_list_of_the_servers_environment() {
         let mut command = Command::new("true");
-        let inherited = ["ASKARR_SECRET_KEY", "ASKARR_DATABASE_URL", "PATH", "TZ"]
-            .into_iter()
-            .map(OsString::from);
-        scrub(&mut command, inherited);
-        let removed: Vec<String> = command
+        let environment = [
+            ("ASKARR_SECRET_KEY", "key"),
+            ("ASKARR_DATABASE_URL", "postgres://user:password@db/askarr"),
+            // Not Askarr's, and no business of an agent program either.
+            ("POSTGRES_PASSWORD", "password"),
+            ("ANTHROPIC_API_KEY", "sk-ant"),
+            ("PATH", "/usr/bin"),
+            ("TZ", "Europe/Paris"),
+            ("LC_ALL", "fr_FR.UTF-8"),
+            ("CLAUDE_CONFIG_DIR", "/data/providers/claude"),
+        ]
+        .into_iter()
+        .map(|(name, value)| (OsString::from(name), OsString::from(value)));
+        inherit(&mut command, environment);
+        let kept: Vec<String> = command
             .as_std()
             .get_envs()
-            .filter(|(_, value)| value.is_none())
+            .filter(|(_, value)| value.is_some())
             .map(|(name, _)| name.to_string_lossy().into_owned())
             .collect();
-        assert_eq!(removed, ["ASKARR_DATABASE_URL", "ASKARR_SECRET_KEY"]);
+        assert_eq!(kept, ["CLAUDE_CONFIG_DIR", "LC_ALL", "PATH", "TZ"]);
     }
 
     #[test]

@@ -484,7 +484,7 @@ impl Fiches {
     pub async fn list(&self, filter: FicheFilter, page: u64) -> Result<(Vec<Fiche>, u64), FicheError> {
         let pages = Self::selection(filter).paginate(&self.db, PAGE_SIZE);
         let total_pages = pages.num_pages().await?;
-        let rows = pages.fetch_page(page.saturating_sub(1)).await?;
+        let rows = pages.fetch_page(store::page_index(page)).await?;
         Ok((self.views(rows).await?, total_pages))
     }
 

@@ -62,6 +62,15 @@ pub async fn connect(url: &str) -> Result<Db, DbErr> {
 }
 
 /// Current time in UTC. Every stored date is UTC.
+/// The last page a list accepts: far beyond any real list, and small enough for its
+/// offset to stay a number every database takes.
+pub const MAX_LIST_PAGE: u64 = 100_000;
+
+/// The index of a page asked for from 1, kept within what a list accepts.
+pub fn page_index(page: u64) -> u64 {
+    page.clamp(1, MAX_LIST_PAGE) - 1
+}
+
 pub fn now() -> NaiveDateTime {
     Utc::now().naive_utc()
 }

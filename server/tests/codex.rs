@@ -48,7 +48,9 @@ while IFS= read -r line; do
     account/login/start)
       case "$line" in
         *chatgptDeviceCode*)
-          echo "{\"id\":$id,\"result\":{\"type\":\"chatgptDeviceCode\",\"loginId\":\"l1\",\"userCode\":\"ABCD-12345\",\"verificationUrl\":\"https://auth.example/device\"}}"
+          page="https://auth.example/device"
+          if [ -f "$dir/plain-page" ]; then page="http://auth.example/device"; fi
+          echo "{\"id\":$id,\"result\":{\"type\":\"chatgptDeviceCode\",\"loginId\":\"l1\",\"userCode\":\"ABCD-12345\",\"verificationUrl\":\"$page\"}}"
           if [ -f "$dir/login-succeeds" ]; then
             rm -f "$dir/signed-out"
             echo '{"method":"account/login/completed","params":{"loginId":"l1","success":true,"error":null}}'
@@ -477,6 +479,22 @@ async fn wait_for(setup: &Setup, status: &str) -> Value {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     panic!("the sign-in never became {status}");
+}
+
+#[tokio::test]
+async fn a_sign_in_page_that_is_not_https_is_not_passed_on() {
+    let _alone = ONE_AT_A_TIME.lock().await;
+    let setup = ready().await;
+    setup.mark("signed-out");
+    setup.mark("plain-page");
+    let refused = setup
+        .app
+        .post("/api/v1/providers/openai/login", &setup.token, json!({}))
+        .await;
+    assert_eq!(refused.status, StatusCode::BAD_GATEWAY, "{}", refused.text);
+    assert_eq!(refused.body["error"]["code"], "provider_unavailable");
+    assert!(!refused.text.contains("http://auth.example"), "{}", refused.text);
+    assert_eq!(setup.get("/providers/openai/login").await.body["status"], "none");
 }
 
 #[tokio::test]

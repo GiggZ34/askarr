@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { type ComponentRef, type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useManualRefresh, useTitle } from '@/api/hooks';
@@ -18,6 +18,7 @@ import { Poster } from '@/features/titles/poster';
 import { TitleHero } from '@/features/titles/title-hero';
 import { currentLanguage } from '@/i18n';
 import { formatRating, runtimeParts } from '@/lib/format';
+import { openWebPage } from '@/lib/links';
 import { fonts, spacing, useColors } from '@/theme';
 
 /** Room the back button takes under the status bar. */
@@ -104,7 +105,7 @@ export default function TitleScreen() {
   const status = data.library.status;
   const trailer = data.trailer;
   const playTrailer = () => {
-    if (trailer) void Linking.openURL(trailer.url);
+    if (trailer) openWebPage(trailer.url);
   };
 
   const chips: { label: string; accent?: boolean }[] = [{ label: t(`media.${data.mediaType}`) }];
