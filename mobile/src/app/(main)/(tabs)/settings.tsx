@@ -8,6 +8,7 @@ import { SERVICES, type Service, useDevices, useServerStatus, useSettings } from
 import { Icon } from '@/components/icons';
 import { Button, ButtonRow, Divider, LoadError, Loading, Row, Screen, Section, Title, type Tone } from '@/components/ui';
 import { isConfigured } from '@/features/connections/configured';
+import { pickName, shortModelName, useProviders } from '@/features/providers/models';
 import { fonts, radius, spacing, useColors } from '@/theme';
 
 export default function SettingsScreen() {
@@ -21,7 +22,8 @@ export default function SettingsScreen() {
   if (settings.isPending) return <Loading />;
   if (settings.isError) return <LoadError error={settings.error} onRetry={() => void settings.refetch()} />;
 
-  const claude = status.data?.providers.claude;
+  const { fallback, ready } = useProviders();
+  const model = pickName(fallback, undefined);
   const unfinished = SERVICES.some((service) => !isConfigured(settings.data, service));
   const refresh = () => {
     void settings.refetch();
@@ -58,10 +60,10 @@ export default function SettingsScreen() {
       </Section>
       <Section title={t('settings.assistant')} rows>
         <Row
-          label={t('provider.claude')}
-          value={claude ? t(claude.connected ? 'status.connected' : 'status.notConfigured') : t('status.checking')}
-          status={claude ? (claude.connected ? 'success' : 'warning') : 'info'}
-          onPress={() => router.push('/provider/claude')}
+          label={t('models.title')}
+          value={!ready ? t('status.checking') : fallback ? (model ? shortModelName(model) : undefined) : t('status.notConfigured')}
+          status={!ready ? 'info' : fallback ? undefined : 'warning'}
+          onPress={() => router.push('/models')}
         />
       </Section>
       <Section title={t('settings.more')} rows>

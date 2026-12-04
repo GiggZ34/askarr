@@ -293,17 +293,20 @@ export function Choice<T extends string | number>({
   options,
   selected,
   onSelect,
+  bare = false,
 }: {
   label: string;
   options: ChoiceOption<T>[];
   selected: T | null | undefined;
   onSelect: (value: T) => void;
+  /** The whole content of a card that carries the label as its title: no label, no frame. */
+  bare?: boolean;
 }) {
   const colors = useColors();
   return (
     <View style={styles.field} accessibilityRole="radiogroup" accessibilityLabel={label}>
-      <Text style={[styles.fieldLabel, { color: colors.muted }]}>{label}</Text>
-      <View style={[styles.choices, { borderColor: colors.border }]}>
+      {bare ? null : <Text style={[styles.fieldLabel, { color: colors.muted }]}>{label}</Text>}
+      <View style={bare ? styles.choicesBare : [styles.choices, { borderColor: colors.border }]}>
         {options.map((option, index) => {
           const checked = option.value === selected;
           return (
@@ -540,6 +543,7 @@ const styles = StyleSheet.create({
   paragraph: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 21 },
   center: { textAlign: 'center' },
   choices: { borderWidth: 1, borderRadius: radius.control, overflow: 'hidden' },
+  choicesBare: { marginHorizontal: -spacing.m },
   choice: { flexDirection: 'row', alignItems: 'center', minHeight: 46, paddingHorizontal: spacing.m, paddingVertical: 8, gap: spacing.m },
   choiceLabelChecked: { fontFamily: fonts.semibold, fontSize: 16 },
   radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },

@@ -16,6 +16,7 @@ const ICONS = {
   plus: [RING, { path: 'M12 8v8' }, { path: 'M8 12h8' }],
   warning: [{ path: 'M12 4l9 16H3z' }, { path: 'M12 10v4.5' }, { path: 'M12 17.5v.3' }],
   cross: [{ path: 'M6 6l12 12' }, { path: 'M18 6L6 18' }],
+  copy: [{ rect: [9, 9, 11, 11, 2] }, { path: 'M5 15V6a2 2 0 0 1 2-2h9' }],
   chevronRight: [{ path: 'M9 5l7 7-7 7' }],
   chevronLeft: [{ path: 'M15 5l-7 7 7 7' }],
   play: [{ path: 'M8 5l11 7-11 7z' }],

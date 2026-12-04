@@ -7,16 +7,23 @@ import type { Schemas } from './client';
 
 export type Service = 'tmdb' | 'radarr' | 'sonarr' | 'jellyfin';
 export type ArrService = 'radarr' | 'sonarr';
-export type SettingsSection = 'general' | 'tmdb' | 'radarr' | 'sonarr' | 'jellyfin' | 'agent' | 'claude';
+export type SettingsSection = 'general' | 'tmdb' | 'radarr' | 'sonarr' | 'jellyfin' | 'agent' | 'claude' | 'openai';
+export type ProviderId = Schemas['ProviderId'];
 /** What a search looks at: films, series, or both. */
 export type SearchScope = 'all' | Schemas['MediaType'];
 
 export const SERVICES: readonly Service[] = ['tmdb', 'radarr', 'sonarr', 'jellyfin'];
+/** In the order the server tries them when no default is set. */
+export const PROVIDERS: readonly ProviderId[] = ['claude', 'openai'];
 
 /** How often a list is read again while one of its titles is waiting for or receiving its files. */
 const MOVING_REFRESH_MS = 20_000;
 /** How often a conversation is read again while an answer is written without this phone listening. */
 const ANSWER_REFRESH_MS = 2_000;
+/** How often a sign-in is read again while the owner enters the code on the provider's site. */
+const LOGIN_REFRESH_MS = 2_000;
+/** The models of a provider change with its versions, not within a session. */
+const MODELS_FRESH_MS = 10 * 60_000;
 
 export const conversationKeys = {
   all: ['conversations'] as const,
@@ -28,6 +35,8 @@ const keys = {
   settings: ['settings'] as const,
   status: ['status'] as const,
   devices: ['devices'] as const,
+  models: (provider: ProviderId) => ['providers', provider, 'models'] as const,
+  login: (provider: ProviderId) => ['providers', provider, 'login'] as const,
   options: (service: ArrService) => ['options', service] as const,
   titles: ['titles'] as const,
   search: (query: string, scope: SearchScope) => ['titles', 'search', query, scope] as const,
@@ -150,6 +159,70 @@ export function useRefreshServerStatus() {
   return useMutation({
     mutationFn: () => call((api) => api.GET('/api/v1/server/status', { params: { query: { refresh: true } } })),
     onSuccess: (status) => queryClient.setQueryData(keys.status, status),
+  });
+}
+
+/** The models a provider offers. Nothing is asked while `enabled` is false. */
+export function useProviderModels(provider: ProviderId, enabled = true) {
+  const call = useApiCall();
+  return useQuery({
+    queryKey: keys.models(provider),
+    queryFn: () =>
+      call((api) => api.GET('/api/v1/providers/{provider}/models', { params: { path: { provider } } })),
+    enabled,
+    staleTime: MODELS_FRESH_MS,
+  });
+}
+
+/**
+ * Where the sign-in started from the app stands, read again while it waits. Once it is
+ * over, the status of the server says whether the provider is connected.
+ */
+export function useProviderLogin(provider: ProviderId, enabled = true) {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: keys.login(provider),
+    queryFn: async () => {
+      const login = await call((api) =>
+        api.GET('/api/v1/providers/{provider}/login', { params: { path: { provider } } }),
+      );
+      if (login.status !== 'pending') void queryClient.invalidateQueries({ queryKey: keys.status });
+      return login;
+    },
+    enabled,
+    refetchInterval: (current) => (current.state.data?.status === 'pending' ? LOGIN_REFRESH_MS : false),
+  });
+}
+
+/** Asks for a code to enter on the provider's site. */
+export function useStartProviderLogin(provider: ProviderId) {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      call((api) => api.POST('/api/v1/providers/{provider}/login', { params: { path: { provider } } })),
+    onSuccess: (login) => queryClient.setQueryData(keys.login(provider), login),
+  });
+}
+
+export function useCancelProviderLogin(provider: ProviderId) {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      call((api) => api.DELETE('/api/v1/providers/{provider}/login', { params: { path: { provider } } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.login(provider) }),
+  });
+}
+
+export function useProviderLogout(provider: ProviderId) {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      call((api) => api.POST('/api/v1/providers/{provider}/logout', { params: { path: { provider } } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.status }),
   });
 }
 
@@ -331,9 +404,13 @@ export function useConversation(id: string | null) {
   });
 }
 
+/** Without a choice, the server takes its default provider and that provider's default model. */
 export function useCreateConversation() {
   const call = useApiCall();
-  return useMutation({ mutationFn: () => call((api) => api.POST('/api/v1/conversations')) });
+  return useMutation({
+    mutationFn: (choice: Schemas['NewConversation'] | null) =>
+      call((api) => api.POST('/api/v1/conversations', { body: choice })),
+  });
 }
 
 export function useDeleteConversation() {
