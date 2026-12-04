@@ -111,7 +111,7 @@ describe('modelDetail', () => {
 });
 
 describe('pickName', () => {
-  const openai: ProviderModels = { provider: 'openai', connected: true, defaultModel: '', models: [sol] };
+  const openai: ProviderModels = { provider: 'openai', connected: true, reserved: false, defaultModel: '', models: [sol] };
 
   it('names the default model of the provider when none is picked', () => {
     expect(pickName(openai, undefined)).toBe('GPT-6.2-Sol');

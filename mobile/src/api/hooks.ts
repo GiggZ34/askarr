@@ -59,6 +59,8 @@ const keys = {
   settings: ['settings'] as const,
   status: ['status'] as const,
   devices: ['devices'] as const,
+  me: ['me'] as const,
+  profiles: ['profiles'] as const,
   models: (provider: ProviderId) => ['providers', provider, 'models'] as const,
   catalogue: (provider: ProviderId) => ['providers', provider, 'catalogue'] as const,
   login: (provider: ProviderId) => ['providers', provider, 'login'] as const,
@@ -299,6 +301,34 @@ export function useProviderLogout(provider: ProviderId) {
       void queryClient.invalidateQueries({ queryKey: keys.status });
       // A provider signed in to with a key shows in the settings whether it holds one.
       void queryClient.invalidateQueries({ queryKey: keys.settings });
+    },
+  });
+}
+
+/** The profile and the device of this phone. */
+export function useMe() {
+  const call = useApiCall();
+  return useQuery({ queryKey: keys.me, queryFn: () => call((api) => api.GET('/api/v1/me')) });
+}
+
+/** The people of the installation. Owner only. */
+export function useProfiles(enabled = true) {
+  const call = useApiCall();
+  return useQuery({ queryKey: keys.profiles, queryFn: () => call((api) => api.GET('/api/v1/profiles')), enabled });
+}
+
+/** Removes a member, or lets a removed one sign in again. */
+export function useSetProfileRemoved() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, removed }: { id: string; removed: boolean }) =>
+      removed
+        ? call((api) => api.DELETE('/api/v1/profiles/{id}', { params: { path: { id } } }))
+        : call((api) => api.POST('/api/v1/profiles/{id}/restore', { params: { path: { id } } })),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.profiles });
+      void queryClient.invalidateQueries({ queryKey: keys.devices });
     },
   });
 }
