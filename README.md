@@ -92,7 +92,14 @@ To build the image yourself instead: clone this repository and run
 
 ## Install the app
 
-Until the app is in the stores, build it yourself:
+The app is not in the stores yet.
+
+- **Android**: download `askarr-<version>.apk` from the
+  [latest release](https://github.com/GiggZ34/askarr/releases/latest) and open it on
+  the phone.
+- **iOS**: build it yourself, as below.
+
+To build the app yourself:
 
 ```sh
 cd mobile

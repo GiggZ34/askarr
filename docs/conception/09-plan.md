@@ -352,10 +352,10 @@ Fait : README, `SECURITY.md`, `CONTRIBUTING.md`, logo TMDB dans « À propos »,
 des règles d'Anthropic et d'OpenAI, publication de l'image écrite mais pas lancée. Le
 dépôt est déjà public. L'image publiée ne contient pas Claude Code : `install-claude`
 le télécharge chez Anthropic. La version `v0.1.0` est étiquetée, son image publiée et
-installée ([10-essais.md](10-essais.md)). Reste : l'essai de l'application sur les
-téléphones contre cette installation, puis les magasins (fiches, serveur de
-démonstration, envoi en validation) ; et faire suivre le README par une personne
-extérieure.
+installée ; la `v0.2.0` l'a remplacée, avec l'application construite par EAS : fichier
+Android joint à la version sur le dépôt, envoi à TestFlight pour iOS
+([10-essais.md](10-essais.md)). Reste : les magasins (fiches, serveur de démonstration,
+envoi en validation) ; et faire suivre le README par une personne extérieure.
 
 Jusqu'à cette étape, l'application s'installe par TestFlight et par la piste de test
 interne de Google : pas besoin d'attendre les magasins pour s'en servir.
