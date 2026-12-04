@@ -41,8 +41,9 @@ flowchart LR
     askarr -- "your request" --> model["Claude, OpenAI<br/>or OpenRouter"]
 ```
 
-Askarr only talks to Radarr, Sonarr and Jellyfin. Prowlarr and your download client keep
-working as they do today.
+Askarr talks to Radarr, Sonarr and Jellyfin. Prowlarr and your download client keep
+working as they do today; if you give Askarr the address of Prowlarr, it also asks it
+whether your indexers have a title before adding it.
 
 ## What you need
 
@@ -138,6 +139,9 @@ npx expo run:android    # needs the Android SDK
 - **Size limits.** In Settings → Connections, set the largest size of a film (Radarr)
   and the largest size per hour of episode (Sonarr). Askarr writes them into Radarr and
   Sonarr, so they apply to everything those download, not only to what Askarr adds.
+- **Nothing to download, nothing added** (optional). Connect Prowlarr in Settings →
+  Connections: Askarr then shows how many releases your indexers have for a title, leaves
+  out of its lists the titles they do not have, and refuses to add one unless you insist.
 - **Search in your reviews** (optional). Set `ASKARR_RAG_ENABLED=true`,
   `ASKARR_RAG_PROVIDER` (`voyage` or `mistral`) and `ASKARR_RAG_API_KEY` in the compose
   file.

@@ -22,6 +22,7 @@ use crate::{
     connectors::{ConnectorError, tmdb::MediaType},
     error::{ApiError, ApiResult, ErrorBody},
     library::{self, AddError, AddRequest, Title, TitleRef},
+    sources::{SourceQuery, SourcesError, SourcesReport},
     store::entities::addition,
 };
 
@@ -80,6 +81,47 @@ pub struct ShelfParams {
 pub struct AdditionRequest {
     pub media_type: MediaType,
     pub tmdb_id: i32,
+    /// Adds the title even when the indexers have nothing for it: Radarr or Sonarr will
+    /// then wait for a release.
+    #[serde(default)]
+    pub force: bool,
+}
+
+/// Refuses an addition the indexers have nothing for, unless it is forced. A check
+/// that cannot be made does not stand in the way: Prowlarr is a help, not a gate.
+pub(super) async fn check_sources(state: &AppState, title: &SourceQuery, force: bool) -> ApiResult<()> {
+    if force {
+        return Ok(());
+    }
+    match state.sources.report(title).await {
+        Ok(report) if report.nothing_to_download() => Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "no_source",
+            "The indexers have nothing to download for this title.",
+        )
+        .with_details(json!({
+            "found": report.found,
+            "underLimit": report.under_limit,
+            "limitGb": report.limit_gb,
+        }))),
+        Ok(_) => Ok(()),
+        Err(error) => {
+            tracing::warn!(%error, "could not check the sources of a title: it is added anyway");
+            Ok(())
+        }
+    }
+}
+
+fn source_query(details: &TitleDetails) -> SourceQuery {
+    SourceQuery {
+        media_type: details.info.media_type,
+        tmdb_id: details.info.tmdb_id,
+        titles: std::iter::once(details.info.title.clone())
+            .chain(details.info.original_title.clone())
+            .collect(),
+        year: details.info.year,
+        release_date: details.release_date,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -172,7 +214,7 @@ fn reference(details: &TitleDetails) -> TitleRef {
 
 #[utoipa::path(
     get, path = "/api/v1/titles/search", tag = "titles",
-    description = "Searches TMDB by text. Each result carries its state in the library.",
+    description = "Searches TMDB by text. Each result carries its state in the library. With Prowlarr, a title the indexers are known to have nothing for is left out.",
     params(
         ("q" = String, Query, description = "Text to search for"),
         ("type" = Option<String>, Query, description = "`movie` or `tv`; both when absent"),
@@ -216,7 +258,34 @@ pub async fn search(
     }
 
     let found = state.catalog.search(text, scope, page).await?;
-    Ok(Json(with_library(&state, found).await?))
+    Ok(Json(
+        with_library(&state, downloadable(&state, found).await).await?,
+    ))
+}
+
+/// Leaves out the titles the indexers are known to have nothing for, and asks for the
+/// others to be checked in the background: a list only shows what can be added. A
+/// title not checked yet stays until it is; without Prowlarr, nothing is left out.
+async fn downloadable(state: &AppState, mut found: catalog::SearchPage) -> catalog::SearchPage {
+    let unknown: Vec<SourceQuery> = found
+        .items
+        .iter()
+        .filter(|info| state.sources.known(info.media_type, info.tmdb_id).is_none())
+        .map(|info| SourceQuery {
+            media_type: info.media_type,
+            tmdb_id: info.tmdb_id,
+            titles: std::iter::once(info.title.clone())
+                .chain(info.original_title.clone())
+                .collect(),
+            year: info.year,
+            release_date: None,
+        })
+        .collect();
+    state.sources.check_later(unknown).await;
+    found
+        .items
+        .retain(|info| state.sources.known(info.media_type, info.tmdb_id) != Some(false));
+    found
 }
 
 /// Gives each title of a page its state in the library and its fiche.
@@ -255,7 +324,7 @@ async fn with_library(state: &AppState, found: catalog::SearchPage) -> ApiResult
 
 #[utoipa::path(
     get, path = "/api/v1/titles/shelves/{shelf}", tag = "titles",
-    description = "A ready-made list of TMDB titles, to browse without searching. Each title carries its state in the library.",
+    description = "A ready-made list of TMDB titles, to browse without searching. Each title carries its state in the library. With Prowlarr, a title the indexers are known to have nothing for is left out of `trending` and `popular`.",
     params(
         ("shelf" = String, Path, description = "`trending` (this week), `popular` or `upcoming` (films about to be released in the country of the TMDB settings)"),
         ("type" = Option<String>, Query, description = "`movie` or `tv`. Optional for `trending` (both when absent), required for `popular`; `upcoming` only has films"),
@@ -300,6 +369,11 @@ pub async fn shelf(
         ));
     }
     let found = state.catalog.shelf(shelf, page).await?;
+    // Films still to come have no release by nature: that shelf is shown whole.
+    let found = match shelf {
+        catalog::Shelf::UpcomingMovies => found,
+        _ => downloadable(&state, found).await,
+    };
     Ok(Json(with_library(&state, found).await?))
 }
 
@@ -361,7 +435,7 @@ pub async fn title_detail(
         (status = 400, body = ErrorBody, description = "`validation_failed`"),
         (status = 404, body = ErrorBody, description = "TMDB has no such title"),
         (status = 409, body = ErrorBody, description = "`already_in_library`"),
-        (status = 422, body = ErrorBody, description = "`not_enough_disk_space`, `setting_missing`"),
+        (status = 422, body = ErrorBody, description = "`not_enough_disk_space`, `setting_missing`, `no_source` (the indexers have nothing, or nothing under the size limit; `force` adds anyway)"),
         (status = 502, body = ErrorBody, description = "`radarr_unreachable`, `sonarr_unauthorized`, …"),
     )
 )]
@@ -374,6 +448,7 @@ pub async fn add_title(
         return Err(ApiError::validation("tmdbId", "expected a positive number"));
     }
     let details = state.catalog.details(body.media_type, body.tmdb_id).await?;
+    check_sources(&state, &source_query(&details), body.force).await?;
     let title = reference(&details);
     let service = library::service_for(body.media_type);
     let request = AddRequest {
@@ -418,6 +493,34 @@ pub async fn add_title(
         }
         Err(refusal) => Err(refusal.into()),
     }
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/titles/{mediaType}/{tmdbId}/sources", tag = "titles",
+    description = "What the indexers have for a title, read through Prowlarr: releases found, how many fit under the size limit of the films, how many people share the best one. An estimate, kept half an hour. Without Prowlarr, `status` is `not_configured`.",
+    params(
+        ("mediaType" = String, Path, description = "`movie` or `tv`"),
+        ("tmdbId" = i32, Path, description = "TMDB id"),
+    ),
+    responses(
+        (status = 200, body = SourcesReport),
+        (status = 404, body = ErrorBody),
+        (status = 502, body = ErrorBody, description = "`prowlarr_unreachable`, `prowlarr_unauthorized`, …"),
+    )
+)]
+pub async fn title_sources(
+    State(state): State<AppState>,
+    _device: CurrentDevice,
+    Path((media_type, tmdb_id)): Path<(String, String)>,
+) -> ApiResult<Json<SourcesReport>> {
+    let media_type = MediaType::parse(&media_type).ok_or_else(|| ApiError::not_found("Title"))?;
+    let tmdb_id: i32 = tmdb_id.parse().map_err(|_| ApiError::not_found("Title"))?;
+    let details = state.catalog.details(media_type, tmdb_id).await?;
+    let report = state.sources.report(&source_query(&details)).await;
+    Ok(Json(report.map_err(|error| match error {
+        SourcesError::Settings(e) => ApiError::from(e),
+        SourcesError::Connector(e) => ApiError::from(e),
+    })?))
 }
 
 #[utoipa::path(

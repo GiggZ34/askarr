@@ -7,12 +7,17 @@ import type { Schemas } from './client';
 
 export type Service = 'tmdb' | 'radarr' | 'sonarr' | 'jellyfin';
 export type ArrService = 'radarr' | 'sonarr';
+/** A service the server works without: it is offered in the settings, never by the assistant. */
+export type OptionalService = 'prowlarr';
+export type AnyService = Service | OptionalService;
+export const OPTIONAL_SERVICES: readonly OptionalService[] = ['prowlarr'];
 export type SettingsSection =
   | 'general'
   | 'tmdb'
   | 'radarr'
   | 'sonarr'
   | 'jellyfin'
+  | 'prowlarr'
   | 'agent'
   | 'claude'
   | 'openai'
@@ -38,6 +43,8 @@ const ANSWER_REFRESH_MS = 2_000;
 const LOGIN_REFRESH_MS = 2_000;
 /** The models of a provider change with its versions, not within a session. */
 const MODELS_FRESH_MS = 10 * 60_000;
+/** A search of the indexers takes seconds: what it found is shown again for a while. */
+const SOURCES_FRESH_MS = 5 * 60_000;
 /** These lists change by the day: they are not asked again at each visit of the tab. */
 const SHELF_FRESH_MS = 10 * 60_000;
 
@@ -111,7 +118,7 @@ export function usePatchSettings(section: SettingsSection) {
 }
 
 /** Tries a connection with the values given or, where one is left out, the stored one. */
-export function useTestConnection(service: Service) {
+export function useTestConnection(service: AnyService) {
   const call = useApiCall();
   return useMutation({
     mutationFn: (body: Schemas['ConnectionTestRequest']) =>
@@ -531,12 +538,36 @@ export function useConfirmProposal() {
   const call = useApiCall();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => call((api) => api.POST('/api/v1/proposals/{id}/confirm', { params: { path: { id } } })),
+    // `force` adds the title even when the indexers have nothing for it.
+    mutationFn: ({ id, force }: { id: string; force?: boolean }) =>
+      call((api) =>
+        api.POST('/api/v1/proposals/{id}/confirm', {
+          params: { path: { id }, query: force ? { force: true } : {} },
+        }),
+      ),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: conversationKeys.all });
       void queryClient.invalidateQueries({ queryKey: keys.titles });
       void queryClient.invalidateQueries({ queryKey: keys.additions });
     },
+  });
+}
+
+/**
+ * What the indexers have for a title, when the server is connected to Prowlarr. Asked
+ * once the addition is being considered, never for a whole list.
+ */
+export function useTitleSources(mediaType: Schemas['MediaType'], tmdbId: number, enabled: boolean) {
+  const call = useApiCall();
+  return useQuery({
+    queryKey: ['titles', 'sources', mediaType, tmdbId] as const,
+    queryFn: () =>
+      call((api) =>
+        api.GET('/api/v1/titles/{mediaType}/{tmdbId}/sources', { params: { path: { mediaType, tmdbId } } }),
+      ),
+    enabled,
+    staleTime: SOURCES_FRESH_MS,
+    retry: false,
   });
 }
 

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 
 import type { Schemas } from '@/api/client';
-import { SERVICES, type Service, useDevices, useServerStatus, useSettings } from '@/api/hooks';
+import { type AnyService, OPTIONAL_SERVICES, SERVICES, useDevices, useServerStatus, useSettings } from '@/api/hooks';
 import { Icon } from '@/components/icons';
 import { Button, ButtonRow, Divider, LoadError, Loading, Row, Screen, Section, Title, type Tone } from '@/components/ui';
 import { isConfigured } from '@/features/connections/configured';
@@ -57,6 +57,19 @@ export default function SettingsScreen() {
             />
           </Fragment>
         ))}
+        {/* What the server works without. A server older than the app does not know them. */}
+        {OPTIONAL_SERVICES.filter((service) => settings.data[service] !== undefined).map((service) => (
+          <Fragment key={service}>
+            <Divider />
+            <ServiceRow
+              service={service}
+              optional
+              configured={Boolean(settings.data[service]?.url) && settings.data[service]?.apiKey.isSet === true}
+              status={status.data?.services[service]}
+              onPress={() => router.push({ pathname: '/connection/[service]', params: { service } })}
+            />
+          </Fragment>
+        ))}
       </Section>
       <Section title={t('settings.assistant')} rows>
         <Row
@@ -89,18 +102,23 @@ export default function SettingsScreen() {
 
 function ServiceRow({
   service,
+  optional = false,
   configured,
   status,
   onPress,
 }: {
-  service: Service;
+  service: AnyService;
+  /** Nothing is missing when it is not set. */
+  optional?: boolean;
   configured: boolean;
   status: Schemas['ServiceStatus'] | undefined;
   onPress: () => void;
 }) {
   const { t } = useTranslation();
   const state: { value: string; tone: Tone } = !configured
-    ? { value: t('status.notConfigured'), tone: 'warning' }
+    ? optional
+      ? { value: t('status.optional'), tone: 'info' }
+      : { value: t('status.notConfigured'), tone: 'warning' }
     : !status
       ? { value: t('status.checking'), tone: 'info' }
       : status.reachable

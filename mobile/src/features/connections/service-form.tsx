@@ -1,11 +1,12 @@
-import type { Service } from '@/api/hooks';
+import type { AnyService } from '@/api/hooks';
 
 import { ArrForm } from './arr-form';
 import { JellyfinForm } from './jellyfin-form';
+import { ProwlarrForm } from './prowlarr-form';
 import { TmdbForm } from './tmdb-form';
 
 /** The form of one service, shared by the connection assistant and the settings. */
-export function ServiceForm({ service }: { service: Service }) {
+export function ServiceForm({ service }: { service: AnyService }) {
   switch (service) {
     case 'tmdb':
       return <TmdbForm />;
@@ -14,5 +15,7 @@ export function ServiceForm({ service }: { service: Service }) {
       return <ArrForm service={service} />;
     case 'jellyfin':
       return <JellyfinForm />;
+    case 'prowlarr':
+      return <ProwlarrForm />;
   }
 }

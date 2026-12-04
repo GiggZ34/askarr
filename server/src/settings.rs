@@ -30,6 +30,7 @@ pub mod secret_names {
     pub const RADARR_API_KEY: &str = "radarr.api_key";
     pub const SONARR_API_KEY: &str = "sonarr.api_key";
     pub const JELLYFIN_ACCESS_TOKEN: &str = "jellyfin.access_token";
+    pub const PROWLARR_API_KEY: &str = "prowlarr.api_key";
     pub const CLAUDE_API_KEY: &str = "provider.claude.api_key";
     pub const OPENAI_API_KEY: &str = "provider.openai.api_key";
     pub const OPENROUTER_API_KEY: &str = "provider.openrouter.api_key";
@@ -257,6 +258,24 @@ impl Section for SonarrSettings {
         if self.url.is_none() {
             self.max_size_per_hour_gb = None;
         }
+        Ok(self)
+    }
+}
+
+/// Prowlarr, optional: it tells whether the indexers have a title before it is added.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct ProwlarrSettings {
+    #[schema(example = "http://media:9696")]
+    pub url: Option<String>,
+}
+
+impl Section for ProwlarrSettings {
+    const KEY: &'static str = "prowlarr";
+    const SECRET: Option<&'static str> = Some(secret_names::PROWLARR_API_KEY);
+
+    fn check(mut self) -> Result<Self, SettingsError> {
+        self.url = check_url("url", self.url)?;
         Ok(self)
     }
 }

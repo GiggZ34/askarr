@@ -12,10 +12,12 @@ use crate::{
         ConnectorError, Service,
         arr::{ArrClient, ArrKind, QualityProfile},
         jellyfin::JellyfinClient,
+        prowlarr::ProwlarrClient,
         tmdb::TmdbClient,
     },
     settings::{
-        JellyfinSettings, RadarrSettings, SettingsError, SettingsStore, SonarrSettings, secret_names,
+        JellyfinSettings, ProwlarrSettings, RadarrSettings, SettingsError, SettingsStore, SonarrSettings,
+        secret_names,
     },
 };
 
@@ -115,6 +117,8 @@ pub struct ServicesStatus {
     pub radarr: ServiceStatus,
     pub sonarr: ServiceStatus,
     pub jellyfin: ServiceStatus,
+    /// Optional: not configured on a server that does not check the indexers.
+    pub prowlarr: ServiceStatus,
 }
 
 /// Address, key and root folder of Radarr or Sonarr, as stored.
@@ -168,6 +172,7 @@ impl Connections {
             Service::Radarr => self.test_arr(ArrKind::Radarr, url, api_key).await,
             Service::Sonarr => self.test_arr(ArrKind::Sonarr, url, api_key).await,
             Service::Jellyfin => self.test_jellyfin(url).await,
+            Service::Prowlarr => self.test_prowlarr(url, api_key).await,
         }
     }
 
@@ -209,6 +214,31 @@ impl Connections {
         let client = ArrClient::new(self.http.clone(), kind, &url, &key);
         Ok(match client.status().await {
             Ok(status) => ConnectionTest::ok(Some(status.version), format!("{name} answered.")),
+            Err(e) => ConnectionTest::from_error(&e),
+        })
+    }
+
+    async fn test_prowlarr(
+        &self,
+        url: Option<String>,
+        api_key: Option<String>,
+    ) -> Result<ConnectionTest, ConnectionError> {
+        let stored_url = self.settings.load::<ProwlarrSettings>().await?.url;
+        let stored_key = self.settings.secret(secret_names::PROWLARR_API_KEY).await?;
+        // As for Radarr: the stored key only ever goes to the stored address.
+        let (url, key) = match url {
+            Some(url) => (Some(url), api_key),
+            None => (stored_url, api_key.or(stored_key)),
+        };
+        let Some(url) = url else {
+            return Ok(missing("Prowlarr address"));
+        };
+        let Some(key) = key else {
+            return Ok(missing("Prowlarr API key"));
+        };
+        let client = ProwlarrClient::new(self.http.clone(), &url, &key);
+        Ok(match client.status().await {
+            Ok(status) => ConnectionTest::ok(Some(status.version), "Prowlarr answered."),
             Err(e) => ConnectionTest::from_error(&e),
         })
     }
@@ -330,18 +360,33 @@ impl Connections {
 
     /// Checks every service concurrently. Never fails: problems become `error` codes.
     pub async fn statuses(&self) -> ServicesStatus {
-        let (tmdb, radarr, sonarr, jellyfin) = tokio::join!(
+        let (tmdb, radarr, sonarr, jellyfin, prowlarr) = tokio::join!(
             self.tmdb_status(),
             self.arr_status(ArrKind::Radarr),
             self.arr_status(ArrKind::Sonarr),
             self.jellyfin_status(),
+            self.prowlarr_status(),
         );
         ServicesStatus {
             tmdb: settle(tmdb),
             radarr: settle(radarr),
             sonarr: settle(sonarr),
             jellyfin: settle(jellyfin),
+            prowlarr: settle(prowlarr),
         }
+    }
+
+    async fn prowlarr_status(&self) -> Result<ServiceStatus, ConnectionError> {
+        let url = self.settings.load::<ProwlarrSettings>().await?.url;
+        let key = self.settings.secret(secret_names::PROWLARR_API_KEY).await?;
+        let (Some(url), Some(key)) = (url, key) else {
+            return Ok(ServiceStatus::default());
+        };
+        let client = ProwlarrClient::new(self.http.clone(), &url, &key);
+        Ok(checked(
+            client.status().await.map(|status| Some(status.version)),
+            None,
+        ))
     }
 
     async fn tmdb_status(&self) -> Result<ServiceStatus, ConnectionError> {

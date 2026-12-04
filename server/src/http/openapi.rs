@@ -35,6 +35,7 @@ use super::{
         status::server_status,
         titles::search,
         titles::shelf,
+        titles::title_sources,
         titles::title_detail,
         titles::add_title,
         titles::list_additions,

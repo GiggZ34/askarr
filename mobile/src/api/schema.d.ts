@@ -540,7 +540,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Searches TMDB by text. Each result carries its state in the library. */
+        /** @description Searches TMDB by text. Each result carries its state in the library. With Prowlarr, a title the indexers are known to have nothing for is left out. */
         get: operations["search"];
         put?: never;
         post?: never;
@@ -557,7 +557,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description A ready-made list of TMDB titles, to browse without searching. Each title carries its state in the library. */
+        /** @description A ready-made list of TMDB titles, to browse without searching. Each title carries its state in the library. With Prowlarr, a title the indexers are known to have nothing for is left out of `trending` and `popular`. */
         get: operations["shelf"];
         put?: never;
         post?: never;
@@ -601,6 +601,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/titles/{mediaType}/{tmdbId}/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What the indexers have for a title, read through Prowlarr: releases found, how many fit under the size limit of the films, how many people share the best one. An estimate, kept half an hour. Without Prowlarr, `status` is `not_configured`. */
+        get: operations["title_sources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -627,6 +644,11 @@ export interface components {
         /** @enum {string} */
         AdditionOutcome: "added" | "failed";
         AdditionRequest: {
+            /**
+             * @description Adds the title even when the indexers have nothing for it: Radarr or Sonarr will
+             *     then wait for a release.
+             */
+            force?: boolean;
             mediaType: components["schemas"]["MediaType"];
             /** Format: int32 */
             tmdbId: number;
@@ -1160,6 +1182,17 @@ export interface components {
              */
             openrouter: components["schemas"]["ProviderStatus"];
         };
+        /** @description Prowlarr, optional: it tells whether the indexers have a title before it is added. */
+        ProwlarrSettings: {
+            /**
+             * @default null
+             * @example http://media:9696
+             */
+            url: string | null;
+        };
+        ProwlarrView: components["schemas"]["ProwlarrSettings"] & {
+            apiKey: components["schemas"]["SecretState"];
+        };
         QualityProfile: {
             /** Format: int32 */
             id: number;
@@ -1281,13 +1314,15 @@ export interface components {
         };
         ServicesStatus: {
             jellyfin: components["schemas"]["ServiceStatus"];
+            /** @description Optional: not configured on a server that does not check the indexers. */
+            prowlarr: components["schemas"]["ServiceStatus"];
             radarr: components["schemas"]["ServiceStatus"];
             sonarr: components["schemas"]["ServiceStatus"];
             tmdb: components["schemas"]["ServiceStatus"];
         };
         /**
          * @description Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;
-         *     `null` resets a field. For `tmdb`, `radarr` and `sonarr`, `apiKey` sets the key and
+         *     `null` resets a field. For `tmdb`, `radarr`, `sonarr` and `prowlarr`, `apiKey` sets the key and
          *     `null` removes it; the same goes for `claude` and `openai`, whose key serves the
          *     `api_key` mode, and for `openrouter`.
          *     For `jellyfin`, only `syncIntervalHours` can be changed.
@@ -1343,6 +1378,7 @@ export interface components {
             jellyfin: components["schemas"]["JellyfinView"];
             openai: components["schemas"]["OpenAiView"];
             openrouter: components["schemas"]["OpenRouterView"];
+            prowlarr: components["schemas"]["ProwlarrView"];
             radarr: components["schemas"]["RadarrView"];
             sonarr: components["schemas"]["SonarrView"];
             tmdb: components["schemas"]["TmdbView"];
@@ -1387,6 +1423,43 @@ export interface components {
         SonarrView: components["schemas"]["SonarrSettings"] & {
             apiKey: components["schemas"]["SecretState"];
         };
+        SourceRelease: {
+            indexer?: string | null;
+            /** Format: int64 */
+            leechers?: number | null;
+            /** Format: int64 */
+            seeders?: number | null;
+            /** Format: double */
+            sizeGb: number;
+            title: string;
+        };
+        /** @description What the indexers have for a title. */
+        SourcesReport: {
+            /**
+             * Format: int64
+             * @description People sharing the most shared release.
+             */
+            bestSeeders?: number | null;
+            /** Format: date-time */
+            checkedAt?: string | null;
+            /**
+             * Format: int32
+             * @description Releases found. 0 unless `status` is `checked`.
+             */
+            found: number;
+            /** Format: double */
+            limitGb?: number | null;
+            /** @description The most shared releases, at most 5. */
+            releases: components["schemas"]["SourceRelease"][];
+            status: components["schemas"]["SourcesStatus"];
+            /**
+             * Format: int32
+             * @description Films with a size limit: the releases that fit under it.
+             */
+            underLimit?: number | null;
+        };
+        /** @enum {string} */
+        SourcesStatus: "not_configured" | "not_released" | "checked";
         /** @description A title as TMDB describes it, with its state in the library. */
         Title: components["schemas"]["TitleInfo"] & {
             fiche?: components["schemas"]["FicheSummary"] | null;
@@ -1604,7 +1677,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description `tmdb`, `radarr`, `sonarr` or `jellyfin` */
+                /** @description `tmdb`, `radarr`, `sonarr`, `jellyfin` or `prowlarr` */
                 service: string;
             };
             cookie?: never;
@@ -2227,7 +2300,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `not_enough_disk_space`, `setting_missing` */
+            /** @description `not_enough_disk_space`, `setting_missing`, `no_source` (the indexers have nothing, or nothing under the size limit; `force` adds anyway) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2346,7 +2419,10 @@ export interface operations {
     };
     confirm_proposal: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Adds the title even when the indexers have nothing for it */
+                force?: boolean;
+            };
             header?: never;
             path: {
                 id: string;
@@ -2380,7 +2456,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `not_enough_disk_space`, `setting_missing` */
+            /** @description `not_enough_disk_space`, `setting_missing`, `no_source` (the indexers have nothing; `force=true` adds anyway) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2838,7 +2914,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description `general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent`, `claude`, `openai` or `openrouter` */
+                /** @description `general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `prowlarr`, `agent`, `claude`, `openai` or `openrouter` */
                 section: string;
             };
             cookie?: never;
@@ -3106,6 +3182,47 @@ export interface operations {
             };
             /** @description `setting_missing`: no TMDB key */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    title_sources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `movie` or `tv` */
+                mediaType: string;
+                /** @description TMDB id */
+                tmdbId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourcesReport"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `prowlarr_unreachable`, `prowlarr_unauthorized`, … */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

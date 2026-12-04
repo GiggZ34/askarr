@@ -1,14 +1,15 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
-import { SERVICES, type Service } from '@/api/hooks';
+import { type AnyService, OPTIONAL_SERVICES, SERVICES } from '@/api/hooks';
 import { Notice, Screen } from '@/components/ui';
 import { ServiceForm } from '@/features/connections/service-form';
 
 export default function ConnectionScreen() {
   const { t } = useTranslation();
   const params = useLocalSearchParams<{ service: string }>();
-  const service = SERVICES.find((candidate): candidate is Service => candidate === params.service);
+  const known: readonly AnyService[] = [...SERVICES, ...OPTIONAL_SERVICES];
+  const service = known.find((candidate) => candidate === params.service);
 
   if (!service) {
     return (

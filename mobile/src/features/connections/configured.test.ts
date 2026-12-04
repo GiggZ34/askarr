@@ -19,7 +19,14 @@ function settings(...set: string[]): Settings {
 /** A status where each service named answers, and the others do not. */
 function status(...answering: string[]): Services {
   const one = (service: string) => ({ configured: true, reachable: answering.includes(service) });
-  return { tmdb: one('tmdb'), radarr: one('radarr'), sonarr: one('sonarr'), jellyfin: one('jellyfin') };
+  return {
+    tmdb: one('tmdb'),
+    radarr: one('radarr'),
+    sonarr: one('sonarr'),
+    jellyfin: one('jellyfin'),
+    // Optional: the assistant never goes through it.
+    prowlarr: { configured: false, reachable: null },
+  };
 }
 
 const ALL = ['tmdb', 'radarr', 'sonarr', 'jellyfin'];

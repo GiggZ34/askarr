@@ -140,7 +140,7 @@
           {
             "name": "service",
             "in": "path",
-            "description": "`tmdb`, `radarr`, `sonarr` or `jellyfin`",
+            "description": "`tmdb`, `radarr`, `sonarr`, `jellyfin` or `prowlarr`",
             "required": true,
             "schema": {
               "type": "string"
@@ -978,7 +978,7 @@
             }
           },
           "422": {
-            "description": "`not_enough_disk_space`, `setting_missing`",
+            "description": "`not_enough_disk_space`, `setting_missing`, `no_source` (the indexers have nothing, or nothing under the size limit; `force` adds anyway)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1136,6 +1136,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "description": "Adds the title even when the indexers have nothing for it",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -1168,7 +1177,7 @@
             }
           },
           "422": {
-            "description": "`not_enough_disk_space`, `setting_missing`",
+            "description": "`not_enough_disk_space`, `setting_missing`, `no_source` (the indexers have nothing; `force=true` adds anyway)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1727,7 +1736,7 @@
           {
             "name": "section",
             "in": "path",
-            "description": "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent`, `claude`, `openai` or `openrouter`",
+            "description": "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `prowlarr`, `agent`, `claude`, `openai` or `openrouter`",
             "required": true,
             "schema": {
               "type": "string"
@@ -1802,7 +1811,7 @@
         "tags": [
           "titles"
         ],
-        "description": "Searches TMDB by text. Each result carries its state in the library.",
+        "description": "Searches TMDB by text. Each result carries its state in the library. With Prowlarr, a title the indexers are known to have nothing for is left out.",
         "operationId": "search",
         "parameters": [
           {
@@ -1883,7 +1892,7 @@
         "tags": [
           "titles"
         ],
-        "description": "A ready-made list of TMDB titles, to browse without searching. Each title carries its state in the library.",
+        "description": "A ready-made list of TMDB titles, to browse without searching. Each title carries its state in the library. With Prowlarr, a title the indexers are known to have nothing for is left out of `trending` and `popular`.",
         "operationId": "shelf",
         "parameters": [
           {
@@ -2118,6 +2127,66 @@
           }
         }
       }
+    },
+    "/api/v1/titles/{mediaType}/{tmdbId}/sources": {
+      "get": {
+        "tags": [
+          "titles"
+        ],
+        "description": "What the indexers have for a title, read through Prowlarr: releases found, how many fit under the size limit of the films, how many people share the best one. An estimate, kept half an hour. Without Prowlarr, `status` is `not_configured`.",
+        "operationId": "title_sources",
+        "parameters": [
+          {
+            "name": "mediaType",
+            "in": "path",
+            "description": "`movie` or `tv`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tmdbId",
+            "in": "path",
+            "description": "TMDB id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourcesReport"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`prowlarr_unreachable`, `prowlarr_unauthorized`, …",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2199,6 +2268,10 @@
           "tmdbId"
         ],
         "properties": {
+          "force": {
+            "type": "boolean",
+            "description": "Adds the title even when the indexers have nothing for it: Radarr or Sonarr will\nthen wait for a release."
+          },
           "mediaType": {
             "$ref": "#/components/schemas/MediaType"
           },
@@ -3619,6 +3692,39 @@
           }
         }
       },
+      "ProwlarrSettings": {
+        "type": "object",
+        "description": "Prowlarr, optional: it tells whether the indexers have a title before it is added.",
+        "properties": {
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "example": "http://media:9696"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProwlarrView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProwlarrSettings"
+          },
+          {
+            "type": "object",
+            "required": [
+              "apiKey"
+            ],
+            "properties": {
+              "apiKey": {
+                "$ref": "#/components/schemas/SecretState"
+              }
+            }
+          }
+        ]
+      },
       "QualityProfile": {
         "type": "object",
         "required": [
@@ -3961,11 +4067,16 @@
           "tmdb",
           "radarr",
           "sonarr",
-          "jellyfin"
+          "jellyfin",
+          "prowlarr"
         ],
         "properties": {
           "jellyfin": {
             "$ref": "#/components/schemas/ServiceStatus"
+          },
+          "prowlarr": {
+            "$ref": "#/components/schemas/ServiceStatus",
+            "description": "Optional: not configured on a server that does not check the indexers."
           },
           "radarr": {
             "$ref": "#/components/schemas/ServiceStatus"
@@ -3980,7 +4091,7 @@
       },
       "SettingsPatch": {
         "type": "object",
-        "description": "Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;\n`null` resets a field. For `tmdb`, `radarr` and `sonarr`, `apiKey` sets the key and\n`null` removes it; the same goes for `claude` and `openai`, whose key serves the\n`api_key` mode, and for `openrouter`.\nFor `jellyfin`, only `syncIntervalHours` can be changed.\n`maxMovieSizeGb` and `maxSizePerHourGb` are written into Radarr and Sonarr, where\nthey hold for every title; they are saved only once the service took them.",
+        "description": "Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;\n`null` resets a field. For `tmdb`, `radarr`, `sonarr` and `prowlarr`, `apiKey` sets the key and\n`null` removes it; the same goes for `claude` and `openai`, whose key serves the\n`api_key` mode, and for `openrouter`.\nFor `jellyfin`, only `syncIntervalHours` can be changed.\n`maxMovieSizeGb` and `maxSizePerHourGb` are written into Radarr and Sonarr, where\nthey hold for every title; they are saved only once the service took them.",
         "properties": {
           "animeQualityProfileId": {
             "type": [
@@ -4128,6 +4239,7 @@
           "radarr",
           "sonarr",
           "jellyfin",
+          "prowlarr",
           "agent",
           "claude",
           "openai",
@@ -4151,6 +4263,9 @@
           },
           "openrouter": {
             "$ref": "#/components/schemas/OpenRouterView"
+          },
+          "prowlarr": {
+            "$ref": "#/components/schemas/ProwlarrView"
           },
           "radarr": {
             "$ref": "#/components/schemas/RadarrView"
@@ -4242,6 +4357,108 @@
               }
             }
           }
+        ]
+      },
+      "SourceRelease": {
+        "type": "object",
+        "required": [
+          "title",
+          "sizeGb"
+        ],
+        "properties": {
+          "indexer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "leechers": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "seeders": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "sizeGb": {
+            "type": "number",
+            "format": "double"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "SourcesReport": {
+        "type": "object",
+        "description": "What the indexers have for a title.",
+        "required": [
+          "status",
+          "found",
+          "releases"
+        ],
+        "properties": {
+          "bestSeeders": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "People sharing the most shared release."
+          },
+          "checkedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "found": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Releases found. 0 unless `status` is `checked`.",
+            "minimum": 0
+          },
+          "limitGb": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "releases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceRelease"
+            },
+            "description": "The most shared releases, at most 5."
+          },
+          "status": {
+            "$ref": "#/components/schemas/SourcesStatus"
+          },
+          "underLimit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Films with a size limit: the releases that fit under it.",
+            "minimum": 0
+          }
+        }
+      },
+      "SourcesStatus": {
+        "type": "string",
+        "enum": [
+          "not_configured",
+          "not_released",
+          "checked"
         ]
       },
       "Title": {

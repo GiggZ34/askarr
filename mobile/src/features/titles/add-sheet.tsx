@@ -4,9 +4,10 @@ import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
-import { type ArrService, useAddTitle, useConfirmProposal } from '@/api/hooks';
+import { type ArrService, useAddTitle, useConfirmProposal, useSettings, useTitleSources } from '@/api/hooks';
 import { Button, ButtonRow, Notice } from '@/components/ui';
-import { errorText } from '@/i18n';
+import { currentLanguage, errorText } from '@/i18n';
+import { formatSize } from '@/features/connections/size';
 import { fonts, radius, spacing, useColors } from '@/theme';
 
 import { serviceFor, type Title } from './media';
@@ -47,10 +48,20 @@ function Sheet({ title, proposalId, onClose }: { title: Title; proposalId?: stri
   const confirm = useConfirmProposal();
   // A proposal is confirmed by its id alone: the server knows which title it names.
   const add = proposalId ? confirm : addByHand;
+  // With Prowlarr, the sheet says what the indexers have before anything is added.
+  const settings = useSettings();
+  const watched = Boolean(settings.data?.prowlarr?.url) && settings.data?.prowlarr?.apiKey.isSet === true;
+  const sources = useTitleSources(title.mediaType, title.tmdbId, watched);
+  const found = sources.data?.status === 'checked' ? sources.data : undefined;
+  // Nothing to download: the indexers have no release, or none under the size limit.
+  // The server says the same when the addition is asked before this check is back.
+  const nothing =
+    (found !== undefined && (found.found === 0 || found.underLimit === 0)) ||
+    (add.error instanceof ApiError && add.error.code === 'no_source');
   const submit = () =>
     proposalId
-      ? confirm.mutate(proposalId, { onSuccess: onClose })
-      : addByHand.mutate({ mediaType: title.mediaType, tmdbId: title.tmdbId }, { onSuccess: onClose });
+      ? confirm.mutate({ id: proposalId, force: nothing }, { onSuccess: onClose })
+      : addByHand.mutate({ mediaType: title.mediaType, tmdbId: title.tmdbId, force: nothing }, { onSuccess: onClose });
   const service = serviceFor(title.mediaType);
   const serviceName = t(`services.${service}`);
   const series = title.mediaType === 'tv';
@@ -67,21 +78,50 @@ function Sheet({ title, proposalId, onClose }: { title: Title; proposalId?: stri
     >
       <View style={[styles.handle, { backgroundColor: colors.border }]} />
       <Text accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
-        {t(series ? 'add.seriesTitle' : 'add.movieTitle')}
+        {nothing ? t('add.noneTitle') : t(series ? 'add.seriesTitle' : 'add.movieTitle')}
       </Text>
-      <Text style={[styles.body, { color: colors.muted }]}>
-        {t(series ? 'add.seriesBody' : 'add.movieBody', { service: serviceName, title: title.title })}
-      </Text>
+      {nothing ? (
+        <Notice tone="warning">
+          {found?.underLimit === 0 && found.found > 0 && found.limitGb != null
+            ? t('add.noneUnderLimit', { gb: formatSize(found.limitGb, currentLanguage()) })
+            : t(series ? 'add.noneSeries' : 'add.noneMovie')}
+        </Notice>
+      ) : null}
       <View style={[styles.facts, { borderColor: colors.border }]}>
         <Fact label={t('add.service')} value={serviceName} first />
         <Fact label={t('add.type')} value={t(series && title.isAnime ? 'media.anime' : `media.${title.mediaType}`)} />
         {series && title.episodes ? <Fact label={t('add.episodes')} value={String(title.episodes)} /> : null}
+        {watched && sources.isPending ? <Fact label={t('add.versions')} value={t('status.checking')} /> : null}
+        {sources.data?.status === 'not_released' ? <Fact label={t('add.versions')} value={t('add.notReleased')} /> : null}
+        {found ? (
+          <>
+            {found.limitGb != null && found.underLimit != null ? (
+              <Fact
+                label={t('add.versionsUnder', { gb: formatSize(found.limitGb, currentLanguage()) })}
+                value={t('add.countOf', { count: found.underLimit, total: found.found })}
+                tone={found.underLimit === 0 ? 'warning' : undefined}
+              />
+            ) : (
+              <Fact label={t('add.versions')} value={String(found.found)} tone={found.found === 0 ? 'warning' : undefined} />
+            )}
+            {found.bestSeeders != null && !nothing ? (
+              <Fact
+                label={t('add.sources')}
+                value={t('add.upTo', { count: found.bestSeeders })}
+                tone={found.bestSeeders > 0 ? 'success' : 'warning'}
+              />
+            ) : null}
+          </>
+        ) : null}
       </View>
-      {add.isError ? <AddFailure error={add.error} service={service} onFix={fix} /> : null}
+      {add.isError && !(add.error instanceof ApiError && add.error.code === 'no_source') ? (
+        <AddFailure error={add.error} service={service} onFix={fix} />
+      ) : null}
       <View style={styles.actions}>
         <ButtonRow>
           <Button
-            title={t('library.add')}
+            title={t(nothing ? 'add.anyway' : 'library.add')}
+            variant={nothing ? 'secondary' : 'primary'}
             loading={add.isPending}
             onPress={submit}
           />
@@ -94,12 +134,24 @@ function Sheet({ title, proposalId, onClose }: { title: Title; proposalId?: stri
   );
 }
 
-function Fact({ label, value, first = false }: { label: string; value: string; first?: boolean }) {
+function Fact({
+  label,
+  value,
+  first = false,
+  tone,
+}: {
+  label: string;
+  value: string;
+  first?: boolean;
+  /** Colours the value: what is good news, or what is not. */
+  tone?: 'success' | 'warning';
+}) {
   const colors = useColors();
+  const color = tone === 'success' ? colors.success : tone === 'warning' ? colors.warning : colors.text;
   return (
     <View style={[styles.fact, !first && { borderTopWidth: 1, borderTopColor: colors.divider }]}>
       <Text style={[styles.factLabel, { color: colors.muted }]}>{label}</Text>
-      <Text style={[styles.factValue, { color: colors.text }]}>{value}</Text>
+      <Text style={[styles.factValue, { color }]}>{value}</Text>
     </View>
   );
 }
@@ -143,7 +195,6 @@ const styles = StyleSheet.create({
   },
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2 },
   heading: { fontFamily: fonts.title, fontSize: 22, lineHeight: 28, letterSpacing: -0.3 },
-  body: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 22 },
   facts: { borderWidth: 1, borderRadius: radius.card, paddingHorizontal: 14 },
   fact: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44, gap: spacing.m },
   factLabel: { fontFamily: fonts.regular, fontSize: 14 },

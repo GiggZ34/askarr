@@ -16,7 +16,7 @@ use crate::{
     error::{ApiError, ApiResult, ErrorBody},
     settings::{
         AgentSettings, ClaudeSettings, GeneralSettings, JellyfinSettings, OpenAiSettings, OpenRouterSettings,
-        RadarrSettings, Section, SettingsStore, SonarrSettings, TmdbSettings, secret_names,
+        ProwlarrSettings, RadarrSettings, Section, SettingsStore, SonarrSettings, TmdbSettings, secret_names,
     },
 };
 
@@ -48,6 +48,14 @@ pub struct RadarrView {
 pub struct SonarrView {
     #[serde(flatten)]
     pub settings: SonarrSettings,
+    pub api_key: SecretState,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProwlarrView {
+    #[serde(flatten)]
+    pub settings: ProwlarrSettings,
     pub api_key: SecretState,
 }
 
@@ -96,6 +104,7 @@ pub struct SettingsView {
     pub radarr: RadarrView,
     pub sonarr: SonarrView,
     pub jellyfin: JellyfinView,
+    pub prowlarr: ProwlarrView,
     pub agent: AgentSettings,
     pub claude: ClaudeView,
     pub openai: OpenAiView,
@@ -103,7 +112,7 @@ pub struct SettingsView {
 }
 
 /// Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;
-/// `null` resets a field. For `tmdb`, `radarr` and `sonarr`, `apiKey` sets the key and
+/// `null` resets a field. For `tmdb`, `radarr`, `sonarr` and `prowlarr`, `apiKey` sets the key and
 /// `null` removes it; the same goes for `claude` and `openai`, whose key serves the
 /// `api_key` mode, and for `openrouter`.
 /// For `jellyfin`, only `syncIntervalHours` can be changed.
@@ -173,6 +182,10 @@ async fn view(settings: &SettingsStore) -> ApiResult<SettingsView> {
             api_key: is_set(secret_names::SONARR_API_KEY).await?,
         },
         jellyfin: jellyfin_view(settings, settings.load().await?).await?,
+        prowlarr: ProwlarrView {
+            settings: settings.load().await?,
+            api_key: is_set(secret_names::PROWLARR_API_KEY).await?,
+        },
         agent: settings.load().await?,
         claude: ClaudeView {
             settings: settings.load().await?,
@@ -212,7 +225,7 @@ pub async fn get_settings(
 
 #[utoipa::path(
     patch, path = "/api/v1/settings/{section}", tag = "settings",
-    params(("section" = String, Path, description = "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent`, `claude`, `openai` or `openrouter`")),
+    params(("section" = String, Path, description = "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `prowlarr`, `agent`, `claude`, `openai` or `openrouter`")),
     request_body = SettingsPatch,
     responses(
         (status = 200, body = SettingsView, description = "All settings after the change"),
@@ -235,6 +248,7 @@ pub async fn patch_section(
         "radarr" => patch_radarr(&state, patch).await?,
         "sonarr" => patch_sonarr(&state, patch).await?,
         "jellyfin" => apply::<JellyfinSettings>(settings, patch).await?,
+        "prowlarr" => apply::<ProwlarrSettings>(settings, patch).await?,
         "agent" => apply::<AgentSettings>(settings, patch).await?,
         "claude" => apply::<ClaudeSettings>(settings, patch).await?,
         "openai" => apply::<OpenAiSettings>(settings, patch).await?,
@@ -317,7 +331,7 @@ fn parse_arr(raw: &str) -> ApiResult<ArrKind> {
 #[utoipa::path(
     post, path = "/api/v1/connections/{service}/test", tag = "settings",
     description = "Tests a service with the values sent, or the stored ones. A failing service gives `ok: false`, not an error status.",
-    params(("service" = String, Path, description = "`tmdb`, `radarr`, `sonarr` or `jellyfin`")),
+    params(("service" = String, Path, description = "`tmdb`, `radarr`, `sonarr`, `jellyfin` or `prowlarr`")),
     request_body(content = Option<ConnectionTestRequest>, description = "Optional values to test instead of the stored ones"),
     responses((status = 200, body = ConnectionTest), (status = 400, body = ErrorBody), (status = 404, body = ErrorBody))
 )]
