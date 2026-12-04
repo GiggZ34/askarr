@@ -489,3 +489,35 @@ Deux précautions :
 
 Autres constats : pour un anime, `created_by` est vide, la réalisation se lit dans
 l'équipe ; l'identifiant TVDB est bien dans `external_ids`.
+
+## Version 0.2.0
+
+Avant l'étiquette, une image construite depuis la branche principale a tourné sur
+l'installation du porteur du projet, et l'application, construite sur le poste de
+développement, a été essayée contre elle sur un iPhone 15 Pro Max et un Samsung
+Galaxy S25 FE : onglet Recherche, tri par les indexeurs, écran Partage, limites de
+taille.
+
+Le 2026-12-04, l'étiquette `v0.2.0` a publié `ghcr.io/giggz34/askarr:0.2.0` et `latest`
+pour `amd64` et `arm64`. L'installation est passée de l'image d'essai à l'image publiée :
+en bonne santé, sans erreur au journal, appairages et programmes d'agent conservés.
+
+L'application a été construite par EAS pour la première fois :
+
+| Système | Profil | Résultat |
+|---|---|---|
+| Android | `apk` | Fichier de 102 Mo, version 0.2.0, joint à la version sur le dépôt |
+| iOS | `production` | Construit, puis envoyé à App Store Connect pour TestFlight |
+
+Trois constats :
+
+- **La première construction iOS demande la connexion Apple du titulaire du compte**,
+  dans un terminal : EAS y crée le certificat, le profil et la clé d'envoi. Sans elle,
+  la construction échoue avant de partir.
+- **Le fichier Android d'EAS est signé d'une autre clé** que celui construit sur le
+  poste de développement : il faut désinstaller ce dernier, puis refaire l'appairage.
+- **La file d'EAS a fait attendre** : plus d'une heure et demie avant le départ de la
+  construction Android, et autant pour l'envoi iOS, sans panne annoncée.
+
+Non essayé : le fichier Android d'EAS installé sur un téléphone ; l'application reçue
+par TestFlight ; l'image `arm64` publiée.
