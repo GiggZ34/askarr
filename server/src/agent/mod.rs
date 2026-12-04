@@ -567,6 +567,18 @@ impl Agent {
         Ok(u32::try_from(count).unwrap_or(u32::MAX))
     }
 
+    /// No default set: the first provider that is connected, Claude before OpenAI.
+    async fn first_connected(&self) -> Option<Arc<dyn AgentBackend>> {
+        for id in [ProviderId::Claude, ProviderId::Openai] {
+            if let Some(backend) = self.backend(id.as_str())
+                && backend.status().await.connected
+            {
+                return Some(backend);
+            }
+        }
+        None
+    }
+
     /// Creates an empty conversation, with the provider asked for or the default one.
     pub async fn create(
         &self,
@@ -579,14 +591,7 @@ impl Agent {
         };
         let backend = match provider {
             Some(provider) => self.backend(provider.as_str()),
-            // No default set: the one provider that is there.
-            None => self
-                .backends
-                .read()
-                .unwrap_or_else(PoisonError::into_inner)
-                .values()
-                .next()
-                .cloned(),
+            None => self.first_connected().await,
         }
         .ok_or(AgentError::NoProvider)?;
         if !backend.status().await.connected {

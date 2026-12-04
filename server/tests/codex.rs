@@ -10,7 +10,11 @@ mod common;
 use std::{os::unix::fs::PermissionsExt, sync::Arc, time::Duration};
 
 use askarr::{
-    agent::{claude::ClaudeBackend, codex::CodexBackend},
+    agent::{
+        claude::ClaudeBackend,
+        codex::CodexBackend,
+        fake::{FakeBackend, Scenario},
+    },
     devfakes,
     store::entities::conversation,
 };
@@ -299,6 +303,24 @@ async fn a_turn_that_leaves_askarrs_tools_is_stopped_at_once() {
         let detail = setup.get(&format!("/conversations/{conversation}")).await;
         assert_eq!(detail.body["messages"][1]["status"], "error", "{marker}: {said}");
     }
+}
+
+#[tokio::test]
+async fn without_a_default_the_connected_provider_is_taken() {
+    let _alone = ONE_AT_A_TIME.lock().await;
+    let setup = ready().await;
+    // OpenAI is there but signed out; Claude answers.
+    setup.mark("signed-out");
+    setup.app.state.agent.register(Arc::new(FakeBackend::playing(
+        setup.app.state.tools.clone(),
+        Scenario::default(),
+    )));
+    let created = setup
+        .app
+        .post("/api/v1/conversations", &setup.token, json!({}))
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
+    assert_eq!(created.body["provider"], "claude");
 }
 
 #[tokio::test]
