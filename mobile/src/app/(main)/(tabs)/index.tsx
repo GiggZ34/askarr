@@ -6,7 +6,6 @@ import {
   FlatList,
   Keyboard,
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -96,7 +95,8 @@ export default function DiscussionScreen() {
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      // On Android too: the window no longer shrinks when the keyboard opens.
+      behavior="padding"
       style={[styles.flex, { backgroundColor: colors.background, paddingTop: insets.top }]}
     >
       {started ? (

@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useManualRefresh, useTitle } from '@/api/hooks';
 import { Icon, Star } from '@/components/icons';
-import { Button, ButtonRow, LoadError, Loading } from '@/components/ui';
+import { AboveKeyboard, Button, ButtonRow, LoadError, Loading } from '@/components/ui';
 import { MyRating } from '@/features/fiches/my-rating';
 import { AddSheet } from '@/features/titles/add-sheet';
 import { CastStrip } from '@/features/titles/cast-strip';
@@ -61,10 +61,11 @@ function BackButton() {
 function Frame({ children }: { children: ReactNode }) {
   const colors = useColors();
   return (
-    <View style={[styles.flex, { backgroundColor: colors.background }]}>
+    // The review is at the bottom of the page: on Android it has to end above the keyboard.
+    <AboveKeyboard style={{ backgroundColor: colors.background }}>
       {children}
       <BackButton />
-    </View>
+    </AboveKeyboard>
   );
 }
 
