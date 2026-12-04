@@ -1,0 +1,144 @@
+# Askarr
+
+Ask for something to watch in your own words. Askarr proposes a few titles and, once you
+confirm, adds them to your Radarr or Sonarr.
+
+> "A short sci-fi anime, in the spirit of Cowboy Bebop."
+
+Askarr is a small server you run at home and an app on your phone. It does not download
+or play anything: that stays with the stack you already have.
+
+**Status: pre-release (0.1).** It works end to end, but the app is not in the stores and
+no image is published yet: you build both from this repository.
+
+## Where it sits
+
+```mermaid
+flowchart LR
+    phone["Askarr app<br/>(your phone)"] --> askarr["Askarr server"]
+
+    subgraph home["Your home server"]
+        askarr
+        radarr["Radarr<br/>films"]
+        sonarr["Sonarr<br/>series"]
+        prowlarr["Prowlarr<br/>indexers"]
+        client["Download client<br/>(qBittorrent…)"]
+        jellyfin["Jellyfin<br/>player"]
+        files[("Media files")]
+
+        askarr -- "adds what you confirm" --> radarr
+        askarr -- "adds what you confirm" --> sonarr
+        askarr -. "reads what you watched" .-> jellyfin
+        prowlarr --> radarr
+        prowlarr --> sonarr
+        radarr --> client
+        sonarr --> client
+        client --> files
+        files --> jellyfin
+    end
+
+    askarr -- "searches titles" --> tmdb["TMDB"]
+    askarr -- "your request" --> model["Claude or OpenAI"]
+```
+
+Askarr only talks to Radarr, Sonarr and Jellyfin. Prowlarr and your download client keep
+working as they do today.
+
+## What you need
+
+- Docker on the machine that already runs your stack.
+- Radarr and/or Sonarr, each with a quality profile and a root folder.
+- A TMDB API key (free, from your TMDB account settings).
+- A Claude or ChatGPT subscription, or an API key from Anthropic or OpenAI.
+- Optional: Jellyfin, to import what you have watched.
+
+## Install the server
+
+```sh
+git clone https://github.com/GiggZ34/askarr.git
+cd askarr
+docker compose -f docker/compose.yaml up -d --build
+docker compose -f docker/compose.yaml logs askarr    # shows the first pairing code
+```
+
+The server listens on port **5056** and keeps its data in `docker/data`.
+
+## Install the app
+
+Until the app is in the stores, build it yourself:
+
+```sh
+cd mobile
+pnpm install
+npx expo run:ios        # needs Xcode
+npx expo run:android    # needs the Android SDK
+```
+
+## First start
+
+1. Open the app, enter the address of the server (for example
+   `http://192.168.1.20:5056`) and the pairing code from the logs.
+2. Follow the assistant: TMDB key, then the address and API key of Radarr, Sonarr and
+   Jellyfin.
+3. Connect a model, in Settings → Models:
+
+   | | With your subscription | With an API key |
+   |---|---|---|
+   | **Claude** | Run on the server: `docker compose -f docker/compose.yaml exec -u agent askarr claude auth login` | Enter the key in the app |
+   | **OpenAI** | Tap "Sign in" in the app and enter the code on OpenAI's site | Enter the key in the app |
+
+4. Ask for something in the Discussion tab.
+
+## Good to know
+
+- **Nothing is added without your tap.** The agent can only propose, five titles at
+  most.
+- **Reaching it from outside.** The app talks to the server over plain HTTP, which
+  suits a home network. Away from home, use a private network such as Tailscale. Do not
+  open port 5056 to the internet.
+- **Pair another phone.** Settings → Devices in a paired app, or on the server:
+  `docker compose -f docker/compose.yaml exec askarr askarr pair`.
+- **Remove a phone.** `… exec askarr askarr devices list`, then
+  `… exec askarr askarr devices revoke <id>` (or `--all`).
+- **Backup.** Stop the container and copy `docker/data`. It holds the database and the
+  key that encrypts your service keys; keep them together.
+- **Subscriptions.** Use your own, for yourself: do not share an installation connected
+  with a subscription. Usage counts against the limits of your plan. The providers'
+  rules change; with an API key, none of this applies.
+- **Daily limit.** 50 messages a day by default, to protect your plan. Change it in
+  Settings → General.
+- **Search in your reviews** (optional). Set `ASKARR_RAG_ENABLED=true`,
+  `ASKARR_RAG_PROVIDER` (`voyage` or `mistral`) and `ASKARR_RAG_API_KEY` in the compose
+  file.
+- **Other settings of the server** (port, PostgreSQL or MySQL, reverse proxy) are listed
+  in [.env.example](.env.example).
+
+## What leaves your server
+
+| Goes to | What |
+|---|---|
+| Anthropic or OpenAI | Your messages and what the agent reads: titles, ratings, parts of your reviews, your watch history |
+| TMDB | The search terms. The app loads posters from TMDB directly |
+| Voyage AI or Mistral, if the review search is on | The text of your reviews and of the searches in them |
+| Radarr, Sonarr, Jellyfin | Nothing that leaves your network |
+
+Askarr sends nothing to its authors. There is no telemetry.
+
+## More
+
+- Report a security problem: [SECURITY.md](SECURITY.md)
+- Contribute, or run it for development: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Design of the project, in French: [docs/conception](docs/conception)
+
+## Credits
+
+<img src="docs/assets/tmdb.svg" alt="TMDB" height="14">
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+Askarr is an independent project, not affiliated with Anthropic, OpenAI, TMDB, Radarr,
+Sonarr, Prowlarr or Jellyfin.
+
+## License
+
+[MIT](LICENSE)
