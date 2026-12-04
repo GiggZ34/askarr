@@ -17,10 +17,13 @@ type Addition = Schemas['Addition'];
 export function AdditionRow({
   addition,
   show,
+  by,
   onPress,
 }: {
   addition: Addition;
   show: 'state' | 'outcome';
+  /** Name of the profile that asked for it, when it is worth saying: someone else's. */
+  by?: string;
   onPress: () => void;
 }) {
   const { t } = useTranslation();
@@ -40,6 +43,7 @@ export function AdditionRow({
       <View style={styles.text}>
         <Text style={[styles.title, { color: colors.text }]}>{addition.title.title}</Text>
         <Text style={[styles.detail, { color: colors.muted }]}>{detail}</Text>
+        {by ? <Text style={[styles.detail, { color: colors.muted }]}>{t('journal.by', { name: by })}</Text> : null}
         {show === 'outcome' && failed && addition.errorCode ? (
           <Text style={[styles.detail, { color: colors.danger }]}>{errorCodeText(t, addition.errorCode)}</Text>
         ) : null}
