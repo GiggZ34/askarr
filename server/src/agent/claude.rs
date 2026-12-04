@@ -21,7 +21,7 @@ use tokio::{
 
 use super::{
     AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, ModelChoice, SYSTEM_PROMPT, TurnInput, Usage,
-    with_context,
+    identity::AgentUser, with_context,
 };
 use crate::{
     settings::{ClaudeSettings, ProviderId, ProviderMode, SettingsStore, secret_names},
@@ -35,6 +35,9 @@ const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
 /// What is kept of the program's error output, for the logs.
 const MAX_STDERR_BYTES: u64 = 8 * 1024;
 const API_KEY_VARIABLE: &str = "ANTHROPIC_API_KEY";
+/// Where the program writes its temporary files, when the image says so: the rest of
+/// the container may be read-only.
+const TEMP_DIR_VARIABLE: &str = "CLAUDE_CODE_TMPDIR";
 
 /// The models offered for Claude: the program has no list to ask for. The first is the
 /// default of a new installation.
@@ -201,9 +204,11 @@ struct TurnFiles {
 }
 
 impl TurnFiles {
-    fn write(run_dir: &Path, tools_url: &str, tools_token: &str) -> std::io::Result<Self> {
+    fn write(run_dir: &Path, tools_url: &str, tools_token: &str, user: &AgentUser) -> std::io::Result<Self> {
         let directory = run_dir.join(store::new_id());
         create_private_dir(&directory)?;
+        // A second user reads these files without owning them.
+        user.let_read(&directory)?;
         let files = Self {
             mcp_config: directory.join("mcp.json"),
             system_prompt: directory.join("instructions.txt"),
@@ -220,6 +225,8 @@ impl TurnFiles {
         });
         write_private(&files.mcp_config, config.to_string().as_bytes())?;
         write_private(&files.system_prompt, SYSTEM_PROMPT.as_bytes())?;
+        user.let_read(&files.mcp_config)?;
+        user.let_read(&files.system_prompt)?;
         Ok(files)
     }
 }
@@ -262,6 +269,7 @@ pub struct ClaudeBackend {
     work_dir: PathBuf,
     run_dir: PathBuf,
     status: Mutex<Option<(Instant, BackendStatus)>>,
+    user: AgentUser,
 }
 
 impl ClaudeBackend {
@@ -272,7 +280,14 @@ impl ClaudeBackend {
             work_dir: data_dir.join("providers").join("claude").join("work"),
             run_dir: data_dir.join("run").join("claude"),
             status: Mutex::new(None),
+            user: AgentUser::same(),
         }
+    }
+
+    /// Runs the program as this user instead of the server's own.
+    pub fn run_as(mut self, user: AgentUser) -> Self {
+        self.user = user;
+        self
     }
 
     async fn mode(&self) -> ProviderMode {
@@ -301,7 +316,9 @@ impl ClaudeBackend {
     /// Asks the program whether its owner is signed in.
     async fn read_status(&self) -> BackendStatus {
         let mode = self.mode().await;
-        let asked = Command::new(&self.program)
+        let mut command = Command::new(&self.program);
+        self.user.apply(&mut command);
+        let asked = command
             .args(["auth", "status"])
             .stdin(Stdio::null())
             .stderr(Stdio::null())
@@ -351,8 +368,12 @@ impl ClaudeBackend {
         let api_key = self.api_key().await?;
         let io_failure =
             |error: std::io::Error| failure(AgentErrorCode::ProviderUnavailable, error.to_string());
-        std::fs::create_dir_all(&self.work_dir).map_err(io_failure)?;
-        let files = TurnFiles::write(&self.run_dir, tools_url, &input.tools_token).map_err(io_failure)?;
+        self.user.make_dir(&self.work_dir).map_err(io_failure)?;
+        if let Some(temp_dir) = std::env::var_os(TEMP_DIR_VARIABLE) {
+            self.user.make_dir(Path::new(&temp_dir)).map_err(io_failure)?;
+        }
+        let files =
+            TurnFiles::write(&self.run_dir, tools_url, &input.tools_token, &self.user).map_err(io_failure)?;
 
         let session = match &input.backend_session_id {
             Some(id) => Session::Resume(id.clone()),
@@ -398,6 +419,7 @@ impl ClaudeBackend {
         let unavailable =
             |message: String| RunError::Failed(failure(AgentErrorCode::ProviderUnavailable, message));
         let mut command = Command::new(&self.program);
+        self.user.apply(&mut command);
         command
             .args(arguments(
                 &files.mcp_config,

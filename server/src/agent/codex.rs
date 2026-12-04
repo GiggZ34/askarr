@@ -25,7 +25,7 @@ use tokio::{
 
 use super::{
     AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, LoginError, LoginState, ModelChoice,
-    SYSTEM_PROMPT, TurnInput, Usage, with_context,
+    SYSTEM_PROMPT, TurnInput, Usage, identity::AgentUser, with_context,
 };
 use crate::{
     settings::{OpenAiSettings, ProviderId, ProviderMode, SettingsStore, secret_names},
@@ -419,6 +419,7 @@ pub struct CodexBackend {
     status: StatusCache,
     models: Mutex<Option<(Instant, Vec<ModelChoice>)>>,
     login: Arc<Mutex<Login>>,
+    user: AgentUser,
 }
 
 impl CodexBackend {
@@ -433,7 +434,14 @@ impl CodexBackend {
                 state: LoginState::None,
                 waiting: None,
             })),
+            user: AgentUser::same(),
         }
+    }
+
+    /// Runs the program as this user instead of the server's own.
+    pub fn run_as(mut self, user: AgentUser) -> Self {
+        self.user = user;
+        self
     }
 
     async fn stored(&self) -> OpenAiSettings {
@@ -457,9 +465,10 @@ impl CodexBackend {
     fn command(&self, mode: ProviderMode) -> std::io::Result<Command> {
         let home = self.home_of(mode);
         let work_dir = self.work_dir();
-        std::fs::create_dir_all(&home)?;
-        std::fs::create_dir_all(&work_dir)?;
+        self.user.make_dir(&home)?;
+        self.user.make_dir(&work_dir)?;
         let mut command = Command::new(&self.program);
+        self.user.apply(&mut command);
         command.current_dir(work_dir).env("CODEX_HOME", home);
         for variable in KEY_VARIABLES {
             command.env_remove(variable);

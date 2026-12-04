@@ -10,6 +10,7 @@
 pub mod claude;
 pub mod codex;
 pub mod fake;
+pub mod identity;
 
 use std::{
     collections::HashMap,
@@ -490,6 +491,8 @@ pub struct Agent {
     /// Conversations with a turn in progress, and the way to stop each one.
     running: Mutex<HashMap<String, Arc<Notify>>>,
     tools_url: OnceLock<String>,
+    /// Whether the agent programs run as a second user, once the server knows.
+    isolated: OnceLock<bool>,
 }
 
 fn conversation_view(row: conversation::Model) -> Conversation {
@@ -523,6 +526,7 @@ impl Agent {
             backends: RwLock::new(HashMap::new()),
             running: Mutex::new(HashMap::new()),
             tools_url: OnceLock::new(),
+            isolated: OnceLock::new(),
         }
     }
 
@@ -537,6 +541,16 @@ impl Agent {
     /// Where the agent programs reach the tools, once the server listens there.
     pub fn set_tools_url(&self, url: String) {
         let _ = self.tools_url.set(url);
+    }
+
+    /// Says whether the agent programs run as a second user, who cannot read the
+    /// server's data.
+    pub fn set_isolated(&self, isolated: bool) {
+        let _ = self.isolated.set(isolated);
+    }
+
+    pub fn isolated(&self) -> bool {
+        self.isolated.get().copied().unwrap_or(false)
     }
 
     /// The provider, when it is wired on this server.

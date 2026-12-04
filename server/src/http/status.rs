@@ -26,6 +26,9 @@ pub struct ServerSection {
     pub min_app_version: String,
     /// Kind of database only; never its address.
     pub database: DatabaseKind,
+    /// The agent programs run as a second user, who cannot read the server's data.
+    /// False on a development machine, or when the container drops what it takes.
+    pub agent_isolated: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -104,6 +107,7 @@ pub async fn server_status(
             started_at: state.started_at,
             min_app_version: super::MIN_APP_VERSION.to_owned(),
             database: state.db_kind,
+            agent_isolated: state.agent.isolated(),
         },
         services,
         providers: Providers {
