@@ -35,6 +35,8 @@ Deux précautions tirées de cette vérification ([10-essais.md](10-essais.md)) 
 |---|---|
 | Recherche par texte | `GET /search/multi`, `/search/movie`, `/search/tv` |
 | Découverte par critères | `GET /discover/movie`, `/discover/tv` avec `with_genres`, `primary_release_date.gte/lte` ou `first_air_date.gte/lte`, `with_runtime.lte`, `with_origin_country`, `sort_by`, `vote_count.gte` |
+| Tendances de la semaine | `GET /trending/all/week`, `/trending/movie/week`, `/trending/tv/week` ; la liste mêlée contient aussi des personnes, écartées. **[Vérifié]** le 2026-12-04 |
+| Films à venir | `GET /movie/upcoming` avec `region` ; la réponse porte en plus les dates couvertes. **[Vérifié]** le 2026-12-04 |
 | Titres proches | `GET /{movie\|tv}/{id}/recommendations`, `/similar` |
 | Détail | `GET /{movie\|tv}/{id}?append_to_response=external_ids,credits,videos,images`, avec `include_image_language=null` (images sans texte) et `include_video_language={langue},en` |
 | Identifiant TVDB | `external_ids.tvdb_id` du détail d'une série |

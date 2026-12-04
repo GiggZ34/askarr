@@ -59,6 +59,8 @@ pub(super) fn router(fake: TmdbFake) -> Router {
         .route("/3/configuration", get(configuration))
         .route("/3/search/{scope}", get(search))
         .route("/3/discover/{media_type}", get(discover))
+        .route("/3/trending/{scope}/week", get(trending))
+        .route("/3/movie/upcoming", get(upcoming))
         .route("/3/movie/{id}", get(movie))
         .route("/3/tv/{id}", get(series))
         .route("/3/{media_type}/{id}/{relation}", get(related))
@@ -189,6 +191,55 @@ async fn discover(
             .map(|title| title.search_result(false))
             .collect(),
     )
+}
+
+/// What is watched this week: the best rated titles of the catalogue. A list of both
+/// kinds also carries a person, which Askarr must leave out.
+async fn trending(State(fake): State<TmdbFake>, headers: HeaderMap, Path(scope): Path<String>) -> Response {
+    if let Some(refusal) = fake.refusal(&headers) {
+        return refusal;
+    }
+    let scope = match scope.as_str() {
+        "all" => None,
+        other => match MediaType::parse(other) {
+            Some(media_type) => Some(media_type),
+            None => return not_found(),
+        },
+    };
+    let mut found: Vec<&titles::FakeTitle> = CATALOGUE
+        .iter()
+        .filter(|title| scope.is_none_or(|s| s == title.media_type))
+        .collect();
+    found.sort_by(|a, b| b.rating.total_cmp(&a.rating));
+    let mut results: Vec<Value> = found.into_iter().map(|title| title.search_result(true)).collect();
+    if scope.is_none() {
+        results.push(json!({ "id": 6384, "media_type": "person", "name": "Keanu Reeves" }));
+    }
+    page(results)
+}
+
+/// Films about to be released: the most recent films of the catalogue, with the dates
+/// TMDB adds to this list.
+async fn upcoming(State(fake): State<TmdbFake>, headers: HeaderMap) -> Response {
+    if let Some(refusal) = fake.refusal(&headers) {
+        return refusal;
+    }
+    let mut found: Vec<&titles::FakeTitle> = CATALOGUE
+        .iter()
+        .filter(|title| title.media_type == MediaType::Movie)
+        .collect();
+    found.sort_by_key(|title| std::cmp::Reverse(title.year));
+    let results: Vec<Value> = found
+        .into_iter()
+        .take(3)
+        .map(|title| title.search_result(false))
+        .collect();
+    let total = results.len();
+    Json(json!({
+        "dates": { "minimum": "2026-12-01", "maximum": "2027-01-05" },
+        "page": 1, "results": results, "total_pages": 1, "total_results": total,
+    }))
+    .into_response()
 }
 
 /// Titles of the same kind that share a genre with the one asked for.

@@ -1878,6 +1878,97 @@
         }
       }
     },
+    "/api/v1/titles/shelves/{shelf}": {
+      "get": {
+        "tags": [
+          "titles"
+        ],
+        "description": "A ready-made list of TMDB titles, to browse without searching. Each title carries its state in the library.",
+        "operationId": "shelf",
+        "parameters": [
+          {
+            "name": "shelf",
+            "in": "path",
+            "description": "`trending` (this week), `popular` or `upcoming` (films about to be released in the country of the TMDB settings)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "description": "`movie` or `tv`. Optional for `trending` (both when absent), required for `popular`; `upcoming` only has films",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "From 1; 20 titles per page",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown shelf",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`setting_missing`: no TMDB key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`tmdb_unreachable`, `tmdb_unauthorized`, …",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/titles/{mediaType}/{tmdbId}": {
       "get": {
         "tags": [

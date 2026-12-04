@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { Fragment, type ReactElement, useEffect, useMemo, useState } from 'react';
+import { type ReactElement, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
@@ -10,22 +10,24 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
-import { type SearchScope, useAdditions, useManualRefresh, useTitleSearch } from '@/api/hooks';
+import { type SearchScope, useManualRefresh, useRefreshTitleShelves, useTitleSearch } from '@/api/hooks';
 import { Icon } from '@/components/icons';
-import { Button, ButtonRow, Divider, Failure, Notice, Paragraph, Section, Segmented, Title } from '@/components/ui';
+import { Button, ButtonRow, Failure, Notice, Paragraph, Row, Section, Segmented, Title } from '@/components/ui';
+import { TILE_GAP, tileWidth } from '@/features/library/shelf-tile';
 import { AddSheet } from '@/features/titles/add-sheet';
-import { AdditionRow } from '@/features/titles/addition-row';
+import { DiscoverSection } from '@/features/titles/discover-section';
+import { DiscoverTile } from '@/features/titles/discover-tile';
 import type { Title as TitleData } from '@/features/titles/media';
-import { TitleCard } from '@/features/titles/title-card';
+import { type ShelfSpec, shelvesFor, uniqueTitles } from '@/features/titles/shelves';
 import { fonts, radius, spacing, useColors } from '@/theme';
 
 const TYPING_PAUSE_MS = 350;
-const RECENT_COUNT = 3;
 
 function useDebounced<T>(value: T, delayMs: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -40,30 +42,26 @@ function titleKey(title: TitleData): string {
   return `${title.mediaType}-${title.tmdbId}`;
 }
 
+/**
+ * Titles to discover on shelves, as in the Library, and a search that shows its results
+ * as the same tiles. A title that is not in the library is added from its tile.
+ */
 export default function SearchScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const room = width - spacing.l * 2;
   const [text, setText] = useState('');
   const [scope, setScope] = useState<SearchScope>('all');
   const [adding, setAdding] = useState<TitleData | null>(null);
   const query = useDebounced(text.trim(), TYPING_PAUSE_MS);
   const searching = query !== '';
   const search = useTitleSearch(query, scope);
-  const additions = useAdditions();
-  const { refreshing, refresh } = useManualRefresh(() => (searching ? search.refetch() : additions.refetch()));
-
-  // TMDB may repeat a title from one page to the next.
-  const titles = useMemo(() => {
-    const seen = new Set<string>();
-    return (search.data?.pages.flatMap((page) => page.items) ?? []).filter((title) => {
-      const key = titleKey(title);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }, [search.data]);
+  const refreshShelves = useRefreshTitleShelves();
+  const { refreshing, refresh } = useManualRefresh(() => (searching ? search.refetch() : refreshShelves()));
+  const titles = uniqueTitles(search.data?.pages);
 
   // The keyboard is put away first: left open, it would come back over the results on return.
   const open = (title: TitleData) => {
@@ -77,10 +75,30 @@ export default function SearchScreen() {
     Keyboard.dismiss();
     setAdding(title);
   };
+  const seeAll = (spec: ShelfSpec) =>
+    router.push({ pathname: '/shelf/[shelf]', params: { shelf: spec.shelf, ...(spec.type ? { type: spec.type } : {}) } });
 
   let body: ReactElement | undefined;
   if (!searching) {
-    body = <RecentAdditions additions={additions} onOpen={open} onJournal={() => router.push('/journal')} />;
+    body = (
+      <View style={styles.shelves}>
+        {shelvesFor(scope).map((spec, index) => (
+          <DiscoverSection
+            key={`${spec.shelf}-${spec.type ?? 'all'}`}
+            spec={spec}
+            width={room}
+            onOpen={open}
+            onAdd={confirm}
+            onSeeAll={() => seeAll(spec)}
+            // One message is enough when TMDB cannot be reached: the first shelf carries it.
+            onError={index === 0 ? (error, retry) => <SearchFailure error={error} onRetry={retry} /> : undefined}
+          />
+        ))}
+        <Section rows>
+          <Row label={t('search.journal')} icon="list" onPress={() => router.push('/journal')} />
+        </Section>
+      </View>
+    );
   } else if (search.isPending) {
     body = <ActivityIndicator color={colors.muted} style={styles.waiting} />;
   } else if (search.isError) {
@@ -94,7 +112,11 @@ export default function SearchScreen() {
       <FlatList
         data={searching && !search.isError ? titles : []}
         keyExtractor={titleKey}
-        renderItem={({ item }) => <TitleCard title={item} onOpen={() => open(item)} onAdd={() => confirm(item)} />}
+        numColumns={2}
+        columnWrapperStyle={styles.row}
+        renderItem={({ item }) => (
+          <DiscoverTile title={item} width={tileWidth(room)} onOpen={() => open(item)} onAdd={() => confirm(item)} />
+        )}
         ListHeaderComponent={
           <View style={styles.header}>
             <Title size={34}>{t('search.title')}</Title>
@@ -109,6 +131,11 @@ export default function SearchScreen() {
               selected={scope}
               onSelect={setScope}
             />
+            {searching && titles.length > 0 ? (
+              <Text accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
+                {t('discover.results')}
+              </Text>
+            ) : null}
           </View>
         }
         ListEmptyComponent={body}
@@ -161,53 +188,6 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
   );
 }
 
-/** What the page shows before a search: the last titles added and the way to the journal. */
-function RecentAdditions({
-  additions,
-  onOpen,
-  onJournal,
-}: {
-  additions: ReturnType<typeof useAdditions>;
-  onOpen: (title: TitleData) => void;
-  onJournal: () => void;
-}) {
-  const { t } = useTranslation();
-  const colors = useColors();
-  if (additions.isPending) return <ActivityIndicator color={colors.muted} style={styles.waiting} />;
-  if (additions.isError) return <Failure error={additions.error} onRetry={() => void additions.refetch()} />;
-
-  const attempts = additions.data.pages[0]?.items ?? [];
-  if (attempts.length === 0) return <Paragraph>{t('search.intro')}</Paragraph>;
-  // A title added again after it left the library is shown once, at its latest addition.
-  const seen = new Set<string>();
-  const recent = attempts
-    .filter((addition) => {
-      const key = titleKey(addition.title);
-      if (addition.outcome !== 'added' || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .slice(0, RECENT_COUNT);
-  return (
-    <Section title={t('search.recent')} rows>
-      {recent.map((addition) => (
-        <Fragment key={addition.id}>
-          <AdditionRow addition={addition} show="state" onPress={() => onOpen(addition.title)} />
-          <Divider />
-        </Fragment>
-      ))}
-      <Pressable
-        accessibilityRole="button"
-        onPress={onJournal}
-        style={({ pressed }) => [styles.journal, pressed && styles.pressed]}
-      >
-        <Text style={[styles.journalText, { color: colors.accentText }]}>{t('search.fullJournal')}</Text>
-        <Icon name="chevronRight" color={colors.accentText} size={16} strokeWidth={2.4} />
-      </Pressable>
-    </Section>
-  );
-}
-
 function SearchFailure({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const { t } = useTranslation();
   const router = useRouter();
@@ -231,7 +211,10 @@ function SearchFailure({ error, onRetry }: { error: unknown; onRetry: () => void
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  content: { padding: spacing.l, paddingBottom: spacing.xl, gap: spacing.m },
+  content: { padding: spacing.l, paddingBottom: spacing.xl, gap: spacing.l },
+  row: { gap: TILE_GAP },
+  shelves: { gap: spacing.xl },
+  heading: { fontFamily: fonts.title, fontSize: 22, lineHeight: 28, letterSpacing: -0.3, marginTop: 6 },
   header: { gap: 14, marginBottom: 6 },
   field: {
     flexDirection: 'row',
@@ -245,7 +228,5 @@ const styles = StyleSheet.create({
   input: { flex: 1, height: 46, padding: 0, fontFamily: fonts.regular, fontSize: 16 },
   waiting: { paddingVertical: spacing.xl },
   failure: { gap: spacing.m },
-  journal: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52 },
-  journalText: { flex: 1, fontFamily: fonts.semibold, fontSize: 16 },
   pressed: { opacity: 0.55 },
 });
