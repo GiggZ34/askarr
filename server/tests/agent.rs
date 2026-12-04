@@ -125,6 +125,20 @@ async fn answer(app: &TestApp, token: &str, conversation: &str) -> Value {
     detail(app, token, conversation).await["messages"][1].clone()
 }
 
+/// Waits until a turn is under way in the conversation, then leaves the fake provider
+/// the time to say its first words. A fixed wait from the sending of the message was
+/// too short on a slow database: the turn had not always begun.
+async fn turn_under_way(app: &TestApp, token: &str, conversation: &str) {
+    for _ in 0..400 {
+        if answer(app, token, conversation).await["status"] == "streaming" {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the turn never began");
+}
+
 async fn confirm(app: &TestApp, token: &str, proposal: &str) -> Response {
     app.call(
         Method::POST,
@@ -560,7 +574,7 @@ async fn one_turn_at_a_time_in_a_conversation() {
     let conversation = new_conversation(&app, &token).await;
 
     let (first, second) = tokio::join!(say(&app, &token, &conversation, "un"), async {
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        turn_under_way(&app, &token, &conversation).await;
         say(&app, &token, &conversation, "deux").await
     });
     assert_eq!(first.status, StatusCode::OK, "{}", first.text);
@@ -583,7 +597,7 @@ async fn a_turn_can_be_cancelled() {
     let conversation = new_conversation(&app, &token).await;
 
     let (turn, cancelled) = tokio::join!(say(&app, &token, &conversation, "long"), async {
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        turn_under_way(&app, &token, &conversation).await;
         app.call(
             Method::POST,
             &format!("/api/v1/conversations/{conversation}/cancel"),
