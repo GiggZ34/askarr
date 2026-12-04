@@ -374,10 +374,10 @@ titres. Sept avis en français, écrits pour l'essai. Deux tours.
 | Question | Réponse |
 |---|---|
 | Voyage AI répond-il comme le serveur l'attend ? | **Oui.** `POST /v1/embeddings` rend `data[]` avec `embedding` et `index` ; les sept avis sont indexés, aucune erreur |
-| Un avis écrit est-il indexé sans rien demander ? | **Oui**, en moins d'une seconde après l'enregistrement de la fiche |
+| Un avis écrit est-il indexé sans rien demander ? | **Oui**, dans les secondes qui suivent l'enregistrement de la fiche (délai non mesuré) |
 | Le modèle se sert-il de l'outil ? | **Oui.** À « un film dans le ton de ce que j'ai écrit sur Premier Contact », il appelle `search_reviews` en premier et reprend les mots de l'avis (« lent, mélancolique, centré sur le deuil et la mémoire ») |
 | Retrouve-t-on un avis par son sens ? | **Oui.** « Qu'est-ce que j'ai dit des histoires de chute morale ? » : un seul appel, l'avis sur Breaking Bad cité en premier, celui sur Parasite donné comme lointain |
-| Un changement de modèle recalcule-t-il tout ? | **Oui.** L'avis indexé la veille par le faux fournisseur a été recalculé avec `voyage-4` au démarrage |
+| Un changement de modèle recalcule-t-il tout ? | **Oui.** L'avis indexé plus tôt par un faux fournisseur a été recalculé avec `voyage-4` au démarrage |
 
 Ce que l'essai apprend :
 
