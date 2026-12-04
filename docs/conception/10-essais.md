@@ -6,7 +6,7 @@ programmes d'essai étaient jetables ; ils ne sont pas conservés dans le dépô
 | Essai | État | Conclusion |
 |---|---|---|
 | n° 1 — Claude Code piloté depuis Rust | **Réussi**, sur le poste de développement puis dans un conteneur ; reste le mode clé d'API | La conception tient ; quatre précisions pour l'image |
-| n° 2 — Codex | À faire à l'étape OpenAI | — |
+| n° 2 — Codex | **Réussi** dans un conteneur, le 2026-12-04, avec un abonnement ChatGPT | OpenAI reste dans la première version ; la conception change sur quatre points |
 | n° 3 — Ajout réel dans Radarr et Sonarr | **Réussi** | Deux corrections à la conception |
 | n° 4 — Liaison téléphone–serveur | **Réussi** sur un iPhone et un Samsung | Une déclaration iOS plus large que prévu ; trois précisions pour l'application |
 | Appels TMDB | **Vérifiés** avec la clé du propriétaire | Deux précautions |
@@ -115,6 +115,90 @@ passage de la clé en mode clé d'API.
 
 - Mode clé d'API avec une vraie clé (`ANTHROPIC_API_KEY` passée au sous-processus).
 - Lancement du programme sous un second utilisateur, dans le conteneur.
+
+## Essai n° 2 — Codex piloté dans un conteneur
+
+Mené le 2026-12-04. Conteneur jetable `node:22-slim`, Codex 0.173.0 installé par `npm`,
+connexion par l'abonnement ChatGPT du propriétaire (forfait Plus), modèle `gpt-6-luna`,
+le moins cher de la liste. Un script jetable lançait `codex app-server`, lui parlait en
+JSON-RPC et affichait ce que le modèle faisait. Les outils d'Askarr étaient tenus par un
+faux serveur qui répond comme le vrai : même route, même contrôle du jeton, mêmes six
+outils.
+
+Deux mesures ont servi. Pour savoir **exactement** ce que Codex déclare au modèle, un faux
+fournisseur de modèle enregistrait la requête : la réponse ne dépend alors pas de ce que
+le modèle veut bien dire, et rien n'est décompté du forfait. Les comportements ont ensuite
+été vérifiés avec le vrai modèle, en 9 tours.
+
+| Question | Réponse |
+|---|---|
+| `codex app-server` fonctionne-t-il dans un conteneur après la connexion ? | **Oui.** Une ligne JSON par message sur l'entrée et la sortie standard. La connexion se fait par `codex login --device-auth` : une adresse et un code à saisir sur le site d'OpenAI, sans navigateur dans le conteneur. Le même parcours existe dans le protocole (`account/login/start` de type `chatgptDeviceCode`, qui rend `verificationUrl` et `userCode`) |
+| Peut-on retirer l'outil de terminal ? | **Oui.** Avec `features.shell_tool=false` et `features.unified_exec=false`, aucun outil de commande n'est déclaré. Le modèle forcé à lister ce qu'il atteint ne trouve ni terminal ni lecture de fichier |
+| Le modèle n'a-t-il que les outils d'Askarr ? | **Presque.** Par défaut Codex ajoute ses applications (`mcp__codex_apps__*`), la recherche web, les sous-agents, les objectifs, une minuterie, les compétences. Tout se retire par des réglages, sauf cinq outils : `apply_patch`, `clock__curr_time`, et trois lecteurs de ressources MCP |
+| Ces cinq outils sont-ils dangereux ? | **Non, constaté.** `apply_patch` forcé par le modèle est refusé : « writing is blocked by read-only sandbox; rejected by user approval settings », aucun fichier créé. Les lecteurs de ressources ne voient que les serveurs MCP configurés, et Askarr ne sert aucune ressource. L'outil `exec` de Codex est un interpréteur JavaScript isolé, sans fichier ni réseau, qui ne fait qu'enchaîner les outils déclarés |
+| Par quel moyen donner les outils d'Askarr ? | **Le serveur MCP existant**, sans changement : `mcp_servers.askarr.url` et `mcp_servers.askarr.bearer_token_env_var`. Codex accepte ses réponses JSON simples et le `202` des notifications. `dynamicTools` est encore marqué expérimental : écarté |
+| Les outils qui écrivent fonctionnent-ils ? | **Pas par défaut.** `propose_titles`, non marqué « lecture seule », demande un accord ; avec `approvalPolicy = never` il est refusé avant même d'être appelé. Il faut `mcp_servers.askarr.default_tools_approval_mode = "approve"` |
+| Les consignes d'Askarr remplacent-elles celles d'un agent de programmation ? | **Oui.** `baseInstructions` de `thread/start` : la requête enregistrée ne contient plus que les consignes d'Askarr, une note de Codex sur les permissions et le contexte (dossier, date). Sans les réglages ci-dessous, Codex ajoutait 6 000 caractères sur ses compétences et 2 400 sur les sous-agents |
+| Le texte arrive-t-il au fil de l'eau, voit-on les appels d'outils ? | **Oui.** `item/agentMessage/delta` pour le texte ; `item/started` et `item/completed` de type `mcpToolCall` avec le serveur, l'outil, les arguments et l'état ; `turn/completed` avec l'état du tour ; `thread/tokenUsage/updated` et `account/rateLimits/updated` à chaque tour |
+| La discussion reprend-elle ? | **Oui.** `thread/resume` dans un nouveau processus : le modèle se souvient du premier titre proposé |
+| La liste des modèles est-elle fournie ? | **Oui**, `model/list` : identifiant, nom, description, efforts de raisonnement, modèle par défaut |
+
+Comportement observé sur « Ce soir, j'aimerais un film de science-fiction des années
+90 » : une découverte par critères, la lecture des goûts et de l'historique, puis une
+seule proposition de deux titres, en écartant Matrix déjà vu, en 10 à 13 s.
+
+### Réglages retenus
+
+Passés par `-c` au lancement de `codex app-server`, un processus par tour :
+
+```
+features.shell_tool=false          features.unified_exec=false
+features.apps=false                web_search="disabled"
+features.multi_agent=false         agents.enabled=false
+features.goals=false               features.sleep_tool=false
+features.plugins=false             features.remote_plugin=false
+features.skill_search=false        skills.bundled.enabled=false
+skills.include_instructions=false  features.image_generation=false
+features.view_image=false          features.browser_use=false
+features.computer_use=false        features.tool_suggest=false
+features.hooks=false               tools.experimental_request_user_input.enabled=false
+mcp_servers.askarr.url="http://127.0.0.1:<port>/mcp"
+mcp_servers.askarr.bearer_token_env_var="<variable du jeton de tour>"
+mcp_servers.askarr.required=true
+mcp_servers.askarr.default_tools_approval_mode="approve"
+```
+
+Et dans `thread/start` : `sandbox = "read-only"`, `approvalPolicy = "never"`,
+`baseInstructions`, `model`, `cwd` sur un dossier vide.
+
+### Ce que l'essai apprend à la conception
+
+1. **OpenAI reste dans la première version en mode abonnement.** La condition du plan
+   est remplie : le terminal se retire.
+2. **Les réglages par défaut de Codex changent d'une version à l'autre.** La liste des
+   outils est donc à contrôler, pas à supposer : au premier tour d'un processus, Askarr
+   doit refuser de continuer si le modèle atteint autre chose que ses six outils et les
+   cinq outils connus de Codex. Le faux fournisseur de l'essai donne le moyen de le
+   tester sans compte.
+3. **Le conteneur reste la seconde barrière**, comme prévu : Codex y tourne sous un
+   utilisateur qui ne lit ni la base ni la clé de chiffrement.
+4. **L'image doit contenir les certificats racines.** Sans le paquet `ca-certificates`,
+   Codex ne joint pas OpenAI et la connexion échoue avec une erreur de réseau peu claire.
+5. **La connexion peut se faire depuis l'application.** Le protocole donne l'adresse et le
+   code : l'application peut les afficher, au lieu de demander une commande dans un
+   terminal. À confirmer au regard des règles d'OpenAI avant de le construire.
+6. **Le dossier de Codex pèse lourd** : 45 Mo après neuf tours (bases, journaux,
+   compétences installées). Il va dans `/data/providers/codex`, et ses sessions sont des
+   fichiers `sessions/<année>/<mois>/<jour>/rollout-…-<id>.jsonl`.
+7. **Le vouvoiement n'est pas acquis** : sur trois réponses, le modèle a tutoyé deux
+   fois. La langue jointe au message devra le demander.
+
+### Reste à faire
+
+- Le mode clé d'API (`account/login/start` de type `apiKey`).
+- L'interruption d'un tour (`turn/interrupt`) et l'arrêt du processus.
+- Le serveur d'Askarr lui-même à la place du faux serveur d'outils, une fois le pilote
+  écrit.
 
 ## Essai n° 3 — Ajout réel dans Radarr et Sonarr
 

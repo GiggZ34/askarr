@@ -179,16 +179,31 @@ ligne sur l'entrée et la sortie standard ; `initialize` puis `initialized`,
 `thread/start`, `turn/start` ; le texte arrive par `item/agentMessage/delta`, le tour se
 termine par `turn/completed`.
 
-- `sandboxPolicy.type = "readOnly"` et `approvalPolicy = "never"`.
-- Consignes par `developer_instructions`, modèle par `model`.
+- `sandbox = "read-only"` et `approvalPolicy = "never"` dans `thread/start`.
+- Consignes par `baseInstructions`, modèle par `model`.
 - Outils d'Askarr : par le même serveur MCP que pour Claude.
 - Les types du protocole sont écrits à la main en Rust, pour les seuls messages
   utilisés, et contrôlés contre les schémas que produit `codex app-server`.
 
-**[À vérifier]** par l'essai n° 2 de [09-plan.md](09-plan.md) : retirer complètement
-l'outil de terminal de Codex. S'il ne peut pas être retiré, le conteneur reste la
-limite : Codex y tourne sous un utilisateur sans droit d'écriture hors de son dossier,
-sans accès au fichier de base ni à la clé de chiffrement.
+**[Vérifié]** par l'essai n° 2 ([10-essais.md](10-essais.md)), avec Codex 0.173.0 :
+
+- l'outil de terminal se retire (`features.shell_tool=false`,
+  `features.unified_exec=false`), ainsi que les applications, la recherche web, les
+  sous-agents et les compétences de Codex ; la liste complète des réglages est dans le
+  compte rendu de l'essai ;
+- il reste cinq outils de Codex que rien ne retire : l'écriture de fichier, refusée par
+  le bac à sable en lecture seule, une horloge et trois lecteurs de ressources MCP, sans
+  effet puisqu'Askarr ne sert aucune ressource ;
+- les consignes passent par `baseInstructions`, qui remplace celles de l'agent de
+  programmation ; `developer_instructions` s'y ajouterait seulement ;
+- `propose_titles` demande `default_tools_approval_mode = "approve"` sur le serveur MCP
+  d'Askarr, sinon Codex le refuse sans l'appeler ;
+- la reprise se fait par `thread/resume`.
+
+Au premier tour d'un processus, Askarr contrôle la liste des outils atteints et refuse
+de continuer si elle contient autre chose que ses outils et ces cinq-là. Le conteneur
+reste la seconde barrière : Codex y tourne sous un utilisateur sans droit d'écriture hors
+de son dossier, sans accès au fichier de base ni à la clé de chiffrement.
 
 ### 3.4 Faux fournisseur
 

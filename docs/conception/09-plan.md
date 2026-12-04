@@ -212,6 +212,10 @@ Questions :
 Si la réponse à 2 est non et que le terminal reste utilisable, OpenAI sort de la première
 version en mode abonnement ; une clé d'API avec une boucle classique reste possible.
 
+**Résultat — 2026-12-04** : réussi, voir [10-essais.md](10-essais.md). Le terminal se
+retire ; OpenAI reste dans la première version en mode abonnement. Les outils d'Askarr
+passent par le serveur MCP existant, et les consignes par `baseInstructions`.
+
 ### Essai n° 3 — Ajout réel dans Radarr et Sonarr
 
 Sur l'installation de test, avec l'accord du propriétaire : ajouter un film et une série
