@@ -200,8 +200,10 @@ déjà. Les points ci-dessous valent pour la publication publique, plus tard.
 - L'image tourne sous un utilisateur sans privilège ; seul `/data` est inscriptible.
 - Les programmes d'agent n'ont pas accès en lecture à `/data/askarr.db` ni à
   `/data/secret.key` : ils tournent sous un second utilisateur du conteneur, qui ne
-  possède que son dossier sous `/data/providers`. **[Vérifié]** pour Claude Code (essai
-  n° 1) ; à confirmer pour Codex (essai n° 2).
+  possède que son dossier sous `/data/providers`. **[Vérifié]** dans l'image, pour
+  Claude Code et pour Codex.
+- Les programmes d'agent ne reçoivent aucune variable `ASKARR_*` du serveur : la clé
+  maîtresse et l'adresse de la base peuvent s'y trouver.
 - Pour lancer et interrompre un programme sous ce second utilisateur, le binaire du
   serveur porte trois capacités Linux (`cap_setuid`, `cap_setgid`, `cap_kill`), en mode
   « permises » seulement : il les active lui-même au démarrage. Si le conteneur les lui

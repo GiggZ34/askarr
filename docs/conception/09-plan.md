@@ -320,8 +320,9 @@ commencée avec un fournisseur ne casse pas si l'on change le fournisseur par d�
 
 Fait : pilote de Codex, modèles, connexion par code, tests avec un faux programme ;
 écrans Modèles, Claude et OpenAI, choix du modèle à la première question d'une
-discussion ; huit tours avec un vrai compte ([10-essais.md](10-essais.md)). Reste :
-Codex dans l'image, et les scénarios sur un catalogue réel.
+discussion ; huit tours avec un vrai compte ; Claude Code et Codex dans l'image, lancés
+sous un second utilisateur ([10-essais.md](10-essais.md)). Reste : un tour avec Claude
+Code dans l'image, et les scénarios sur un catalogue réel.
 
 ### Étape 6 — Recherche dans les avis
 

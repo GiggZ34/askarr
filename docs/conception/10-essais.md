@@ -6,7 +6,7 @@ programmes d'essai étaient jetables ; ils ne sont pas conservés dans le dépô
 | Essai | État | Conclusion |
 |---|---|---|
 | n° 1 — Claude Code piloté depuis Rust | **Réussi**, sur le poste de développement puis dans un conteneur ; reste le mode clé d'API | La conception tient ; quatre précisions pour l'image |
-| n° 2 — Codex | **Réussi** dans un conteneur, puis dans le serveur, le 2026-12-04, avec un abonnement ChatGPT ; reste le mode clé d'API | OpenAI reste dans la première version ; la conception change sur quatre points |
+| n° 2 — Codex | **Réussi** dans un conteneur, dans le serveur puis dans l'image, le 2026-12-04, avec un abonnement ChatGPT ; reste le mode clé d'API | OpenAI reste dans la première version ; la conception change sur quatre points |
 | n° 3 — Ajout réel dans Radarr et Sonarr | **Réussi** | Deux corrections à la conception |
 | n° 4 — Liaison téléphone–serveur | **Réussi** sur un iPhone et un Samsung | Une déclaration iOS plus large que prévu ; trois précisions pour l'application |
 | Appels TMDB | **Vérifiés** avec la clé du propriétaire | Deux précautions |
@@ -114,7 +114,8 @@ passage de la clé en mode clé d'API.
 ### Reste à faire
 
 - Mode clé d'API avec une vraie clé (`ANTHROPIC_API_KEY` passée au sous-processus).
-- Lancement du programme sous un second utilisateur, dans le conteneur.
+- Un tour avec Claude Code sous le second utilisateur, dans l'image : le lancement est
+  dans le serveur et vérifié avec Codex (essai n° 2, « Dans l'image »).
 
 ## Essai n° 2 — Codex piloté dans un conteneur
 
@@ -231,12 +232,53 @@ Non essayé avec le vrai programme : le scénario 9 (Radarr arrêté), un catalo
 une discussion reprise après un redémarrage du serveur ou un changement du fournisseur
 par défaut. Le dossier de Codex pesait 7 Mo après six tours.
 
+### Dans l'image — 2026-12-04
+
+L'image du dépôt (`docker/Dockerfile`) contient maintenant le serveur, Claude Code
+2.1.330 et Codex 0.173.0, sans Node ; elle pèse 1,3 Go. Le serveur y lance les
+programmes sous l'utilisateur `agent`. Essayée dans un conteneur avec `cap_drop: ALL`
+et les trois capacités rendues, sur un volume Docker, TMDB réel, abonnement ChatGPT,
+`gpt-6-luna`. Trois tours.
+
+| Question | Réponse |
+|---|---|
+| Le serveur change-t-il d'utilisateur pour lancer les programmes ? | **Oui.** Pendant un tour, `codex` tourne sous `agent`, sans aucune capacité ; le serveur garde les trois siennes |
+| Que peut lire `agent` ? | Ni `/data/askarr.db` ni `/data/secret.key` (refusés), aucune écriture dans `/data` ni dans `/data/run` ; il n'écrit que sous `/data/providers` |
+| Le serveur voit-il le dossier de l'agent ? | **Non.** `/data/providers/claude` et `codex` appartiennent à `agent` seul ; le serveur les fait créer par un programme lancé sous `agent` |
+| L'état des programmes se lit-il ? | **Oui**, les deux sont vus installés, et la liste des modèles de Codex arrive |
+| La connexion par code tient-elle dans le volume ? | **Oui.** Elle survit à la recréation du conteneur ; la déconnexion retire le fichier |
+| Les outils d'Askarr sont-ils appelés ? | **Oui, après correction.** `search_titles` sur le vrai TMDB réussit |
+| L'arrêt d'un tour fonctionne-t-il entre deux utilisateurs ? | **Oui**, en 7 ms |
+| Et si le conteneur retire les capacités ? | Avec `cap_drop: ALL` seul, le serveur démarre, lance les programmes sous son propre utilisateur et l'écrit dans ses journaux ; `agentIsolated` est faux. Avec `no-new-privileges`, l'isolement tient |
+
+Ce que cette partie apprend :
+
+1. **Le binaire de Codex ne suffit pas.** Le modèle appelle les outils par un second
+   programme, `codex-code-mode-host`, publié à part. Sans lui, chaque appel échoue
+   (« host executable was not found »), le tour se termine quand même normalement et le
+   modèle répond qu'il n'arrive pas à consulter le catalogue : deux tours sont passés
+   ainsi. L'image installe les deux, avec les empreintes publiées. Vérifier la version
+   du programme ne détecte pas ce manque.
+2. **Il faut un programme d'amorçage** (`init: true`). Quand un tour est arrêté, ce
+   second programme se termine sans que personne le ramasse, puisque le serveur est le
+   processus principal du conteneur. Avec l'amorçage de Docker, plus aucune entrée ne
+   reste, et l'isolement tient toujours.
+3. **Un dossier partagé depuis macOS ne garde pas les propriétaires** des fichiers :
+   l'isolement ne s'y contrôle pas. L'essai s'est fait sur un volume Docker.
+4. **Les variables `ASKARR_*` ne sont plus transmises** aux programmes : la clé
+   maîtresse et l'adresse de la base peuvent s'y trouver.
+
+Non essayé dans l'image : un tour avec Claude Code (il faut la connexion du
+propriétaire par `claude auth login`), dont les fichiers de tour passent par
+`/data/run/claude`.
+
 ### Reste à faire
 
+- Un tour avec Claude Code dans l'image.
 - Le mode clé d'API (`account/login/start` de type `apiKey`), couvert seulement par un
   test avec un faux programme.
-- Codex dans l'image, sous un second utilisateur.
 - Les scénarios sur un catalogue réel, où des propositions sont possibles.
+- Détecter au démarrage qu'un programme ne peut pas appeler d'outil.
 
 ## Essai n° 3 — Ajout réel dans Radarr et Sonarr
 
