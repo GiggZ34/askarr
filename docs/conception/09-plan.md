@@ -351,7 +351,9 @@ le README seul.
 Fait : README, `SECURITY.md`, `CONTRIBUTING.md`, logo TMDB dans « À propos », relecture
 des règles d'Anthropic et d'OpenAI, publication de l'image écrite mais pas lancée. Le
 dépôt est déjà public. L'image publiée ne contient pas Claude Code : `install-claude`
-le télécharge chez Anthropic. Reste : une première version étiquetée, puis les magasins (fiches, serveur de
+le télécharge chez Anthropic. La version `v0.1.0` est étiquetée, son image publiée et
+installée ([10-essais.md](10-essais.md)). Reste : l'essai de l'application sur les
+téléphones contre cette installation, puis les magasins (fiches, serveur de
 démonstration, envoi en validation) ; et faire suivre le README par une personne
 extérieure.
 
