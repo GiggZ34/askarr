@@ -334,10 +334,10 @@ Terminé quand : une demande comme « un film dans le ton de ce que j'ai écrit 
 l'outil n'est pas déclaré et l'application l'indique ; activé sans clé, le serveur
 refuse de démarrer.
 
-Fait côté serveur : vecteurs en base, mise à jour à chaque avis écrit, réindexation,
-outil `search_reviews`, état de l'option ; testé avec un faux fournisseur. Reste : dans
-l'application, le nombre d'avis indexés, l'erreur et le bouton « Réindexer » ; un essai
-avec un vrai fournisseur.
+Fait : vecteurs en base, mise à jour à chaque avis écrit, réindexation, outil
+`search_reviews`, état de l'option ; dans l'application, le nombre d'avis indexés,
+l'erreur et le bouton « Réindexer » ; testé avec un faux fournisseur. Reste : un essai
+avec un vrai fournisseur et un vrai modèle.
 
 ### Étape 7 — Publication
 

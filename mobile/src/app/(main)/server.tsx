@@ -2,7 +2,7 @@ import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { Schemas } from '@/api/client';
-import { SERVICES, useRefreshServerStatus, useServerStatus } from '@/api/hooks';
+import { SERVICES, useRefreshServerStatus, useReindexReviews, useServerStatus } from '@/api/hooks';
 import { Button, ButtonRow, Divider, LoadError, Loading, Notice, Row, Screen, Section, type Tone } from '@/components/ui';
 import { currentLanguage, errorCodeText, errorText } from '@/i18n';
 
@@ -11,6 +11,7 @@ export default function ServerScreen() {
   const { t } = useTranslation();
   const status = useServerStatus();
   const refresh = useRefreshServerStatus();
+  const reindex = useReindexReviews();
 
   if (status.isPending) return <Loading />;
   if (status.isError) return <LoadError error={status.error} onRetry={() => void status.refetch()} />;
@@ -51,6 +52,19 @@ export default function ServerScreen() {
           </Fragment>
         ))}
       </Section>
+      {options.some((option) => option.id === 'rag' && option.enabled) ? (
+        <>
+          <ButtonRow>
+            <Button
+              title={t('server.reindex')}
+              variant="secondary"
+              loading={reindex.isPending}
+              onPress={() => reindex.mutate()}
+            />
+          </ButtonRow>
+          {reindex.isError ? <Notice tone="error">{errorText(t, reindex.error)}</Notice> : null}
+        </>
+      ) : null}
 
       <Section title={t('server.limits')} rows>
         <Row label={t('server.messagesToday')} value={`${limits.messagesToday} / ${limits.dailyMessageLimit}`} />
@@ -107,9 +121,15 @@ function ProviderLine({ label, provider }: { label: string; provider: Schemas['P
 function OptionLine({ option }: { option: Schemas['ServerOption'] }) {
   const { t } = useTranslation();
   const label = option.id === 'rag' ? t('server.optionRag') : option.id;
+  const { indexedReviews, pendingReviews } = option.details as { indexedReviews?: unknown; pendingReviews?: unknown };
   const details = [
     option.error ? errorCodeText(t, option.error) : null,
-    option.definedBy === 'server' ? t('server.definedByServer') : null,
+    option.enabled && typeof indexedReviews === 'number' ? t('server.indexedReviews', { count: indexedReviews }) : null,
+    option.enabled && typeof pendingReviews === 'number' && pendingReviews > 0
+      ? t('server.pendingReviews', { count: pendingReviews })
+      : null,
+    // Said only where the option is off: the app cannot switch it on.
+    !option.enabled && option.definedBy === 'server' ? t('server.definedByServer') : null,
   ].filter((line): line is string => line !== null);
   return (
     <Row
