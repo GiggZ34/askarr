@@ -7,7 +7,7 @@ export type Model = Schemas['ModelChoice'];
 /** A model picked for one conversation. Without `model`, the provider's default one. */
 export type ModelPick = { provider: ProviderId; model?: string };
 
-/** Claude's models are described by Askarr, so the app says it in its own language. */
+/** The models Askarr describes itself, in the app's language. */
 const OWN_DETAILS: Record<string, string> = {
   'claude-opus-5-5': 'models.capable',
   'claude-sonnet-5-5': 'models.balanced',
@@ -19,10 +19,14 @@ export function shortModelName(name: string): string {
   return name.replace(/^Claude\s+/, '');
 }
 
-/** The line under a model's name. OpenAI's come from its program, as it wrote them. */
+/**
+ * The line under a model's name, for the models Askarr describes. What a provider's
+ * program says of its own models is not shown: it is in English, and written for
+ * programming.
+ */
 export function modelDetail(t: TFunction, model: Model): string | undefined {
   const own = OWN_DETAILS[model.id];
-  return own ? t(own) : (model.description ?? undefined);
+  return own ? t(own) : undefined;
 }
 
 /** The model with this id or, without an id, the one the provider picks itself. */

@@ -32,10 +32,9 @@ describe('findModel', () => {
 });
 
 describe('modelDetail', () => {
-  it("says Claude's models in the app's words and OpenAI's as its program wrote them", () => {
+  it("says Claude's models in the app's words and leaves out what a program says of its own", () => {
     expect(modelDetail(t, opus)).toBe('models.capable');
-    expect(modelDetail(t, sol)).toBe('Fast, for every day');
-    expect(modelDetail(t, { ...sol, description: null })).toBeUndefined();
+    expect(modelDetail(t, sol)).toBeUndefined();
   });
 });
 
