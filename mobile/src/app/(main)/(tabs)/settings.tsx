@@ -4,11 +4,22 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 
 import type { Schemas } from '@/api/client';
-import { type AnyService, OPTIONAL_SERVICES, SERVICES, useDevices, useServerStatus, useSettings } from '@/api/hooks';
+import {
+  type AnyService,
+  OPTIONAL_SERVICES,
+  SERVICES,
+  useDevices,
+  useMe,
+  useProfiles,
+  useServerStatus,
+  useSettings,
+} from '@/api/hooks';
 import { Icon } from '@/components/icons';
 import { Button, ButtonRow, Divider, LoadError, Loading, Row, Screen, Section, Title, type Tone } from '@/components/ui';
 import { isConfigured } from '@/features/connections/configured';
+import { profileName } from '@/features/profiles/name';
 import { pickName, shortModelName, useProviders } from '@/features/providers/models';
+import { useIsOwner } from '@/session/session';
 import { fonts, radius, spacing, useColors } from '@/theme';
 
 export default function SettingsScreen() {
@@ -18,22 +29,61 @@ export default function SettingsScreen() {
   const settings = useSettings();
   const status = useServerStatus();
   const devices = useDevices();
+  const me = useMe();
+  const owner = useIsOwner();
+  const profiles = useProfiles(owner);
+  const { fallback, ready } = useProviders();
 
   if (settings.isPending) return <Loading />;
   if (settings.isError) return <LoadError error={settings.error} onRetry={() => void settings.refetch()} />;
 
-  const { fallback, ready } = useProviders();
   const model = pickName(fallback, undefined);
+  const profile = (
+    <Section title={t('profiles.mine')} rows>
+      <Row
+        icon="person"
+        label={me.data ? profileName(t, me.data.profile) : t('status.checking')}
+        detail={t(owner ? 'profiles.ownerDetail' : 'profiles.memberDetail')}
+      />
+    </Section>
+  );
+
+  // A member sees their profile and what is theirs: the account is the owner's.
+  if (!owner) {
+    return (
+      <Screen inset refreshing={devices.isRefetching} onRefresh={() => void Promise.all([devices.refetch(), me.refetch()])}>
+        <Title size={34}>{t('settings.title')}</Title>
+        {profile}
+        <View style={[styles.managed, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <Icon name="lock" color={colors.faint} size={18} strokeWidth={2.2} />
+          <Text style={[styles.reminderText, { color: colors.muted }]}>{t('profiles.managed')}</Text>
+        </View>
+        <Section title={t('settings.application')} rows>
+          <Row
+            label={t('settings.devices')}
+            value={devices.data ? String(devices.data.items.length) : undefined}
+            onPress={() => router.push('/devices')}
+          />
+          <Divider />
+          <Row label={t('settings.about')} onPress={() => router.push('/about')} />
+        </Section>
+      </Screen>
+    );
+  }
+
   const unfinished = SERVICES.some((service) => !isConfigured(settings.data, service));
   const refresh = () => {
     void settings.refetch();
     void status.refetch();
     void devices.refetch();
+    void me.refetch();
+    void profiles.refetch();
   };
 
   return (
     <Screen inset refreshing={settings.isRefetching} onRefresh={refresh}>
       <Title size={34}>{t('settings.title')}</Title>
+      {profile}
       {unfinished ? (
         <View style={[styles.reminder, { backgroundColor: colors.warningBackground }]}>
           <View style={styles.reminderLine}>
@@ -45,7 +95,7 @@ export default function SettingsScreen() {
           </ButtonRow>
         </View>
       ) : null}
-      <Section title={t('settings.connections')} rows>
+      <Section title={t('settings.accountConnections')} rows>
         {SERVICES.map((service, index) => (
           <Fragment key={service}>
             {index > 0 ? <Divider /> : null}
@@ -71,7 +121,7 @@ export default function SettingsScreen() {
           </Fragment>
         ))}
       </Section>
-      <Section title={t('settings.assistant')} rows>
+      <Section title={t('settings.accountModels')} rows>
         <Row
           label={t('models.title')}
           value={!ready ? t('status.checking') : fallback ? (model ? shortModelName(model) : undefined) : t('status.notConfigured')}
@@ -79,11 +129,17 @@ export default function SettingsScreen() {
           onPress={() => router.push('/models')}
         />
       </Section>
-      <Section title={t('settings.more')} rows>
+      <Section title={t('settings.accountInstallation')} rows>
         <Row
           label={t('settings.general')}
           value={settings.data.general.language === 'fr' ? t('general.french') : t('general.english')}
           onPress={() => router.push('/general')}
+        />
+        <Divider />
+        <Row
+          label={t('profiles.title')}
+          value={profiles.data ? String(profiles.data.items.filter((item) => !item.removed).length) : undefined}
+          onPress={() => router.push('/profiles')}
         />
         <Divider />
         <Row
@@ -130,5 +186,14 @@ function ServiceRow({
 const styles = StyleSheet.create({
   reminder: { borderRadius: radius.card, paddingVertical: 14, paddingHorizontal: spacing.l, gap: spacing.m },
   reminderLine: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  managed: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.m,
+    borderWidth: 1,
+    borderRadius: radius.card,
+    paddingVertical: 14,
+    paddingHorizontal: spacing.l,
+  },
   reminderText: { flex: 1, fontFamily: fonts.regular, fontSize: 14, lineHeight: 20 },
 });

@@ -30,7 +30,10 @@ export function ModelSheet({
   const { t, i18n } = useTranslation();
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const groups = providers.filter((provider) => provider.connected && provider.models && provider.models.length > 0);
+  const listed = providers.filter((provider) => provider.connected && provider.models && provider.models.length > 0);
+  const groups = listed.filter((provider) => !provider.reserved);
+  // On the owner's subscription: shown, so that the person knows why they are not offered.
+  const reserved = listed.filter((provider) => provider.reserved);
   const chosen = groups.find((group) => group.provider === selected?.provider);
   const chosenId = findModel(chosen?.models, selected?.model ?? chosen?.defaultModel)?.id;
   const defaultId = findModel(fallback?.models, fallback?.defaultModel)?.id;
@@ -81,6 +84,30 @@ export function ModelSheet({
                 </View>
               </View>
             ))}
+            {reserved.map((group) => (
+              <View key={group.provider} style={styles.group}>
+                <Text accessibilityRole="header" style={[styles.groupTitle, { color: colors.muted }]}>
+                  {`${t(`provider.${group.provider}`)} · ${t('discussion.reservedGroup')}`.toUpperCase()}
+                </Text>
+                <View style={[styles.rows, styles.reserved, { borderColor: colors.border }]}>
+                  {(group.models ?? []).map((model, index) => (
+                    <View
+                      key={model.id}
+                      accessible
+                      accessibilityState={{ disabled: true }}
+                      accessibilityLabel={`${model.name}, ${t('discussion.reservedDetail')}`}
+                      style={[styles.row, index > 0 && { borderTopWidth: 1, borderTopColor: colors.divider }]}
+                    >
+                      <View style={styles.rowText}>
+                        <Text style={[styles.name, { color: colors.text }]}>{model.name}</Text>
+                        <Text style={[styles.detail, { color: colors.muted }]}>{t('discussion.reservedDetail')}</Text>
+                      </View>
+                      <Icon name="lock" color={colors.faint} size={18} strokeWidth={2.2} />
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ))}
           </ScrollView>
         </View>
       </View>
@@ -105,6 +132,7 @@ const styles = StyleSheet.create({
   group: { gap: spacing.s },
   groupTitle: { fontFamily: fonts.semibold, fontSize: 12, letterSpacing: 0.8 },
   rows: { borderWidth: 1, borderRadius: radius.card },
+  reserved: { opacity: 0.55 },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.m, minHeight: 52, paddingVertical: 6, paddingHorizontal: 14 },
   rowText: { flex: 1, gap: 1 },
   name: { fontFamily: fonts.semibold, fontSize: 16 },

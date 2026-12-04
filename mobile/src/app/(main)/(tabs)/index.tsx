@@ -26,6 +26,7 @@ import { type LiveTurn, useTurn } from '@/features/discussion/use-turn';
 import { type ModelPick, pickName, shortModelName, useProviders } from '@/features/providers/models';
 import { AddSheet } from '@/features/titles/add-sheet';
 import { errorCodeText, errorText } from '@/i18n';
+import { useIsOwner } from '@/session/session';
 import { fonts, spacing, useColors } from '@/theme';
 
 type Message = Schemas['Message'];
@@ -45,6 +46,7 @@ export default function DiscussionScreen() {
   const [text, setText] = useState('');
   const [adding, setAdding] = useState<Proposal | null>(null);
   const { providers, fallback, ready } = useProviders();
+  const owner = useIsOwner();
   /** The model picked for the conversation about to start. None: the default one. */
   const [pick, setPick] = useState<ModelPick | null>(null);
   const [picking, setPicking] = useState(false);
@@ -155,13 +157,15 @@ export default function DiscussionScreen() {
       )}
 
       <View style={styles.footer}>
-        {refusal ? <Refusal error={refusal} onFix={toProvider} onClose={dismissRefusal} /> : null}
+        {refusal ? <Refusal error={refusal} onFix={owner ? toProvider : undefined} onClose={dismissRefusal} /> : null}
         {providerMissing ? (
           <View style={styles.notice}>
-            <Notice tone="warning">{t('discussion.noProvider')}</Notice>
-            <ButtonRow>
-              <Button title={t('discussion.connectProvider')} variant="secondary" onPress={toProvider} />
-            </ButtonRow>
+            <Notice tone="warning">{t(owner ? 'discussion.noProvider' : 'discussion.noProviderForMember')}</Notice>
+            {owner ? (
+              <ButtonRow>
+                <Button title={t('discussion.connectProvider')} variant="secondary" onPress={toProvider} />
+              </ButtonRow>
+            ) : null}
           </View>
         ) : (
           <Composer
@@ -302,14 +306,14 @@ function MessageBlock({
 }
 
 /** Why the server did not take the message. A missing provider comes with the way to connect it. */
-function Refusal({ error, onFix, onClose }: { error: unknown; onFix: () => void; onClose: () => void }) {
+function Refusal({ error, onFix, onClose }: { error: unknown; onFix?: () => void; onClose: () => void }) {
   const { t } = useTranslation();
   const missing = error instanceof ApiError && error.code === 'setting_missing';
   return (
     <View style={styles.notice}>
       <Notice tone="error">{missing ? t('discussion.noProvider') : errorText(t, error)}</Notice>
       <ButtonRow>
-        {missing ? (
+        {missing && onFix ? (
           <Button title={t('discussion.connectProvider')} variant="secondary" onPress={onFix} />
         ) : null}
         <Button title={t('common.close')} variant="ghost" onPress={onClose} />

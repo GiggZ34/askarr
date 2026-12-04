@@ -12,6 +12,11 @@ export type Session = {
   serverId: string;
   token: string;
   deviceId: string;
+  /**
+   * Whose phone this is. Absent on a phone paired before profiles existed: pairing with
+   * a code always made it the owner's.
+   */
+  role?: 'owner' | 'member';
 };
 
 type SessionState =
@@ -24,7 +29,8 @@ type SessionState =
 
 type SessionContextValue = {
   state: SessionState;
-  pair: (session: Session) => Promise<void>;
+  /** Keeps the session. `fresh: false` skips the connection assistant, which is the owner's. */
+  pair: (session: Session, options?: { fresh?: boolean }) => Promise<void>;
   unpair: () => Promise<void>;
   /** Checks that the paired address still leads to the paired server. Throws otherwise. */
   ensureServer: () => Promise<void>;
@@ -69,9 +75,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const pair = useCallback(async (session: Session) => {
+  const pair = useCallback(async (session: Session, options?: { fresh?: boolean }) => {
     await SecureStore.setItemAsync(STORE_KEY, JSON.stringify(session), STORE_OPTIONS);
-    setState({ status: 'paired', session, fresh: true });
+    setState({ status: 'paired', session, fresh: options?.fresh ?? true });
   }, []);
 
   const unpair = useCallback(async () => {
@@ -112,6 +118,12 @@ export function usePairedSession(): Session {
   const { state } = useSession();
   if (state.status !== 'paired') throw new Error('This screen needs a paired phone');
   return state.session;
+}
+
+/** Whether this phone is the owner's: the account (connections, models, profiles) is theirs alone. */
+export function useIsOwner(): boolean {
+  const { state } = useSession();
+  return state.status === 'paired' && state.session.role !== 'member';
 }
 
 type Call = <T>(run: (api: ApiClient) => Promise<{ data?: T; error?: unknown; response: Response }>) => Promise<T>;
