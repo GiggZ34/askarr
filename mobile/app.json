@@ -2,7 +2,7 @@
   "expo": {
     "name": "Askarr",
     "slug": "askarr",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "scheme": "askarr",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -47,6 +47,11 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "b60574dc-7416-4218-96b1-c2f1ece1cb28"
+      }
     }
   }
 }
