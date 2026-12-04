@@ -14,19 +14,51 @@ const OWN_DETAILS: Record<string, string> = {
   'claude-haiku-5-5': 'models.fast',
 };
 
-/** "Claude Opus 5.5" reads "Opus 5.5" where there is little room. */
+/** OpenRouter names its models "Google: Gemini 3 Flash". */
+export function splitMaker(name: string): { maker?: string; name: string } {
+  const at = name.indexOf(': ');
+  return at > 0 ? { maker: name.slice(0, at), name: name.slice(at + 2) } : { name };
+}
+
+/** "Claude Opus 5.5" and "Anthropic: Claude Opus 5.5" read "Opus 5.5" where there is little room. */
 export function shortModelName(name: string): string {
-  return name.replace(/^Claude\s+/, '');
+  return splitMaker(name).name.replace(/^Claude\s+/, '');
+}
+
+/** The models whose name or identifier holds every word typed, in the order given. */
+export function searchModels(models: Model[], query: string): Model[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return models;
+  return models.filter((model) => {
+    const text = `${model.name} ${model.id}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}
+
+/** A price in dollars, with the decimal mark of the language: 0.3 reads "0,30", 15 reads "15". */
+export function formatPrice(value: number, language: string): string {
+  const digits = Number.isInteger(value) ? 0 : value < 0.1 ? 3 : 2;
+  const fixed = value.toFixed(digits);
+  const text = digits === 3 ? fixed.replace(/0$/, '') : fixed;
+  return language.startsWith('fr') ? text.replace('.', ',') : text;
+}
+
+/** What a million tokens cost, read then written, for a model billed by use. */
+export function priceText(t: TFunction, model: Model, language: string): string | undefined {
+  const { inputPricePerMillion: input, outputPricePerMillion: output } = model;
+  if (input == null || output == null) return undefined;
+  if (input === 0 && output === 0) return t('models.free');
+  return t('models.price', { input: formatPrice(input, language), output: formatPrice(output, language) });
 }
 
 /**
- * The line under a model's name, for the models Askarr describes. What a provider's
- * program says of its own models is not shown: it is in English, and written for
- * programming.
+ * The line under a model's name: Askarr's own words for the models it describes, the
+ * price for a model billed by use. What a provider's program says of its own models is
+ * not shown: it is in English, and written for programming.
  */
-export function modelDetail(t: TFunction, model: Model): string | undefined {
+export function modelDetail(t: TFunction, model: Model, language = 'fr'): string | undefined {
   const own = OWN_DETAILS[model.id];
-  return own ? t(own) : undefined;
+  return own ? t(own) : priceText(t, model, language);
 }
 
 /** The model with this id or, without an id, the one the provider picks itself. */
@@ -53,12 +85,14 @@ export function useProviders(): { providers: ProviderModels[]; fallback: Provide
   const states = status.data?.providers;
   const claude = useProviderModels('claude', states?.claude.connected === true);
   const openai = useProviderModels('openai', states?.openai.connected === true);
-  const lists = { claude: claude.data?.items, openai: openai.data?.items };
+  // A server older than the app does not know OpenRouter: it is then simply not connected.
+  const openrouter = useProviderModels('openrouter', states?.openrouter?.connected === true);
+  const lists = { claude: claude.data?.items, openai: openai.data?.items, openrouter: openrouter.data?.items };
 
   const providers = PROVIDERS.map((provider) => ({
     provider,
-    connected: states?.[provider].connected === true,
-    defaultModel: states?.[provider].defaultModel ?? '',
+    connected: states?.[provider]?.connected === true,
+    defaultModel: states?.[provider]?.defaultModel ?? '',
     models: lists[provider],
   }));
   const connected = providers.filter((provider) => provider.connected);

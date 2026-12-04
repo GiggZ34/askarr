@@ -76,6 +76,8 @@ pub fn router(state: AppState) -> Router {
         .route("/connections/jellyfin", delete(settings::jellyfin_disconnect))
         .route("/server/status", get(status::server_status))
         .route("/providers/{provider}/models", get(providers::models))
+        .route("/providers/{provider}/catalogue", get(providers::catalogue))
+        .route("/providers/{provider}/login/code", post(providers::finish_login))
         .route(
             "/providers/{provider}/login",
             get(providers::login_state)

@@ -45,6 +45,9 @@ pub struct ProviderStatus {
 pub struct Providers {
     pub claude: ProviderStatus,
     pub openai: ProviderStatus,
+    /// No program here: `installed` is always true. `connected` asks for a key and a
+    /// model kept.
+    pub openrouter: ProviderStatus,
 }
 
 /// An installation option, defined on the server and shown read-only by the app.
@@ -113,6 +116,20 @@ pub async fn server_status(
         providers: Providers {
             claude: provider_status(&state, ProviderId::Claude, "claude").await,
             openai: provider_status(&state, ProviderId::Openai, "codex").await,
+            openrouter: match state.agent.provider_status(ProviderId::Openrouter).await {
+                Some((status, default_model)) => ProviderStatus {
+                    installed: status.installed,
+                    connected: status.connected,
+                    mode: Some(status.mode.as_str().to_owned()),
+                    default_model: Some(default_model).filter(|model| !model.is_empty()),
+                },
+                None => ProviderStatus {
+                    installed: true,
+                    connected: false,
+                    mode: None,
+                    default_model: None,
+                },
+            },
         },
         options: vec![rag_option(&state)],
         limits: Limits {

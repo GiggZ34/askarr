@@ -179,6 +179,22 @@ sur le site d'OpenAI, avec son compte ; Askarr ne voit ni mot de passe ni jeton,
 restent dans le dossier de Codex. Cette lecture est à refaire avant la publication, et
 à chaque changement des règles d'OpenAI.
 
+### OpenRouter
+
+Source : <https://openrouter.ai/docs/guides/overview/auth/oauth>
+
+OpenRouter documente lui-même la connexion d'applications tierces, y compris sans
+adresse de retour : la page montre alors un code à recopier dans l'application, valable
+dix minutes et une seule fois. Askarr s'en sert tel quel. Le serveur garde le secret de
+l'échange (PKCE, S256) en mémoire et la clé obtenue chiffrée, comme les autres clés ;
+l'application ne voit jamais la clé. Il n'y a pas d'abonnement en jeu : OpenRouter
+facture à l'usage.
+
+Ce qui part chez OpenRouter : les consignes, la discussion et ce que les outils ont lu
+(titres, notes, extraits d'avis, historique). OpenRouter transmet ces requêtes au
+fournisseur du modèle choisi ; ce que chacun en garde dépend des réglages du compte
+OpenRouter du propriétaire.
+
 ### Avant de publier le dépôt
 
 Relire ces pages : elles ont changé plusieurs fois en 2026. Si une règle interdit le mode

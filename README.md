@@ -38,7 +38,7 @@ flowchart LR
     end
 
     askarr -- "searches titles" --> tmdb["TMDB"]
-    askarr -- "your request" --> model["Claude or OpenAI"]
+    askarr -- "your request" --> model["Claude, OpenAI<br/>or OpenRouter"]
 ```
 
 Askarr only talks to Radarr, Sonarr and Jellyfin. Prowlarr and your download client keep
@@ -49,7 +49,8 @@ working as they do today.
 - Docker on the machine that already runs your stack.
 - Radarr and/or Sonarr, each with a quality profile and a root folder.
 - A TMDB API key (free, from your TMDB account settings).
-- A Claude or ChatGPT subscription, or an API key from Anthropic or OpenAI.
+- A Claude or ChatGPT subscription, an API key from Anthropic or OpenAI, or an
+  OpenRouter account.
 - Optional: Jellyfin, to import what you have watched.
 
 ## Install the server
@@ -110,6 +111,7 @@ npx expo run:android    # needs the Android SDK
    |---|---|---|
    | **Claude** | Run on the server: `docker compose exec -u agent askarr claude auth login` | Enter the key in the app |
    | **OpenAI** | Tap "Sign in" in the app and enter the code on OpenAI's site | Enter the key in the app |
+   | **OpenRouter** | — | Sign in on OpenRouter's page from the app and paste the code it shows, or enter a key; then keep the models you want |
 
 4. Ask for something in the Discussion tab.
 
@@ -146,7 +148,7 @@ npx expo run:android    # needs the Android SDK
 
 | Goes to | What |
 |---|---|
-| Anthropic or OpenAI | Your messages and what the agent reads: titles, ratings, parts of your reviews, your watch history |
+| Anthropic, OpenAI or OpenRouter | Your messages and what the agent reads: titles, ratings, parts of your reviews, your watch history |
 | TMDB | The search terms. The app loads posters from TMDB directly |
 | Voyage AI or Mistral, if the review search is on | The text of your reviews and of the searches in them |
 | Radarr, Sonarr, Jellyfin | Nothing that leaves your network |
@@ -165,8 +167,8 @@ Askarr sends nothing to its authors. There is no telemetry.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 
-Askarr is an independent project, not affiliated with Anthropic, OpenAI, TMDB, Radarr,
-Sonarr, Prowlarr or Jellyfin.
+Askarr is an independent project, not affiliated with Anthropic, OpenAI, OpenRouter,
+TMDB, Radarr, Sonarr, Prowlarr or Jellyfin.
 
 ## License
 

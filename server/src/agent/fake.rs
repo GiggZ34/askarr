@@ -1,5 +1,5 @@
 //! Fake provider: plays a written scenario instead of asking a model, and calls the real
-//! tools (docs/conception/03-agent.md, section 3.4). The tests and the development
+//! tools (docs/conception/03-agent.md, section 3.5). The tests and the development
 //! server need no account.
 
 use std::{
@@ -143,8 +143,10 @@ impl FakeBackend {
 
     fn listed(&self) -> &'static [(&'static str, &'static str, &'static str); 3] {
         match self.id {
-            ProviderId::Claude => &CLAUDE_MODELS,
             ProviderId::Openai => &OPENAI_MODELS,
+            // The fake stands in for the two providers that run a program; OpenRouter
+            // has its own fake, a service.
+            ProviderId::Claude | ProviderId::Openrouter => &CLAUDE_MODELS,
         }
     }
 
@@ -207,7 +209,7 @@ impl AgentBackend for FakeBackend {
             return MODEL.to_owned();
         };
         let chosen = match self.id {
-            ProviderId::Claude => settings
+            ProviderId::Claude | ProviderId::Openrouter => settings
                 .load::<ClaudeSettings>()
                 .await
                 .ok()
@@ -239,6 +241,8 @@ impl AgentBackend for FakeBackend {
                 name: (*name).to_owned(),
                 description: Some((*description).to_owned()),
                 is_default: position == 0,
+                input_price_per_million: None,
+                output_price_per_million: None,
             })
             .collect())
     }
@@ -249,7 +253,7 @@ impl AgentBackend for FakeBackend {
         }
         let pending = LoginState::Pending {
             verification_url: "https://example.com/".into(),
-            user_code: "FAKE-12345".into(),
+            user_code: Some("FAKE-12345".into()),
             expires_at: Utc::now() + FAKE_LOGIN_VALIDITY,
         };
         self.sign_in().pending = Some((Instant::now() + FAKE_LOGIN_DELAY, pending.clone()));

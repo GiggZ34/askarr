@@ -11,6 +11,7 @@ pub mod claude;
 pub mod codex;
 pub mod fake;
 pub mod identity;
+pub mod openrouter;
 
 use std::{
     collections::HashMap,
@@ -33,7 +34,8 @@ use utoipa::ToSchema;
 use crate::{
     proposals::{self, Proposal, Proposals},
     settings::{
-        AgentSettings, GeneralSettings, Language, ProviderId, ProviderMode, SettingsError, SettingsStore,
+        AgentSettings, GeneralSettings, Language, MAX_MODEL_CHARS, ProviderId, ProviderMode, SettingsError,
+        SettingsStore,
     },
     store::{
         self, Db,
@@ -107,6 +109,8 @@ pub enum AgentErrorCode {
     ProviderRateLimited,
     ProviderRefused,
     ProviderUnavailable,
+    /// The account at the provider has no credit left.
+    ProviderOutOfCredit,
     TurnLimitReached,
 }
 
@@ -117,6 +121,7 @@ impl AgentErrorCode {
             AgentErrorCode::ProviderRateLimited => "provider_rate_limited",
             AgentErrorCode::ProviderRefused => "provider_refused",
             AgentErrorCode::ProviderUnavailable => "provider_unavailable",
+            AgentErrorCode::ProviderOutOfCredit => "provider_out_of_credit",
             AgentErrorCode::TurnLimitReached => "turn_limit_reached",
         }
     }
@@ -193,7 +198,7 @@ pub struct BackendStatus {
 }
 
 /// A model a provider offers, for the lists of the app.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelChoice {
     pub id: String,
@@ -201,6 +206,13 @@ pub struct ModelChoice {
     pub description: Option<String>,
     /// The one the provider itself would pick.
     pub is_default: bool,
+    /// What a million tokens read by the model cost, in US dollars, when the provider
+    /// bills by use and says its prices.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_price_per_million: Option<f64>,
+    /// The same for the tokens the model writes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_price_per_million: Option<f64>,
 }
 
 /// Where a sign-in started from the app stands.
@@ -208,10 +220,11 @@ pub struct ModelChoice {
 pub enum LoginState {
     /// None asked for, or the last one succeeded.
     None,
-    /// A code was given: the owner enters it on the provider's own site.
+    /// The owner goes to the provider's own site. With a `user_code`, they enter it
+    /// there; without one, the site shows a code they bring back to the app.
     Pending {
         verification_url: String,
-        user_code: String,
+        user_code: Option<String>,
         expires_at: DateTime<Utc>,
     },
     Failed {
@@ -224,6 +237,12 @@ pub enum LoginError {
     /// The provider does not let another application start its sign-in.
     #[error("this provider is signed in to with its own program, on the server")]
     Unsupported,
+    /// A code was brought back, but no sign-in is waiting for one, or it expired.
+    #[error("no sign-in is waiting for a code")]
+    NotWaiting,
+    /// The provider did not take the code brought back.
+    #[error("the provider refused the code")]
+    CodeRefused,
     #[error("{0}")]
     Failed(String),
 }
@@ -267,6 +286,12 @@ pub trait AgentBackend: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Every model of the provider the owner can keep. Only a provider with too many
+    /// models to offer them all has more here than in [`Self::models`].
+    async fn catalogue(&self) -> Result<Vec<ModelChoice>, String> {
+        self.models().await
+    }
+
     /// Starts a sign-in the owner finishes on the provider's own site.
     async fn start_login(&self) -> Result<LoginState, LoginError> {
         Err(LoginError::Unsupported)
@@ -277,6 +302,11 @@ pub trait AgentBackend: Send + Sync {
     }
 
     async fn cancel_login(&self) {}
+
+    /// Ends a sign-in with the code the provider's site showed the owner.
+    async fn finish_login(&self, _code: &str) -> Result<(), LoginError> {
+        Err(LoginError::Unsupported)
+    }
 
     async fn logout(&self) -> Result<(), LoginError> {
         Err(LoginError::Unsupported)
@@ -601,9 +631,9 @@ impl Agent {
         Ok(u32::try_from(count).unwrap_or(u32::MAX))
     }
 
-    /// No default set: the first provider that is connected, Claude before OpenAI.
+    /// No default set: the first provider that is connected, Claude first.
     async fn first_connected(&self) -> Option<Arc<dyn AgentBackend>> {
-        for id in [ProviderId::Claude, ProviderId::Openai] {
+        for id in [ProviderId::Claude, ProviderId::Openai, ProviderId::Openrouter] {
             if let Some(backend) = self.backend(id.as_str())
                 && backend.status().await.connected
             {
@@ -632,10 +662,10 @@ impl Agent {
             return Err(AgentError::NoProvider);
         }
         let model = match model.map(|model| model.trim().to_owned()) {
-            Some(model) if model.is_empty() || model.chars().count() > 64 => {
+            Some(model) if model.is_empty() || model.chars().count() > MAX_MODEL_CHARS => {
                 return Err(AgentError::Invalid {
                     field: "model",
-                    reason: "expected 1 to 64 characters".into(),
+                    reason: format!("expected 1 to {MAX_MODEL_CHARS} characters"),
                 });
             }
             Some(model) => model,

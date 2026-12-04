@@ -7,14 +7,28 @@ import type { Schemas } from './client';
 
 export type Service = 'tmdb' | 'radarr' | 'sonarr' | 'jellyfin';
 export type ArrService = 'radarr' | 'sonarr';
-export type SettingsSection = 'general' | 'tmdb' | 'radarr' | 'sonarr' | 'jellyfin' | 'agent' | 'claude' | 'openai';
+export type SettingsSection =
+  | 'general'
+  | 'tmdb'
+  | 'radarr'
+  | 'sonarr'
+  | 'jellyfin'
+  | 'agent'
+  | 'claude'
+  | 'openai'
+  | 'openrouter';
 export type ProviderId = Schemas['ProviderId'];
 /** What a search looks at: films, series, or both. */
 export type SearchScope = 'all' | Schemas['MediaType'];
 
 export const SERVICES: readonly Service[] = ['tmdb', 'radarr', 'sonarr', 'jellyfin'];
 /** In the order the server tries them when no default is set. */
-export const PROVIDERS: readonly ProviderId[] = ['claude', 'openai'];
+export const PROVIDERS: readonly ProviderId[] = ['claude', 'openai', 'openrouter'];
+
+/** Whether the app knows this provider, named by a server that may know more. */
+export function isProvider(value: string): value is ProviderId {
+  return (PROVIDERS as readonly string[]).includes(value);
+}
 
 /** How often a list is read again while one of its titles is waiting for or receiving its files. */
 const MOVING_REFRESH_MS = 20_000;
@@ -36,6 +50,7 @@ const keys = {
   status: ['status'] as const,
   devices: ['devices'] as const,
   models: (provider: ProviderId) => ['providers', provider, 'models'] as const,
+  catalogue: (provider: ProviderId) => ['providers', provider, 'catalogue'] as const,
   login: (provider: ProviderId) => ['providers', provider, 'login'] as const,
   options: (service: ArrService) => ['options', service] as const,
   titles: ['titles'] as const,
@@ -81,6 +96,10 @@ export function usePatchSettings(section: SettingsSection) {
       queryClient.setQueryData(keys.settings, settings);
       void queryClient.invalidateQueries({ queryKey: keys.status });
       void queryClient.invalidateQueries({ queryKey: ['options'] });
+      // The models a provider offers follow its settings.
+      void queryClient.invalidateQueries({
+        predicate: (query) => query.queryKey[0] === 'providers' && query.queryKey[2] === 'models',
+      });
     },
     // A size limit the service did not take fails the call, but the other fields are saved.
     onError: () => void queryClient.invalidateQueries({ queryKey: keys.settings }),
@@ -187,6 +206,18 @@ export function useProviderModels(provider: ProviderId, enabled = true) {
   });
 }
 
+/** Every model of a provider that can be kept: for OpenRouter, hundreds, with their prices. */
+export function useProviderCatalogue(provider: ProviderId, enabled = true) {
+  const call = useApiCall();
+  return useQuery({
+    queryKey: keys.catalogue(provider),
+    queryFn: () =>
+      call((api) => api.GET('/api/v1/providers/{provider}/catalogue', { params: { path: { provider } } })),
+    enabled,
+    staleTime: MODELS_FRESH_MS,
+  });
+}
+
 /**
  * Where the sign-in started from the app stands, read again while it waits. Once it is
  * over, the status of the server says whether the provider is connected.
@@ -219,6 +250,23 @@ export function useStartProviderLogin(provider: ProviderId) {
   });
 }
 
+/** Ends a sign-in with the code the provider's site showed. */
+export function useFinishProviderLogin(provider: ProviderId) {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (code: string) =>
+      call((api) =>
+        api.POST('/api/v1/providers/{provider}/login/code', { params: { path: { provider } }, body: { code } }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.login(provider) });
+      void queryClient.invalidateQueries({ queryKey: keys.settings });
+      void queryClient.invalidateQueries({ queryKey: keys.status });
+    },
+  });
+}
+
 export function useCancelProviderLogin(provider: ProviderId) {
   const call = useApiCall();
   const queryClient = useQueryClient();
@@ -235,7 +283,11 @@ export function useProviderLogout(provider: ProviderId) {
   return useMutation({
     mutationFn: () =>
       call((api) => api.POST('/api/v1/providers/{provider}/logout', { params: { path: { provider } } })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.status }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.status });
+      // A provider signed in to with a key shows in the settings whether it holds one.
+      void queryClient.invalidateQueries({ queryKey: keys.settings });
+    },
   });
 }
 

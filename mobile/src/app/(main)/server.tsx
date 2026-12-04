@@ -42,6 +42,13 @@ export default function ServerScreen() {
         <ProviderLine label={t('server.providerClaude')} provider={providers.claude} />
         <Divider />
         <ProviderLine label={t('server.providerOpenai')} provider={providers.openai} />
+        {/* A server older than the app does not know OpenRouter. */}
+        {providers.openrouter ? (
+          <>
+            <Divider />
+            <ProviderLine label={t('provider.openrouter')} provider={providers.openrouter} noProgram />
+          </>
+        ) : null}
       </Section>
 
       <Section title={t('server.options')} rows>
@@ -100,13 +107,24 @@ function ServiceLine({ label, status }: { label: string; status: Schemas['Servic
   return <Row label={label} value={line.value} status={line.tone} detail={line.detail} />;
 }
 
-function ProviderLine({ label, provider }: { label: string; provider: Schemas['ProviderStatus'] }) {
+function ProviderLine({
+  label,
+  provider,
+  noProgram = false,
+}: {
+  label: string;
+  provider: Schemas['ProviderStatus'];
+  /** The provider is reached directly: there is no program to say installed or not. */
+  noProgram?: boolean;
+}) {
   const { t } = useTranslation();
-  const value = !provider.installed
-    ? t('server.notInstalled')
-    : provider.connected
-      ? t('server.providerConnected')
-      : t('server.installed');
+  const value = provider.connected
+    ? t('server.providerConnected')
+    : noProgram
+      ? t('provider.notConnected')
+      : provider.installed
+        ? t('server.installed')
+        : t('server.notInstalled');
   return (
     <Row
       label={label}

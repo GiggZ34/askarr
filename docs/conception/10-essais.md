@@ -440,6 +440,37 @@ séparément, ce que Sonarr applique aussitôt.
 Non essayé : le téléchargement d'un épisode sous la limite de Sonarr (aucune série sur
 ces installations).
 
+## OpenRouter
+
+Le 2026-12-04.
+
+| Question | Réponse |
+|---|---|
+| La liste des modèles se lit-elle chez le vrai OpenRouter ? | **Oui**, sans clé : 379 modèles qui savent utiliser des outils, triés par usage, avec leurs prix ; nom le plus long : 50 caractères |
+| La page de connexion est-elle celle qu'OpenRouter documente ? | **Oui** pour sa forme (`/auth?code_challenge=…&code_challenge_method=S256&key_label=Askarr`) ; elle n'a pas été ouverte |
+| Un tour complet fonctionne-t-il ? | **Oui contre un faux OpenRouter** écrit d'après sa documentation : texte au fil de l'eau, appel d'outil reçu en morceaux, résultat renvoyé, propositions, jetons additionnés, erreurs distinguées |
+| L'application suit-elle ? | **Oui sur le simulateur iOS, contre le faux OpenRouter** : la page d'OpenRouter s'ouvre, le code collé connecte, trois modèles retenus s'affichent avec leurs prix, l'un d'eux se choisit dans une discussion et répond avec une proposition |
+
+### Avec un vrai compte — 2026-12-04
+
+Avec une clé du porteur du projet, sur un serveur d'essai dont les services étaient les
+faux du développement (une douzaine de titres), deux discussions de deux messages :
+
+| Modèle | Résultat |
+|---|---|
+| `google/gemini-3-flash-preview` | **Deux réponses complètes**, en 21 s et 12 s : texte reçu au fil de l'eau, 20 puis 8 appels d'outils dont plusieurs demandés ensemble, une proposition à chaque fois ; 39 000 jetons lus, 1 200 écrits |
+| `deepseek/deepseek-v4.1-flash-1017` | **Deux réponses complètes**, en 7 s et 14 s : 6 puis 8 appels d'outils, une puis trois propositions ; 39 000 jetons lus, 2 400 écrits |
+
+- La seconde question (« dans le même esprit, mais en série ? ») a été comprise par les
+  deux modèles : ce qu'Askarr garde de la discussion lui est bien renvoyé.
+- Une clé inconnue d'OpenRouter donne `401 User not found`, rendu `provider_not_connected`.
+- Coût de l'essai : environ deux centimes de dollar.
+- Les modèles cherchent beaucoup quand le catalogue est aussi petit ; c'est le défaut
+  déjà noté pour Claude, pas un défaut du pilote.
+
+Non essayé : la connexion par code avec un vrai compte (l'essai a été fait avec une clé
+saisie) ; un modèle gratuit ; un crédit épuisé.
+
 ## Appels TMDB
 
 Tous les appels de [06-connecteurs.md](06-connecteurs.md) répondent avec le jeton de

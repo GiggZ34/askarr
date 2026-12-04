@@ -27,7 +27,7 @@ export function ModelSheet({
   onPick: (pick: ModelPick) => void;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const groups = providers.filter((provider) => provider.connected && provider.models && provider.models.length > 0);
@@ -57,7 +57,7 @@ export function ModelSheet({
                   {(group.models ?? []).map((model, index) => {
                     const checked = group.provider === chosen?.provider && model.id === chosenId;
                     const isDefault = group.provider === fallback?.provider && model.id === defaultId;
-                    const detail = isDefault ? t('models.default') : modelDetail(t, model);
+                    const detail = isDefault ? t('models.default') : modelDetail(t, model, i18n.language);
                     return (
                       <Pressable
                         key={model.id}

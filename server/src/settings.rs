@@ -32,6 +32,7 @@ pub mod secret_names {
     pub const JELLYFIN_ACCESS_TOKEN: &str = "jellyfin.access_token";
     pub const CLAUDE_API_KEY: &str = "provider.claude.api_key";
     pub const OPENAI_API_KEY: &str = "provider.openai.api_key";
+    pub const OPENROUTER_API_KEY: &str = "provider.openrouter.api_key";
 }
 
 #[derive(Debug, Error)]
@@ -301,6 +302,7 @@ impl Section for JellyfinSettings {
 pub enum ProviderId {
     Claude,
     Openai,
+    Openrouter,
 }
 
 impl ProviderId {
@@ -308,6 +310,7 @@ impl ProviderId {
         match self {
             ProviderId::Claude => "claude",
             ProviderId::Openai => "openai",
+            ProviderId::Openrouter => "openrouter",
         }
     }
 }
@@ -395,6 +398,58 @@ impl Section for OpenAiSettings {
                 "expected a model name such as gpt-6.2-sol",
             ));
         }
+        Ok(self)
+    }
+}
+
+/// The longest model name a conversation can keep.
+pub const MAX_MODEL_CHARS: usize = 64;
+/// How many of OpenRouter's models can be kept at once.
+const MAX_KEPT_MODELS: usize = 20;
+
+/// OpenRouter, reached directly with a key. It has hundreds of models: the owner keeps
+/// a few, which the app then offers.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct OpenRouterSettings {
+    /// The models kept, in the order the app shows them.
+    #[schema(example = json!(["google/gemini-2.5-flash"]))]
+    pub models: Vec<String>,
+    /// Model of the conversations that do not name one: one of `models`. Set to the
+    /// first of them when it is missing or no longer kept.
+    pub default_model: Option<String>,
+}
+
+impl Section for OpenRouterSettings {
+    const KEY: &'static str = "provider.openrouter";
+    const SECRET: Option<&'static str> = Some(secret_names::OPENROUTER_API_KEY);
+
+    fn check(mut self) -> Result<Self, SettingsError> {
+        let mut kept: Vec<String> = Vec::new();
+        for model in &self.models {
+            let model = model.trim();
+            if model.is_empty() || model.len() > MAX_MODEL_CHARS || model.contains(char::is_whitespace) {
+                return Err(SettingsError::invalid(
+                    "models",
+                    "expected model names such as google/gemini-2.5-flash",
+                ));
+            }
+            if !kept.iter().any(|known| known == model) {
+                kept.push(model.to_owned());
+            }
+        }
+        if kept.len() > MAX_KEPT_MODELS {
+            return Err(SettingsError::invalid(
+                "models",
+                format!("expected at most {MAX_KEPT_MODELS} models"),
+            ));
+        }
+        let default = self.default_model.as_deref().map(str::trim);
+        self.default_model = match default {
+            Some(model) if kept.iter().any(|known| known == model) => Some(model.to_owned()),
+            _ => kept.first().cloned(),
+        };
+        self.models = kept;
         Ok(self)
     }
 }

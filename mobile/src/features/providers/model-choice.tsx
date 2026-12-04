@@ -21,7 +21,7 @@ export function ModelChoice({
   value: string;
   onChange: (model: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const colors = useColors();
   const models = useProviderModels(provider);
   if (models.isPending) return <ActivityIndicator color={colors.muted} />;
@@ -32,7 +32,7 @@ export function ModelChoice({
   return (
     <Choice
       label={t('provider.model')}
-      options={listed.map((model) => ({ value: model.id, label: model.name, detail: modelDetail(t, model) }))}
+      options={listed.map((model) => ({ value: model.id, label: model.name, detail: modelDetail(t, model, i18n.language) }))}
       selected={findModel(listed, value)?.id}
       onSelect={onChange}
     />

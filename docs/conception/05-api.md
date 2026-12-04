@@ -98,11 +98,13 @@ son jeton.
 | `GET /connections/{radarr\|sonarr}/options` | Profils de qualité et dossiers racine avec leur espace libre, lus en direct |
 | `POST /connections/jellyfin/connect` | Corps : `url`, `username`, `password`. Authentifie auprès de Jellyfin, garde le jeton, oublie le mot de passe |
 | `DELETE /connections/jellyfin` | Ferme la session Jellyfin et efface le jeton |
-| `GET /providers/{claude\|openai}/models` | Modèles proposés par le fournisseur : `items` de `{ id, name, description, isDefault }`. Ceux d'OpenAI viennent de son programme ; ceux de Claude sont une liste fixe |
-| `POST /providers/openai/login` | Lance la connexion par code : rend `{ status: "pending", verificationUrl, userCode, expiresAt }`. Remplace une connexion en attente. Pour Claude : `422 login_not_supported` |
+| `GET /providers/{claude\|openai\|openrouter}/models` | Modèles proposés par le fournisseur : `items` de `{ id, name, description, isDefault }`. Ceux d'OpenAI viennent de son programme ; ceux de Claude sont une liste fixe ; ceux d'OpenRouter sont ceux que le propriétaire a retenus, avec `inputPricePerMillion` et `outputPricePerMillion` (dollars par million de jetons) |
+| `GET /providers/openrouter/catalogue` | Tous les modèles d'OpenRouter qui savent utiliser des outils, les plus utilisés d'abord, avec leurs prix. Pour les autres fournisseurs : la même liste que `models` |
+| `POST /providers/{openai\|openrouter}/login` | Lance la connexion : rend `{ status: "pending", verificationUrl, userCode, expiresAt }`. Pour OpenAI, `userCode` est à saisir sur la page ; pour OpenRouter il est `null` : c'est la page qui montre un code. Remplace une connexion en attente. Pour Claude : `422 login_not_supported` |
+| `POST /providers/openrouter/login/code` | Termine la connexion avec `{ code }`, le code montré par la page. `204` ; `409 login_not_waiting` sans connexion en attente ; `422 login_code_refused` si OpenRouter le refuse (la connexion reste ouverte) |
 | `GET /providers/{id}/login` | Où en est la connexion : `none` (aucune en attente, ou réussie), `pending`, `failed` avec `error` |
 | `DELETE /providers/{id}/login` | Abandonne la connexion en attente |
-| `POST /providers/openai/logout` | Déconnecte l'abonnement sur le serveur |
+| `POST /providers/{openai\|openrouter}/logout` | Déconnecte l'abonnement sur le serveur. Pour OpenRouter : oublie la clé, qui reste valable chez OpenRouter tant qu'elle n'y est pas supprimée |
 
 L'état des fournisseurs (installé, version, mode, connecté, modèle par défaut) est dans
 `GET /server/status` ; leur mode, leur clé d'API et leur modèle se règlent par
