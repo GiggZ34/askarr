@@ -68,6 +68,13 @@ pub struct SearchParams {
     page: Option<u32>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ShelfParams {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    page: Option<u32>,
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AdditionRequest {
@@ -209,6 +216,11 @@ pub async fn search(
     }
 
     let found = state.catalog.search(text, scope, page).await?;
+    Ok(Json(with_library(&state, found).await?))
+}
+
+/// Gives each title of a page its state in the library and its fiche.
+async fn with_library(state: &AppState, found: catalog::SearchPage) -> ApiResult<SearchResults> {
     let references: Vec<TitleRef> = found
         .items
         .iter()
@@ -225,7 +237,7 @@ pub async fn search(
         .map(|info| (info.media_type, info.tmdb_id))
         .collect();
     let mut fiches = state.fiches.summaries(&keys).await?;
-    Ok(Json(SearchResults {
+    Ok(SearchResults {
         items: found
             .items
             .into_iter()
@@ -238,7 +250,57 @@ pub async fn search(
             .collect(),
         page: found.page,
         total_pages: found.total_pages,
-    }))
+    })
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/titles/shelves/{shelf}", tag = "titles",
+    description = "A ready-made list of TMDB titles, to browse without searching. Each title carries its state in the library.",
+    params(
+        ("shelf" = String, Path, description = "`trending` (this week), `popular` or `upcoming` (films about to be released in the country of the TMDB settings)"),
+        ("type" = Option<String>, Query, description = "`movie` or `tv`. Optional for `trending` (both when absent), required for `popular`; `upcoming` only has films"),
+        ("page" = Option<u32>, Query, description = "From 1; 20 titles per page"),
+    ),
+    responses(
+        (status = 200, body = SearchResults),
+        (status = 400, body = ErrorBody, description = "`validation_failed`"),
+        (status = 404, body = ErrorBody, description = "Unknown shelf"),
+        (status = 422, body = ErrorBody, description = "`setting_missing`: no TMDB key"),
+        (status = 502, body = ErrorBody, description = "`tmdb_unreachable`, `tmdb_unauthorized`, …"),
+    )
+)]
+pub async fn shelf(
+    State(state): State<AppState>,
+    _device: CurrentDevice,
+    Path(shelf): Path<String>,
+    params: Result<Query<ShelfParams>, QueryRejection>,
+) -> ApiResult<Json<SearchResults>> {
+    let params = query(params)?;
+    let scope = match params.kind.as_deref() {
+        None | Some("") => None,
+        Some(raw) => {
+            Some(MediaType::parse(raw).ok_or_else(|| ApiError::validation("type", "expected movie or tv"))?)
+        }
+    };
+    let shelf = match (shelf.as_str(), scope) {
+        ("trending", scope) => catalog::Shelf::Trending(scope),
+        ("popular", Some(media_type)) => catalog::Shelf::Popular(media_type),
+        ("popular", None) => return Err(ApiError::validation("type", "required: movie or tv")),
+        ("upcoming", None | Some(MediaType::Movie)) => catalog::Shelf::UpcomingMovies,
+        ("upcoming", Some(MediaType::Tv)) => {
+            return Err(ApiError::validation("type", "this shelf only has films"));
+        }
+        _ => return Err(ApiError::not_found("Shelf")),
+    };
+    let page = params.page.unwrap_or(1);
+    if !(1..=catalog::MAX_PAGE).contains(&page) {
+        return Err(ApiError::validation(
+            "page",
+            format!("expected 1 to {}", catalog::MAX_PAGE),
+        ));
+    }
+    let found = state.catalog.shelf(shelf, page).await?;
+    Ok(Json(with_library(&state, found).await?))
 }
 
 #[utoipa::path(

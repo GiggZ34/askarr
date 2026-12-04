@@ -156,6 +156,17 @@ pub struct Criteria {
     pub sort: Sort,
 }
 
+/// A ready-made list of titles, to browse without searching.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shelf {
+    /// What many people watch this week: films, series, or both.
+    Trending(Option<MediaType>),
+    /// The most popular films, or series.
+    Popular(MediaType),
+    /// Films about to be released, or just released, in the country of the settings.
+    UpcomingMovies,
+}
+
 /// Genre names are also matched in this language, whatever the settings say.
 const ENGLISH: &str = "en-US";
 const JAPAN: &str = "JP";
@@ -274,6 +285,53 @@ impl Catalog {
             Ok(page_of(response, media_type, names))
         })
         .await
+    }
+
+    /// One of the ready-made lists.
+    pub async fn shelf(&self, shelf: Shelf, page: u32) -> Result<SearchPage, CatalogError> {
+        match shelf {
+            Shelf::Popular(media_type) => self.discover(media_type, &Criteria::default(), page).await,
+            Shelf::Trending(scope) => {
+                let (client, language) = self.client().await?;
+                let key = format!(
+                    "trending|{}|{language}|{page}",
+                    scope.map_or("all", MediaType::as_str)
+                );
+                self.cached(&key, Duration::hours(SEARCH_TTL_HOURS), || async {
+                    let response = client.trending(scope, page, &language).await?;
+                    let mut genres = HashMap::new();
+                    for media_type in [MediaType::Movie, MediaType::Tv] {
+                        if scope.is_none_or(|s| s == media_type) {
+                            genres.insert(
+                                media_type,
+                                self.genre_names(&client, media_type, &language).await?,
+                            );
+                        }
+                    }
+                    Ok(SearchPage {
+                        items: response
+                            .results
+                            .into_iter()
+                            .filter_map(|result| search_item(result, scope, &genres))
+                            .collect(),
+                        page: response.page,
+                        total_pages: response.total_pages.min(MAX_PAGE),
+                    })
+                })
+                .await
+            }
+            Shelf::UpcomingMovies => {
+                let (client, language) = self.client().await?;
+                let region = self.settings.load::<TmdbSettings>().await?.region;
+                let names = self.genre_names(&client, MediaType::Movie, &language).await?;
+                let key = format!("upcoming|{region}|{language}|{page}");
+                self.cached(&key, Duration::hours(SEARCH_TTL_HOURS), || async {
+                    let response = client.upcoming(page, &language, &region).await?;
+                    Ok(page_of(response, MediaType::Movie, names))
+                })
+                .await
+            }
+        }
     }
 
     /// Titles TMDB relates to one title.

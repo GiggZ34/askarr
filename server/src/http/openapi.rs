@@ -34,6 +34,7 @@ use super::{
         settings::jellyfin_disconnect,
         status::server_status,
         titles::search,
+        titles::shelf,
         titles::title_detail,
         titles::add_title,
         titles::list_additions,

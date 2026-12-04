@@ -50,6 +50,81 @@ fn only(response: &Response) -> &Value {
     &items[0]
 }
 
+async fn shelf(app: &TestApp, token: &str, shelf: &str) -> Response {
+    app.get(&format!("/api/v1/titles/shelves/{shelf}"), token).await
+}
+
+fn ids(response: &Response) -> Vec<i64> {
+    items(response)
+        .iter()
+        .filter_map(|title| title["tmdbId"].as_i64())
+        .collect()
+}
+
+#[tokio::test]
+async fn shelves_list_titles_to_browse_with_their_library_state() {
+    let (app, token) = ready().await;
+
+    // What is watched this week, films and series together; the person TMDB lists
+    // among them is left out.
+    let trending = shelf(&app, &token, "trending").await;
+    let listed = items(&trending);
+    assert_eq!(listed.len(), 11, "{}", trending.text);
+    assert!(listed.iter().any(|title| title["mediaType"] == "movie"));
+    assert!(listed.iter().any(|title| title["mediaType"] == "tv"));
+    // Each title says whether it is already in the library.
+    let seeded = listed
+        .iter()
+        .find(|title| title["tmdbId"] == SEEDED_SERIES)
+        .expect("the series of the library");
+    assert_eq!(seeded["library"]["status"], "available");
+    let matrix = listed
+        .iter()
+        .find(|title| title["tmdbId"] == MATRIX)
+        .expect("Matrix");
+    assert_eq!(matrix["library"]["status"], "absent");
+    assert!(matrix["posterUrl"].is_string());
+
+    // One kind only.
+    let series = shelf(&app, &token, "trending?type=tv").await;
+    assert!(items(&series).iter().all(|title| title["mediaType"] == "tv"));
+    assert_eq!(items(&series).len(), 6);
+
+    // The most popular of a kind, which has to be named.
+    let films = shelf(&app, &token, "popular?type=movie").await;
+    assert_eq!(items(&films).len(), 5);
+    assert!(items(&films).iter().all(|title| title["mediaType"] == "movie"));
+    let unnamed = shelf(&app, &token, "popular").await;
+    assert_eq!(unnamed.status, StatusCode::BAD_REQUEST);
+    assert_eq!(unnamed.body["error"]["code"], "validation_failed");
+
+    // Films about to be released: there are no series on this shelf.
+    let upcoming = shelf(&app, &token, "upcoming").await;
+    assert_eq!(ids(&upcoming), [496_243, SEEDED_MOVIE.into(), 27_205]);
+    assert_eq!(ids(&shelf(&app, &token, "upcoming?type=movie").await).len(), 3);
+    let no_series = shelf(&app, &token, "upcoming?type=tv").await;
+    assert_eq!(no_series.status, StatusCode::BAD_REQUEST);
+
+    assert_eq!(shelf(&app, &token, "best").await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        shelf(&app, &token, "trending?page=0").await.status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        shelf(&app, &token, "trending?type=book").await.status,
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[tokio::test]
+async fn a_shelf_is_read_once_from_tmdb_then_kept_a_while() {
+    let (app, token) = ready().await;
+    shelf(&app, &token, "trending").await;
+    let after_first = app.fakes.tmdb.requests();
+    shelf(&app, &token, "trending").await;
+    assert_eq!(app.fakes.tmdb.requests(), after_first);
+}
+
 #[tokio::test]
 async fn search_gives_titles_with_their_library_state() {
     let (app, token) = ready().await;

@@ -38,6 +38,8 @@ const ANSWER_REFRESH_MS = 2_000;
 const LOGIN_REFRESH_MS = 2_000;
 /** The models of a provider change with its versions, not within a session. */
 const MODELS_FRESH_MS = 10 * 60_000;
+/** These lists change by the day: they are not asked again at each visit of the tab. */
+const SHELF_FRESH_MS = 10 * 60_000;
 
 export const conversationKeys = {
   all: ['conversations'] as const,
@@ -55,6 +57,8 @@ const keys = {
   options: (service: ArrService) => ['options', service] as const,
   titles: ['titles'] as const,
   search: (query: string, scope: SearchScope) => ['titles', 'search', query, scope] as const,
+  shelves: ['titles', 'shelf'] as const,
+  shelf: (shelf: string, type: string | undefined) => ['titles', 'shelf', shelf, type ?? 'all'] as const,
   title: (mediaType: Schemas['MediaType'], tmdbId: number) => ['titles', 'detail', mediaType, tmdbId] as const,
   additions: ['additions'] as const,
   fiche: (id: string) => ['fiches', 'one', id] as const,
@@ -318,6 +322,32 @@ export function useRevokeDevice() {
 export function useCreatePairingCode() {
   const call = useApiCall();
   return useMutation({ mutationFn: () => call((api) => api.POST('/api/v1/pairing/codes')) });
+}
+
+/** A ready-made list of titles: this week's, the most popular, the films about to be released. */
+export type TitleShelf = 'trending' | 'popular' | 'upcoming';
+
+/** One of the ready-made lists, page after page. */
+export function useTitleShelf(shelf: TitleShelf, type: Schemas['MediaType'] | undefined) {
+  const call = useApiCall();
+  return useInfiniteQuery({
+    queryKey: keys.shelf(shelf, type),
+    queryFn: ({ pageParam }) =>
+      call((api) =>
+        api.GET('/api/v1/titles/shelves/{shelf}', { params: { path: { shelf }, query: { type, page: pageParam } } }),
+      ),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
+    staleTime: SHELF_FRESH_MS,
+    refetchInterval: (current) =>
+      current.state.data?.pages.some((page) => page.items.some(isMoving)) ? MOVING_REFRESH_MS : false,
+  });
+}
+
+/** Reads every shelf of the Search tab again. */
+export function useRefreshTitleShelves() {
+  const queryClient = useQueryClient();
+  return useCallback(() => queryClient.refetchQueries({ queryKey: keys.shelves }), [queryClient]);
 }
 
 /** TMDB search, page after page. Nothing is asked while `query` is empty. */

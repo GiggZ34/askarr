@@ -433,6 +433,33 @@ impl TmdbClient {
         self.read(&path, &params).await
     }
 
+    /// What many people watch this week: films, series, or both when `scope` is `None`.
+    pub async fn trending(
+        &self,
+        scope: Option<MediaType>,
+        page: u32,
+        language: &str,
+    ) -> Result<SearchResponse, ConnectorError> {
+        let path = format!("/trending/{}/week", scope.map_or("all", MediaType::as_str));
+        let page = page.to_string();
+        self.read(&path, &[("page", &page), ("language", language)]).await
+    }
+
+    /// Films about to reach the cinemas of a country, or just out there.
+    pub async fn upcoming(
+        &self,
+        page: u32,
+        language: &str,
+        region: &str,
+    ) -> Result<SearchResponse, ConnectorError> {
+        let page = page.to_string();
+        self.read(
+            "/movie/upcoming",
+            &[("page", &page), ("language", language), ("region", region)],
+        )
+        .await
+    }
+
     /// Titles TMDB relates to one title: those that look like it, or those its viewers
     /// also liked.
     pub async fn related(

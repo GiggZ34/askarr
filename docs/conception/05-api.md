@@ -156,6 +156,7 @@ secret.
 | Méthode et chemin | Rôle |
 |---|---|
 | `GET /titles/search?q=&type=&page=` | Recherche TMDB à la main. Chaque résultat porte son état en bibliothèque et sa fiche éventuelle |
+| `GET /titles/shelves/{trending\|popular\|upcoming}?type=&page=` | Listes toutes faites de l'onglet Recherche, dans la même forme que la recherche : `trending` (la semaine ; films et séries mêlés sans `type`), `popular` (`type` obligatoire), `upcoming` (films qui sortent bientôt dans le pays des réglages TMDB ; pas de séries) |
 | `GET /titles/{mediaType}/{tmdbId}` | Détail d'un titre, état, fiche |
 | `POST /library/additions` | Ajout à la main. Corps : `mediaType`, `tmdbId` |
 | `GET /library/additions?page=` | Journal des ajouts |
