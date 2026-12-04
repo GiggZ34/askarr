@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::json;
 use thiserror::Error;
 
+use super::{MAX_ANSWER_BYTES, decode_json};
 use crate::config::RagProvider;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -134,10 +135,9 @@ impl Embedder {
             }
             status => return Err(EmbedError::Invalid(format!("HTTP {}", status.as_u16()))),
         }
-        let mut answer: Answer = response
-            .json()
+        let mut answer: Answer = decode_json(response, MAX_ANSWER_BYTES)
             .await
-            .map_err(|error| EmbedError::Invalid(error.without_url().to_string()))?;
+            .map_err(EmbedError::Invalid)?;
         if answer.data.len() != texts.len() {
             return Err(EmbedError::Invalid(format!(
                 "{} vectors for {} texts",

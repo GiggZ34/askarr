@@ -18,7 +18,9 @@ directement sur Internet ; le README le dit.
 
 | Menace | Réponse |
 |---|---|
-| Le modèle se trompe ou hallucine un titre | Un titre proposé doit avoir été renvoyé par un outil ; le serveur le vérifie |
+| Le modèle se trompe ou hallucine un titre | Un titre proposé doit avoir été renvoyé par un outil ; le serveur le vérifie. Cela écarte un titre inventé, pas un titre réel mal choisi : la personne confirme chaque ajout |
+| Une réponse de l'API reste dans un cache en chemin | Toutes les réponses portent `Cache-Control: no-store` |
+| Un service compromis répond sans fin | Les réponses des services sont lues jusqu'à 64 Mo, pas au-delà |
 | Un texte piégé (résumé TMDB, avis, titre) donne des ordres au modèle | Le modèle n'a aucun outil d'ajout ; 5 propositions au plus, contrôlées par le serveur ; rien ne s'ajoute sans clic |
 | Le modèle tente d'utiliser un terminal ou de lire des fichiers | Outils d'origine retirés (`--tools ""`) ; aucun réglage hérité de la machine ; tout appel non prévu est refusé |
 | Quelqu'un du réseau appelle le serveur | Toute route utile exige le jeton d'un appareil appairé |

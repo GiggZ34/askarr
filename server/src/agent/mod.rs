@@ -1036,7 +1036,7 @@ impl Agent {
         message_id: &str,
     ) {
         let started = Instant::now();
-        let program = tokio::spawn(async move {
+        let mut program = tokio::spawn(async move {
             backend.run_turn(input, agent_events.clone()).await;
             let _ = agent_events.send(AgentEvent::Ended);
         });
@@ -1047,6 +1047,8 @@ impl Agent {
         let mut session = None;
         let outcome = loop {
             tokio::select! {
+                // In this order: what the program said is read before its end is noticed.
+                biased;
                 event = agent_inbox.recv() => match event {
                     Some(AgentEvent::Tool(event)) => {
                         let _ = out.send(event.into());
@@ -1065,6 +1067,14 @@ impl Agent {
                     Some(AgentEvent::Ended) | None => break Outcome::Failed(AgentErrorCode::ProviderUnavailable),
                 },
                 () = stop.notified() => break Outcome::Cancelled,
+                // The driver stopped without a word, a panic included: the turn fails
+                // now instead of waiting for its time limit.
+                ended = &mut program => {
+                    if let Err(error) = ended {
+                        tracing::error!(%error, "the driver of the agent program stopped");
+                    }
+                    break Outcome::Failed(AgentErrorCode::ProviderUnavailable);
+                }
                 () = &mut deadline => break Outcome::Failed(AgentErrorCode::TurnLimitReached),
             }
         };

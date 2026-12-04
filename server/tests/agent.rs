@@ -8,11 +8,11 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use askarr::{
     agent::{
-        AgentErrorCode,
+        AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, TurnInput,
         fake::{FakeBackend, Scenario, Step},
     },
     devfakes,
-    settings::Language,
+    settings::{Language, ProviderId, ProviderMode},
     store::entities::proposal,
     tools::{self, Turn},
 };
@@ -483,6 +483,75 @@ async fn the_daily_limit_refuses_a_message_before_any_turn() {
     assert_eq!(second.body["error"]["code"], "daily_limit_reached");
     let messages = detail(&app, &token, &conversation).await["messages"].clone();
     assert_eq!(messages.as_array().map(Vec::len), Some(2));
+}
+
+#[tokio::test]
+async fn two_messages_sent_together_cannot_both_take_the_last_place() {
+    let (app, token) = ready(vec![Step::Text("Oui.".into())]).await;
+    let limited = app
+        .patch(
+            "/api/v1/settings/general",
+            &token,
+            json!({ "dailyMessageLimit": 1 }),
+        )
+        .await;
+    assert_eq!(limited.status, StatusCode::OK, "{}", limited.text);
+    let (one, other) = (
+        new_conversation(&app, &token).await,
+        new_conversation(&app, &token).await,
+    );
+
+    let (first, second) = tokio::join!(
+        say(&app, &token, &one, "bonjour"),
+        say(&app, &token, &other, "bonjour")
+    );
+    let mut statuses = [first.status, second.status];
+    statuses.sort();
+    assert_eq!(statuses, [StatusCode::OK, StatusCode::TOO_MANY_REQUESTS]);
+}
+
+/// A provider whose program falls over in the middle of a turn.
+struct Panics;
+
+#[async_trait::async_trait]
+impl AgentBackend for Panics {
+    fn id(&self) -> ProviderId {
+        ProviderId::Claude
+    }
+
+    async fn default_model(&self) -> String {
+        "panics".into()
+    }
+
+    async fn status(&self) -> BackendStatus {
+        BackendStatus {
+            installed: true,
+            connected: true,
+            mode: ProviderMode::Subscription,
+        }
+    }
+
+    async fn run_turn(&self, _input: TurnInput, _events: tokio::sync::mpsc::UnboundedSender<AgentEvent>) {
+        panic!("the provider fell over (expected by the test)");
+    }
+}
+
+#[tokio::test]
+async fn a_turn_that_panics_frees_its_conversation() {
+    let (app, token) = ready(vec![]).await;
+    app.state.agent.register(Arc::new(Panics));
+    let conversation = new_conversation(&app, &token).await;
+
+    // The turn fails at once, not at the end of its time limit.
+    let started = std::time::Instant::now();
+    let first = events(&say(&app, &token, &conversation, "bonjour").await);
+    assert!(started.elapsed() < Duration::from_secs(10));
+    let (name, data) = first.last().expect("an event");
+    assert_eq!(name, "message.failed");
+    assert_eq!(data["code"], "provider_unavailable");
+    // Not "a turn is in progress": the conversation takes another message.
+    let second = say(&app, &token, &conversation, "encore").await;
+    assert_eq!(second.status, StatusCode::OK, "{}", second.text);
 }
 
 #[tokio::test]
