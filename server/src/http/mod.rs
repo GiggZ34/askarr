@@ -7,6 +7,7 @@ pub mod jellyfin;
 pub mod library;
 pub mod openapi;
 pub mod pairing;
+pub mod profiles;
 pub mod proposals;
 pub mod providers;
 pub mod reviews;
@@ -59,23 +60,17 @@ pub fn router(state: AppState) -> Router {
     let public = Router::new()
         .route("/server", get(pairing::server_info))
         .route("/health", get(pairing::health))
-        .route("/pairing", post(pairing::pair));
+        .route("/pairing", post(pairing::pair))
+        .route("/session/jellyfin", post(profiles::jellyfin_session));
 
-    let protected = Router::new()
+    // The account: connections, models, pairing codes and profiles are the owner's.
+    let owner = Router::new()
         .route("/pairing/codes", post(pairing::create_code))
-        .route("/devices", get(pairing::list_devices))
-        .route(
-            "/devices/{id}",
-            patch(pairing::rename_device).delete(pairing::revoke_device),
-        )
-        .route("/settings", get(settings::get_settings))
         .route("/settings/{section}", patch(settings::patch_section))
         .route("/connections/{service}/test", post(settings::test_connection))
         .route("/connections/{service}/options", get(settings::arr_options))
         .route("/connections/jellyfin/connect", post(settings::jellyfin_connect))
         .route("/connections/jellyfin", delete(settings::jellyfin_disconnect))
-        .route("/server/status", get(status::server_status))
-        .route("/providers/{provider}/models", get(providers::models))
         .route("/providers/{provider}/catalogue", get(providers::catalogue))
         .route("/providers/{provider}/login/code", post(providers::finish_login))
         .route(
@@ -85,6 +80,22 @@ pub fn router(state: AppState) -> Router {
                 .delete(providers::cancel_login),
         )
         .route("/providers/{provider}/logout", post(providers::logout))
+        .route("/rag/reindex", post(reviews::reindex))
+        .route("/profiles", get(profiles::list_profiles))
+        .route("/profiles/{id}", delete(profiles::remove_profile))
+        .route("/profiles/{id}/restore", post(profiles::restore_profile))
+        .route_layer(from_fn(extract::require_owner));
+
+    let protected = Router::new()
+        .route("/me", get(profiles::me))
+        .route("/devices", get(pairing::list_devices))
+        .route(
+            "/devices/{id}",
+            patch(pairing::rename_device).delete(pairing::revoke_device),
+        )
+        .route("/settings", get(settings::get_settings))
+        .route("/server/status", get(status::server_status))
+        .route("/providers/{provider}/models", get(providers::models))
         .route("/titles/search", get(titles::search))
         .route("/titles/shelves/{shelf}", get(titles::shelf))
         .route("/titles/{media_type}/{tmdb_id}", get(titles::title_detail))
@@ -101,7 +112,6 @@ pub fn router(state: AppState) -> Router {
         .route("/library", get(library::list_library))
         .route("/sharing", get(library::sharing))
         .route("/jellyfin/sync", post(jellyfin::sync))
-        .route("/rag/reindex", post(reviews::reindex))
         .route(
             "/library/additions",
             get(titles::list_additions).post(titles::add_title),
@@ -119,6 +129,8 @@ pub fn router(state: AppState) -> Router {
         .route("/proposals/{id}", get(proposals::get_proposal))
         .route("/proposals/{id}/confirm", post(proposals::confirm_proposal))
         .route("/proposals/{id}/dismiss", post(proposals::dismiss_proposal))
+        .merge(owner)
+        // Added last, so that it runs first: the owner check reads what it sets.
         .route_layer(from_fn_with_state(state.clone(), extract::require_device));
 
     Router::new()

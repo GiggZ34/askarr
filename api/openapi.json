@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Askarr API",
-    "description": "API between the Askarr app and its server. Every route except `/server`, `/health` and `POST /pairing` needs a device token.",
+    "description": "API between the Askarr app and its server. Every route except `/server`, `/health`, `POST /pairing` and `POST /session/jellyfin` needs a device token. A token belongs to a profile: the owner's holds the account, a member's only reaches their own records and conversations.",
     "license": {
       "name": "MIT"
     },
@@ -34,7 +34,7 @@
         "tags": [
           "settings"
         ],
-        "description": "Signs in to Jellyfin, keeps the access token and forgets the password.",
+        "description": "Signs in to Jellyfin, keeps the access token and forgets the password. The account becomes the owner's: their watch history comes from it, and the other people of the installation sign in to Askarr with their own account of this Jellyfin.",
         "operationId": "jellyfin_connect",
         "requestBody": {
           "content": {
@@ -387,7 +387,16 @@
           }
         ],
         "responses": {
-          "204": {}
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -430,6 +439,16 @@
           },
           "400": {
             "description": "`validation_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`provider_reserved`: the provider runs on the owner's subscription",
             "content": {
               "application/json": {
                 "schema": {
@@ -485,6 +504,7 @@
         "tags": [
           "pairing"
         ],
+        "description": "The devices that still work: all of them for the owner, their own for a member.",
         "operationId": "list_devices",
         "responses": {
           "200": {
@@ -513,7 +533,7 @@
         "tags": [
           "pairing"
         ],
-        "description": "Revokes a device. Its token stops working at once.",
+        "description": "Revokes a device. Its token stops working at once. A member can only revoke their own.",
         "operationId": "revoke_device",
         "parameters": [
           {
@@ -542,6 +562,7 @@
         "tags": [
           "pairing"
         ],
+        "description": "Renames a device. A member can only rename their own.",
         "operationId": "rename_device",
         "parameters": [
           {
@@ -767,7 +788,7 @@
         "tags": [
           "fiches"
         ],
-        "description": "Imports the watch history from Jellyfin now: what was watched there becomes records without a rating. Ratings and reviews are never touched. Waits for the import to end.",
+        "description": "Imports the watch history of the profile from its Jellyfin account now: what was watched there becomes records without a rating. Ratings and reviews are never touched. Waits for the import to end.",
         "operationId": "sync",
         "responses": {
           "200": {
@@ -1000,12 +1021,41 @@
         }
       }
     },
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "The profile and the device of the request. The owner's profile holds the account: connections, models, devices and profiles.",
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pairing": {
       "post": {
         "tags": [
           "pairing"
         ],
-        "description": "Exchanges a one-time pairing code for a device token.",
+        "description": "Exchanges a one-time pairing code for a device token. The device is one of the owner's.",
         "operationId": "pair",
         "requestBody": {
           "content": {
@@ -1058,7 +1108,7 @@
         "tags": [
           "pairing"
         ],
-        "description": "Creates a code to pair another device. Valid 10 minutes, once.",
+        "description": "Creates a code to pair another device of the owner. Valid 10 minutes, once. Owner only.",
         "operationId": "create_code",
         "responses": {
           "200": {
@@ -1071,6 +1121,138 @@
             }
           },
           "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`owner_only`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/profiles": {
+      "get": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "The people of the installation, the owner first. Removed profiles are included. Owner only.",
+        "operationId": "list_profiles",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileList"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`owner_only`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/profiles/{id}": {
+      "delete": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "Removes a member: their devices stop working at once and their Jellyfin account cannot sign in. Their records and conversations are kept. Owner only.",
+        "operationId": "remove_profile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "400": {
+            "description": "`validation_failed`: the owner's profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`owner_only`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/profiles/{id}/restore": {
+      "post": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "Lets a removed member sign in again. Owner only.",
+        "operationId": "restore_profile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "description": "`owner_only`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1697,6 +1879,89 @@
         }
       }
     },
+    "/api/v1/session/jellyfin": {
+      "post": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "Signs a person in with their account of the installation's Jellyfin, and gives their phone a device token. The first sign-in creates their profile. The password is only sent on to Jellyfin. The owner pairs with a code instead.",
+        "operationId": "jellyfin_session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JellyfinSessionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`owner_uses_pairing_code` (this Jellyfin account is the owner's) or `profile_removed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`setting_missing`: the owner has not connected Jellyfin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_attempts`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`jellyfin_unauthorized` (wrong name or password), `jellyfin_unreachable`, …",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
     "/api/v1/settings": {
       "get": {
         "tags": [
@@ -2227,11 +2492,16 @@
         "required": [
           "id",
           "title",
+          "addedBy",
           "service",
           "outcome",
           "createdAt"
         ],
         "properties": {
+          "addedBy": {
+            "type": "string",
+            "description": "Name of the profile that asked for it. Empty: an owner without a Jellyfin account."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -2617,7 +2887,9 @@
           "appVersion",
           "createdAt",
           "lastSeenAt",
-          "current"
+          "current",
+          "profileId",
+          "profileName"
         ],
         "properties": {
           "appVersion": {
@@ -2643,6 +2915,13 @@
           },
           "platform": {
             "type": "string"
+          },
+          "profileId": {
+            "type": "string"
+          },
+          "profileName": {
+            "type": "string",
+            "description": "Name of its profile. Empty: an owner without a Jellyfin account."
           }
         }
       },
@@ -2967,6 +3246,38 @@
         },
         "additionalProperties": false
       },
+      "JellyfinSessionBody": {
+        "type": "object",
+        "required": [
+          "username",
+          "password",
+          "deviceName",
+          "platform",
+          "appVersion"
+        ],
+        "properties": {
+          "appVersion": {
+            "type": "string",
+            "example": "1.0.0"
+          },
+          "deviceName": {
+            "type": "string",
+            "example": "iPhone"
+          },
+          "password": {
+            "type": "string",
+            "description": "Sent on to Jellyfin and forgotten."
+          },
+          "platform": {
+            "$ref": "#/components/schemas/Platform"
+          },
+          "username": {
+            "type": "string",
+            "description": "Name of the person's account in the Jellyfin of the installation."
+          }
+        },
+        "additionalProperties": false
+      },
       "JellyfinSettings": {
         "type": "object",
         "description": "Jellyfin is connected through `POST /connections/jellyfin/connect`; only the sync\ninterval is edited through `PATCH`.",
@@ -3237,6 +3548,22 @@
               "null"
             ],
             "description": "`pending`: the page of the provider where the owner signs in."
+          }
+        }
+      },
+      "Me": {
+        "type": "object",
+        "description": "The device making the request and the profile it belongs to.",
+        "required": [
+          "profile",
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/Device"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/Profile"
           }
         }
       },
@@ -3583,6 +3910,71 @@
           "android"
         ]
       },
+      "Profile": {
+        "type": "object",
+        "description": "A profile, as the app shows it.",
+        "required": [
+          "id",
+          "name",
+          "role",
+          "removed",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the Jellyfin account. Empty: an owner who linked none."
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "Removed by the owner: it cannot sign in until restored."
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        }
+      },
+      "ProfileEntry": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Profile"
+          },
+          {
+            "type": "object",
+            "required": [
+              "devices"
+            ],
+            "properties": {
+              "devices": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        ],
+        "description": "A profile and how many of its devices still work."
+      },
+      "ProfileList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileEntry"
+            }
+          }
+        }
+      },
       "Proposal": {
         "type": "object",
         "description": "A proposal as the app shows it, with the present state of its title.",
@@ -3909,6 +4301,13 @@
         },
         "additionalProperties": false
       },
+      "Role": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "member"
+        ]
+      },
       "RootFolderOption": {
         "type": "object",
         "required": [
@@ -4169,6 +4568,30 @@
           },
           "tmdb": {
             "$ref": "#/components/schemas/ServiceStatus"
+          }
+        }
+      },
+      "SessionResponse": {
+        "type": "object",
+        "required": [
+          "profile",
+          "device",
+          "token",
+          "server"
+        ],
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/Device"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/Profile"
+          },
+          "server": {
+            "$ref": "#/components/schemas/PairedServer"
+          },
+          "token": {
+            "type": "string",
+            "description": "Device token. Returned once; store it in the system keychain."
           }
         }
       },
@@ -4998,7 +5421,7 @@
   "tags": [
     {
       "name": "pairing",
-      "description": "Server identity, pairing and devices"
+      "description": "Server identity, pairing, signing in, devices and profiles"
     },
     {
       "name": "settings",

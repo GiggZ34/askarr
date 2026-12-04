@@ -17,6 +17,15 @@ pub struct PublicInfo {
     pub server_name: String,
 }
 
+/// The device id Askarr gives Jellyfin for a member: one per account. Jellyfin closes
+/// the other sessions of a device when someone signs in on it, so the owner and each
+/// member need their own.
+pub fn member_device_id(server_id: &str, username: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let account = hex::encode(Sha256::digest(username.trim().to_lowercase().as_bytes()));
+    format!("{server_id}-{}", &account[..12])
+}
+
 #[derive(Debug, Clone)]
 pub struct SignedIn {
     pub access_token: String,

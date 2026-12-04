@@ -13,7 +13,7 @@ use utoipa::ToSchema;
 
 use super::{
     UserAction,
-    extract::{ApiJson, CurrentDevice},
+    extract::{ApiJson, CurrentDevice, CurrentProfile},
 };
 use crate::{
     additions,
@@ -137,6 +137,8 @@ pub enum AdditionOutcome {
 pub struct Addition {
     pub id: String,
     pub title: Title,
+    /// Name of the profile that asked for it. Empty: an owner without a Jellyfin account.
+    pub added_by: String,
     /// `radarr` or `sonarr`.
     pub service: String,
     pub outcome: AdditionOutcome,
@@ -229,7 +231,7 @@ fn reference(details: &TitleDetails) -> TitleRef {
 )]
 pub async fn search(
     State(state): State<AppState>,
-    _device: CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     params: Result<Query<SearchParams>, QueryRejection>,
 ) -> ApiResult<Json<SearchResults>> {
     let params = query(params)?;
@@ -259,7 +261,7 @@ pub async fn search(
 
     let found = state.catalog.search(text, scope, page).await?;
     Ok(Json(
-        with_library(&state, downloadable(&state, found).await).await?,
+        with_library(&state, &profile.id, downloadable(&state, found).await).await?,
     ))
 }
 
@@ -289,7 +291,11 @@ async fn downloadable(state: &AppState, mut found: catalog::SearchPage) -> catal
 }
 
 /// Gives each title of a page its state in the library and its fiche.
-async fn with_library(state: &AppState, found: catalog::SearchPage) -> ApiResult<SearchResults> {
+async fn with_library(
+    state: &AppState,
+    profile_id: &str,
+    found: catalog::SearchPage,
+) -> ApiResult<SearchResults> {
     let references: Vec<TitleRef> = found
         .items
         .iter()
@@ -305,7 +311,7 @@ async fn with_library(state: &AppState, found: catalog::SearchPage) -> ApiResult
         .iter()
         .map(|info| (info.media_type, info.tmdb_id))
         .collect();
-    let mut fiches = state.fiches.summaries(&keys).await?;
+    let mut fiches = state.fiches.summaries(profile_id, &keys).await?;
     Ok(SearchResults {
         items: found
             .items
@@ -340,7 +346,7 @@ async fn with_library(state: &AppState, found: catalog::SearchPage) -> ApiResult
 )]
 pub async fn shelf(
     State(state): State<AppState>,
-    _device: CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     Path(shelf): Path<String>,
     params: Result<Query<ShelfParams>, QueryRejection>,
 ) -> ApiResult<Json<SearchResults>> {
@@ -374,7 +380,7 @@ pub async fn shelf(
         catalog::Shelf::UpcomingMovies => found,
         _ => downloadable(&state, found).await,
     };
-    Ok(Json(with_library(&state, found).await?))
+    Ok(Json(with_library(&state, &profile.id, found).await?))
 }
 
 #[utoipa::path(
@@ -393,7 +399,7 @@ pub async fn shelf(
 )]
 pub async fn title_detail(
     State(state): State<AppState>,
-    _device: CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     Path((media_type, tmdb_id)): Path<(String, String)>,
 ) -> ApiResult<Json<TitleDetail>> {
     let media_type = MediaType::parse(&media_type).ok_or_else(|| ApiError::not_found("Title"))?;
@@ -405,7 +411,7 @@ pub async fn title_detail(
     let details = state.catalog.details(media_type, tmdb_id).await?;
     let library = state.library.state(reference(&details)).await;
     let key = (media_type, tmdb_id);
-    let fiche = state.fiches.summaries(&[key]).await?.remove(&key);
+    let fiche = state.fiches.summaries(&profile.id, &[key]).await?.remove(&key);
     Ok(Json(TitleDetail {
         title: Title {
             info: details.info,
@@ -442,6 +448,7 @@ pub async fn title_detail(
 pub async fn add_title(
     State(state): State<AppState>,
     CurrentDevice(device): CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     ApiJson(body): ApiJson<AdditionRequest>,
 ) -> ApiResult<(StatusCode, Json<Addition>)> {
     if body.tmdb_id <= 0 {
@@ -460,7 +467,7 @@ pub async fn add_title(
             let row = state.catalog.remember(&details).await?;
             let entry = state
                 .additions
-                .record(&row.id, None, service, Ok(added.service_id))
+                .record(&profile.id, &row.id, None, service, Ok(added.service_id))
                 .await?;
             tracing::info!(
                 service = service.as_str(),
@@ -479,6 +486,7 @@ pub async fn add_title(
                         library,
                         fiche: None,
                     },
+                    profile.name.clone(),
                 )),
             ))
         }
@@ -487,7 +495,7 @@ pub async fn add_title(
             let row = state.catalog.remember(&details).await?;
             state
                 .additions
-                .record(&row.id, None, service, Err(&error.code()))
+                .record(&profile.id, &row.id, None, service, Err(&error.code()))
                 .await?;
             Err(error.into())
         }
@@ -539,6 +547,7 @@ pub async fn list_additions(
         return Err(ApiError::validation("page", "starts at 1"));
     }
     let (entries, total_pages) = state.additions.page(page).await?;
+    let names = state.profiles.names().await?;
     let entries: Vec<(addition::Model, TitleInfo, TitleRef)> = entries
         .into_iter()
         .filter_map(|(entry, row)| {
@@ -558,6 +567,7 @@ pub async fn list_additions(
             .into_iter()
             .zip(states)
             .map(|((entry, info, _), library)| {
+                let added_by = names.get(&entry.profile_id).cloned().unwrap_or_default();
                 addition(
                     entry,
                     Title {
@@ -565,6 +575,7 @@ pub async fn list_additions(
                         library,
                         fiche: None,
                     },
+                    added_by,
                 )
             })
             .collect(),
@@ -573,10 +584,11 @@ pub async fn list_additions(
     }))
 }
 
-fn addition(entry: addition::Model, title: Title) -> Addition {
+fn addition(entry: addition::Model, title: Title, added_by: String) -> Addition {
     Addition {
         id: entry.id,
         title,
+        added_by,
         service: entry.service,
         outcome: if entry.outcome == additions::OUTCOME_ADDED {
             AdditionOutcome::Added

@@ -108,6 +108,7 @@ impl Proposals {
     /// superseded: one answer shows one list.
     pub async fn replace(
         &self,
+        profile_id: &str,
         conversation_id: &str,
         message_id: &str,
         items: Vec<NewProposal>,
@@ -126,6 +127,7 @@ impl Proposals {
             let row = self.catalog.remember(&item.details).await?;
             let stored = proposal::ActiveModel {
                 id: Set(store::new_id()),
+                profile_id: Set(profile_id.to_owned()),
                 conversation_id: Set(Some(conversation_id.to_owned())),
                 message_id: Set(Some(message_id.to_owned())),
                 title_id: Set(row.id),
@@ -150,17 +152,29 @@ impl Proposals {
         Ok(proposals)
     }
 
-    /// One proposal with the present state of its title.
-    pub async fn find(&self, id: &str) -> Result<Option<Proposal>, DbErr> {
-        let Some(row) = proposal::Entity::find_by_id(id).one(&self.db).await? else {
+    /// One proposal of a profile, with the present state of its title.
+    pub async fn find(&self, profile_id: &str, id: &str) -> Result<Option<Proposal>, DbErr> {
+        let found = proposal::Entity::find_by_id(id)
+            .filter(proposal::Column::ProfileId.eq(profile_id))
+            .one(&self.db)
+            .await?;
+        let Some(row) = found else {
             return Ok(None);
         };
         Ok(self.views(vec![row]).await?.pop())
     }
 
     /// The proposal as stored, with its title: what an addition needs.
-    pub async fn stored(&self, id: &str) -> Result<Option<(proposal::Model, title::Model)>, DbErr> {
-        let Some(row) = proposal::Entity::find_by_id(id).one(&self.db).await? else {
+    pub async fn stored(
+        &self,
+        profile_id: &str,
+        id: &str,
+    ) -> Result<Option<(proposal::Model, title::Model)>, DbErr> {
+        let found = proposal::Entity::find_by_id(id)
+            .filter(proposal::Column::ProfileId.eq(profile_id))
+            .one(&self.db)
+            .await?;
+        let Some(row) = found else {
             return Ok(None);
         };
         let title = title::Entity::find_by_id(row.title_id.clone())

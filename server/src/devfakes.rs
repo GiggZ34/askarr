@@ -40,6 +40,9 @@ pub const SONARR_KEY: &str = "dev-sonarr-key";
 pub const JELLYFIN_USER: &str = "dev";
 pub const JELLYFIN_PASSWORD: &str = "dev";
 pub const JELLYFIN_TOKEN: &str = "dev-jellyfin-token";
+/// Another account of the development Jellyfin, with the same password: someone who
+/// signs in to Askarr with it and gets a profile of their own.
+pub const JELLYFIN_MEMBER: &str = "camille";
 
 pub const RADARR_VERSION: &str = "7.0.3.10918";
 pub const SONARR_VERSION: &str = "4.0.20.3014";
@@ -127,6 +130,8 @@ async fn start_fakes(simulate_downloads: bool) -> std::io::Result<FakeServices> 
         jellyfin.movie(496_243, true, &days_ago(3), Ids::All);
         jellyfin.series(1399, 73, 73, &days_ago(40), Ids::All);
         jellyfin.series(66_732, 8, 34, &days_ago(1), Ids::All);
+        jellyfin.add_member(JELLYFIN_MEMBER, JELLYFIN_PASSWORD);
+        jellyfin.member_movie(JELLYFIN_MEMBER, 603, &days_ago(5));
     }
     Ok(FakeServices {
         tmdb_base_url: format!("{}/3", spawn(tmdb::router(tmdb.clone())).await?),

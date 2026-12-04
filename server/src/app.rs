@@ -23,8 +23,9 @@ use crate::{
     connectors::embeddings::Embedder,
     fiches::Fiches,
     http,
-    jellyfin_import::{ImportError, JellyfinImport},
+    jellyfin_import::JellyfinImport,
     library::Library,
+    profiles::Profiles,
     proposals::Proposals,
     reviews_index::ReviewsIndex,
     secrets::{CryptoError, MasterKey},
@@ -65,6 +66,7 @@ pub struct AppInner {
     pub additions: Additions,
     pub proposals: Proposals,
     pub fiches: Fiches,
+    pub profiles: Profiles,
     pub jellyfin_import: Arc<JellyfinImport>,
     /// The search in reviews, when the option is enabled on the server.
     pub reviews: Option<Arc<ReviewsIndex>>,
@@ -148,6 +150,7 @@ impl AppState {
         tools.set_sources(sources.clone());
         // The titles of the lists are checked at the indexers one by one, in the background.
         tokio::spawn(sources.clone().run());
+        let profiles = Profiles::new(db.clone());
         Ok(Self(Arc::new(AppInner {
             auth: Auth::new(db.clone(), config.dev),
             library,
@@ -159,7 +162,9 @@ impl AppState {
                 server_id.clone(),
                 catalog.clone(),
                 fiches.clone(),
+                profiles.clone(),
             )),
+            profiles,
             fiches,
             reviews,
             proposals,
@@ -299,14 +304,11 @@ async fn purge_daily(catalog: Catalog, agent: Arc<Agent>) {
 async fn import_watch_history(import: Arc<JellyfinImport>) {
     let mut passes = tokio::time::interval(IMPORT_CHECK);
     loop {
-        let outcome = tokio::select! {
-            _ = passes.tick() => import.run_if_due().await,
-            () = import.requested() => import.run().await.map(Some),
-        };
-        match outcome {
-            Ok(_) | Err(ImportError::NotConnected) => {}
-            Err(error) => tracing::warn!(%error, "could not import the Jellyfin watch history"),
+        tokio::select! {
+            _ = passes.tick() => {}
+            () = import.requested() => {}
         }
+        import.run_due().await;
     }
 }
 

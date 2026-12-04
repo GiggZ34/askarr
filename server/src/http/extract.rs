@@ -13,7 +13,12 @@ use axum::{
 use serde::de::DeserializeOwned;
 
 use crate::{
-    app::AppState, auth::AuthError, connections::ConnectionError, error::ApiError, settings::SettingsError,
+    app::AppState,
+    auth::AuthError,
+    connections::ConnectionError,
+    error::ApiError,
+    profiles::{Profile, ProfileError},
+    settings::SettingsError,
     store::entities::device,
 };
 
@@ -67,13 +72,38 @@ impl<S: Send + Sync> FromRequestParts<S> for CurrentDevice {
     }
 }
 
+/// The profile of the device making the request. Set by [`require_device`].
+#[derive(Debug, Clone)]
+pub struct CurrentProfile(pub Profile);
+
+impl CurrentProfile {
+    /// The profile whose devices this one may see and change: every profile for the
+    /// owner, their own for a member.
+    pub fn devices_scope(&self) -> Option<&str> {
+        (!self.0.is_owner()).then_some(self.0.id.as_str())
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for CurrentProfile {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        parts
+            .extensions
+            .get::<CurrentProfile>()
+            .cloned()
+            .ok_or_else(ApiError::unauthorized)
+    }
+}
+
 fn bearer_token(headers: &HeaderMap) -> Option<&str> {
     let value = headers.get(AUTHORIZATION)?.to_str().ok()?;
     let (scheme, token) = value.split_once(' ')?;
     scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
 }
 
-/// Rejects any request without the token of a paired, non-revoked device.
+/// Rejects any request without the token of a device that still works, of a profile
+/// that was not removed.
 pub async fn require_device(
     State(state): State<AppState>,
     mut request: Request,
@@ -86,7 +116,27 @@ pub async fn require_device(
         .await
         .map_err(ApiError::from)?
         .ok_or_else(ApiError::unauthorized)?;
+    let profile = state
+        .profiles
+        .active(&device.profile_id)
+        .await?
+        .ok_or_else(ApiError::unauthorized)?;
     request.extensions_mut().insert(CurrentDevice(device));
+    request.extensions_mut().insert(CurrentProfile(profile));
+    Ok(next.run(request).await)
+}
+
+/// `403 owner_only` unless the request comes from a device of the owner: the account
+/// (connections, models, pairing codes, profiles) is theirs alone. Runs after
+/// [`require_device`].
+pub async fn require_owner(request: Request, next: Next) -> Result<Response, ApiError> {
+    let owner = request
+        .extensions()
+        .get::<CurrentProfile>()
+        .is_some_and(|profile| profile.0.is_owner());
+    if !owner {
+        return Err(ApiError::owner_only());
+    }
     Ok(next.run(request).await)
 }
 
@@ -158,6 +208,21 @@ impl From<AuthError> for ApiError {
             AuthError::Invalid { field, reason } => ApiError::validation(field, reason),
             AuthError::DeviceNotFound => ApiError::not_found("Device"),
             AuthError::Db(e) => e.into(),
+        }
+    }
+}
+
+impl From<ProfileError> for ApiError {
+    fn from(err: ProfileError) -> Self {
+        match err {
+            ProfileError::NotFound => ApiError::not_found("Profile"),
+            ProfileError::Removed => ApiError::new(
+                StatusCode::FORBIDDEN,
+                "profile_removed",
+                "This profile was removed by the owner of the installation.",
+            ),
+            ProfileError::Owner => ApiError::validation("id", "the owner's profile cannot be removed"),
+            ProfileError::Db(e) => e.into(),
         }
     }
 }

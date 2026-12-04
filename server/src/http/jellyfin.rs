@@ -2,7 +2,7 @@
 
 use axum::{Json, extract::State};
 
-use super::extract::CurrentDevice;
+use super::extract::CurrentProfile;
 use crate::{
     app::AppState,
     error::{ApiError, ApiResult, ErrorBody},
@@ -22,15 +22,18 @@ impl From<ImportError> for ApiError {
 
 #[utoipa::path(
     post, path = "/api/v1/jellyfin/sync", tag = "fiches",
-    description = "Imports the watch history from Jellyfin now: what was watched there becomes records without a rating. Ratings and reviews are never touched. Waits for the import to end.",
+    description = "Imports the watch history of the profile from its Jellyfin account now: what was watched there becomes records without a rating. Ratings and reviews are never touched. Waits for the import to end.",
     responses(
         (status = 200, body = ImportReport),
         (status = 422, body = ErrorBody, description = "`setting_missing`: Jellyfin is not connected"),
         (status = 502, body = ErrorBody, description = "`jellyfin_unauthorized` (connect again), `jellyfin_unreachable`, …"),
     )
 )]
-pub async fn sync(State(state): State<AppState>, _device: CurrentDevice) -> ApiResult<Json<ImportReport>> {
-    let report = state.jellyfin_import.run().await?;
+pub async fn sync(
+    State(state): State<AppState>,
+    CurrentProfile(profile): CurrentProfile,
+) -> ApiResult<Json<ImportReport>> {
+    let report = state.jellyfin_import.run(&profile.id).await?;
     // The status of the server shows when the last import ran.
     state.invalidate_status().await;
     Ok(Json(report))

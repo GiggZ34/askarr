@@ -152,6 +152,32 @@ une phrase qui dit comment l'activer. L'application n'affiche que ce que le serv
 déclare : une option ajoutée plus tard apparaît sans mise à jour de l'application si elle
 n'a pas besoin d'un écran propre.
 
+### 3.7 Compte et profils
+
+Une installation a **un compte** et **plusieurs profils**.
+
+| | Compte | Profil |
+|---|---|---|
+| À qui | Au propriétaire de l'installation | À chaque personne |
+| Contient | Connexions aux services, modèles, appareils, profils | Notes, avis, historique, discussions, ajouts faits |
+| Qui le règle | Le propriétaire seul | Chacun le sien |
+
+La bibliothèque est commune : ce que l'un ajoute, tous le voient, et le journal dit qui
+l'a ajouté. Chacun ne voit que ses propres notes et ses propres discussions.
+
+- **Le propriétaire** appaire son téléphone par code, comme avant. Tout téléphone
+  appairé par code est à lui.
+- **Les autres** se connectent avec leur compte du Jellyfin de l'installation : adresse
+  du serveur, nom, mot de passe. Le profil se crée à la première connexion et prend le
+  nom du compte ; ce que la personne a vu dans Jellyfin y arrive. Il faut donc que le
+  propriétaire ait d'abord relié Jellyfin.
+- Le propriétaire retire un profil : ses téléphones cessent de fonctionner et son compte
+  Jellyfin ne peut plus se connecter. Ses notes sont gardées ; il peut être rétabli.
+- **Modèles** : un abonnement Claude ou ChatGPT ne sert qu'à son titulaire, le
+  propriétaire. Les autres profils discutent avec les fournisseurs payés à l'usage
+  (OpenRouter, ou Claude et OpenAI par clé d'API), sur le compte du propriétaire. Sans
+  fournisseur de ce type, ils cherchent et ajoutent à la main.
+
 ## 4. Écrans
 
 Barre d'onglets : **Discussion**, **Recherche**, **Bibliothèque**, **Réglages**.
@@ -198,6 +224,3 @@ sur le réseau privé, l'application le dit clairement et propose de réessayer.
 - OpenRouter.
 - Notifications (« ton film est disponible »).
 - Verrouillage de l'application par empreinte ou visage.
-- Plusieurs personnes sur une installation. Cela demanderait un compte par personne, des
-  fiches par personne et, pour chacune, sa propre connexion au modèle : un abonnement ne
-  peut servir qu'à son titulaire.

@@ -291,7 +291,7 @@ async fn devices(action: DevicesCommand) -> Result<(), String> {
     let (_, auth) = open_auth().await?;
     match action {
         DevicesCommand::List => {
-            let devices = auth.list_devices().await.map_err(|e| e.to_string())?;
+            let devices = auth.list_devices(None).await.map_err(|e| e.to_string())?;
             if devices.is_empty() {
                 println!("No paired device.");
             }
@@ -310,7 +310,7 @@ async fn devices(action: DevicesCommand) -> Result<(), String> {
             println!("{count} device(s) revoked. Run `askarr pair` to pair a phone again.");
         }
         DevicesCommand::Revoke { id: Some(id), .. } => {
-            auth.revoke_device(&id).await.map_err(|e| e.to_string())?;
+            auth.revoke_device(&id, None).await.map_err(|e| e.to_string())?;
             println!("Device {id} revoked.");
         }
         DevicesCommand::Revoke { id: None, all: false } => {

@@ -132,9 +132,13 @@ npx expo run:android    # needs the Android SDK
   again if you use Claude.
 - **Backup.** Stop the container and copy `./data`. It holds the database and the
   key that encrypts your service keys; keep them together.
-- **Subscriptions.** Use your own, for yourself: do not share an installation connected
-  with a subscription. Usage counts against the limits of your plan. The providers'
-  rules change; with an API key, none of this applies.
+- **Subscriptions.** Use your own, for yourself. Usage counts against the limits of your
+  plan. The providers' rules change; with an API key, none of this applies.
+- **Several people.** The phone you pair with a code is yours: you own the account
+  (connections, models, devices). Everyone else signs in with their own account of your
+  Jellyfin and gets a profile, with their own ratings, reviews, watch history and
+  conversations; the library is shared. A subscription stays yours alone: the others
+  talk to the agent through OpenRouter or an API key, on your account.
 - **Daily limit.** 50 messages a day by default, to protect your plan. Change it in
   Settings → General.
 - **Size limits.** In Settings → Connections, set the largest size of a film (Radarr)

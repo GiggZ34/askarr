@@ -7,15 +7,15 @@ use utoipa::{
 };
 
 use super::{
-    conversations, fiches, jellyfin, library, pairing, proposals, providers, reviews, settings, status,
-    titles,
+    conversations, fiches, jellyfin, library, pairing, profiles, proposals, providers, reviews, settings,
+    status, titles,
 };
 
 #[derive(OpenApi)]
 #[openapi(
     info(
         title = "Askarr API",
-        description = "API between the Askarr app and its server. Every route except `/server`, `/health` and `POST /pairing` needs a device token.",
+        description = "API between the Askarr app and its server. Every route except `/server`, `/health`, `POST /pairing` and `POST /session/jellyfin` needs a device token. A token belongs to a profile: the owner's holds the account, a member's only reaches their own records and conversations.",
         license(name = "MIT"),
     ),
     paths(
@@ -26,6 +26,11 @@ use super::{
         pairing::list_devices,
         pairing::rename_device,
         pairing::revoke_device,
+        profiles::me,
+        profiles::jellyfin_session,
+        profiles::list_profiles,
+        profiles::remove_profile,
+        profiles::restore_profile,
         settings::get_settings,
         settings::patch_section,
         settings::test_connection,
@@ -68,7 +73,7 @@ use super::{
     modifiers(&DeviceToken),
     security(("deviceToken" = [])),
     tags(
-        (name = "pairing", description = "Server identity, pairing and devices"),
+        (name = "pairing", description = "Server identity, pairing, signing in, devices and profiles"),
         (name = "settings", description = "Settings and connections to the services"),
         (name = "server", description = "Server status and installation options"),
         (name = "titles", description = "Search, detail of a title, addition and its journal"),

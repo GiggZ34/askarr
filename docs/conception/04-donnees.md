@@ -51,7 +51,9 @@ qui les contrôle.
 
 ### Accès
 
-Il n'y a ni compte ni mot de passe : un téléphone est autorisé parce qu'il a été appairé.
+Askarr ne garde aucun mot de passe. Un téléphone est autorisé parce qu'il a été appairé
+par code (il est alors au propriétaire) ou parce que la personne s'est connectée avec son
+compte Jellyfin (il est alors à son profil).
 
 ```sql
 CREATE TABLE server_identity (
@@ -70,8 +72,19 @@ CREATE TABLE pairing_codes (
   created_at      TEXT NOT NULL
 );
 
+CREATE TABLE profiles (
+  id                 TEXT PRIMARY KEY,                -- celui du propriétaire est fixe
+  name               TEXT NOT NULL,                   -- nom du compte Jellyfin ; vide : propriétaire sans compte relié
+  role               TEXT NOT NULL CHECK (role IN ('owner','member')),
+  jellyfin_user_id   TEXT UNIQUE,                     -- compte Jellyfin d'un membre
+  jellyfin_synced_at TEXT,                            -- dernier import de l'historique d'un membre
+  removed_at         TEXT,                            -- retiré par le propriétaire
+  created_at         TEXT NOT NULL
+);
+
 CREATE TABLE devices (
   id           TEXT PRIMARY KEY,
+  profile_id   TEXT NOT NULL,                         -- le profil auquel il appartient
   token_hash   TEXT NOT NULL UNIQUE,                  -- SHA-256 du jeton ; le jeton n'est jamais stocké
   name         TEXT NOT NULL,                         -- ex. « iPhone de … », modifiable
   platform     TEXT NOT NULL CHECK (platform IN ('ios','android')),
@@ -81,6 +94,12 @@ CREATE TABLE devices (
   revoked_at   TEXT
 );
 ```
+
+Le profil du propriétaire existe toujours, sous un identifiant fixe : tout ce qui existait
+avant les profils lui appartient. Les tables `fiches`, `conversations`, `proposals` et
+`additions` portent elles aussi un `profile_id` ; aucune requête de l'API ne les lit sans
+lui. Le compte Jellyfin du propriétaire reste dans le réglage `jellyfin` ; celui d'un
+membre est dans son profil.
 
 ### Réglages
 
@@ -116,7 +135,8 @@ Contenu des réglages (JSON) :
 
 Secrets : `tmdb.api_key`, `radarr.api_key`, `sonarr.api_key`, `jellyfin.access_token`,
 `prowlarr.api_key`, `qbittorrent.password`, `provider.claude.api_key`, `provider.openai.api_key`,
-`provider.openrouter.api_key`.
+`provider.openrouter.api_key`, et pour chaque membre `jellyfin.access_token.<profil>` : le
+jeton de sa session Jellyfin, qui sert à lire son historique.
 
 Les options d'installation ne sont pas dans la base : l'activation du RAG, son
 fournisseur, son modèle et sa clé viennent des variables d'environnement du serveur
@@ -161,7 +181,8 @@ CREATE TABLE tmdb_cache (
 ```sql
 CREATE TABLE fiches (
   id               TEXT PRIMARY KEY,
-  title_id         TEXT NOT NULL UNIQUE REFERENCES titles(id),
+  profile_id       TEXT NOT NULL,         -- une fiche par titre et par profil
+  title_id         TEXT NOT NULL REFERENCES titles(id),
   rating           INTEGER CHECK (rating BETWEEN 1 AND 10),  -- note entière sur 10 ; NULL = pas encore noté
   review           TEXT,
   watch_status     TEXT NOT NULL CHECK (watch_status IN ('watched','in_progress')),

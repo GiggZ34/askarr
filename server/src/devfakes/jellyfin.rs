@@ -1,5 +1,6 @@
 //! Fake Jellyfin: address check, sign-in, token check, sign-out, and the items of its
-//! library with what the user watched.
+//! library with what each user watched. It has the account Askarr's owner links, and
+//! the accounts the tests add for the other people of the installation.
 
 use std::{
     collections::HashMap,
@@ -34,8 +35,19 @@ pub enum Ids {
 
 #[derive(Debug, Default)]
 struct JellyfinState {
-    signed_in: bool,
-    items: Vec<Value>,
+    /// The sessions that are open: the token, then the id and the name of the account.
+    sessions: Vec<(String, String, String)>,
+    /// How many sessions were opened: each one gets a token of its own.
+    opened: usize,
+    /// Name and password of the accounts beside the owner's.
+    members: Vec<(String, String)>,
+    /// What each account watched: its id, then the item.
+    items: Vec<(String, Value)>,
+}
+
+/// The id of an account added with [`JellyfinFake::add_member`].
+pub fn member_id(name: &str) -> String {
+    format!("member-{}", name.to_lowercase())
 }
 
 /// Handle on the fake Jellyfin: the tests fill its library and end its session.
@@ -47,14 +59,32 @@ impl JellyfinFake {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn put(&self, item: Value) {
+    fn put(&self, user_id: &str, item: Value) {
         let mut state = self.state();
-        state.items.retain(|known| known["Id"] != item["Id"]);
-        state.items.push(item);
+        state
+            .items
+            .retain(|(owner, known)| owner != user_id || known["Id"] != item["Id"]);
+        state.items.push((user_id.to_owned(), item));
     }
 
-    /// A film of the catalogue, watched to the end at `last_played` or only started.
+    /// Another account of this Jellyfin: someone who signs in to Askarr with it.
+    pub fn add_member(&self, name: &str, password: &str) {
+        let mut state = self.state();
+        state.members.retain(|(known, _)| known != name);
+        state.members.push((name.to_owned(), password.to_owned()));
+    }
+
+    /// A film the owner's account watched to the end at `last_played`, or only started.
     pub fn movie(&self, tmdb_id: i32, played: bool, last_played: &str, ids: Ids) {
+        self.movie_of(USER_ID, tmdb_id, played, last_played, ids);
+    }
+
+    /// A film a member's account watched to the end.
+    pub fn member_movie(&self, name: &str, tmdb_id: i32, last_played: &str) {
+        self.movie_of(&member_id(name), tmdb_id, true, last_played, Ids::All);
+    }
+
+    fn movie_of(&self, user_id: &str, tmdb_id: i32, played: bool, last_played: &str, ids: Ids) {
         let Some(title) = titles::find(MediaType::Movie, tmdb_id) else {
             return;
         };
@@ -65,20 +95,23 @@ impl JellyfinFake {
         if ids == Ids::All {
             providers.insert("Tmdb".into(), json!(tmdb_id.to_string()));
         }
-        self.put(json!({
-            "Id": format!("jf-movie-{tmdb_id}"),
-            "Name": title.original_title,
-            "Type": "Movie",
-            "ProductionYear": title.year,
-            "ProviderIds": providers,
-            "UserData": {
-                "Played": played,
-                "PlayCount": 1,
-                "PlayedPercentage": if played { 100.0 } else { 12.5 },
-                "LastPlayedDate": last_played,
-                "IsFavorite": false,
-            },
-        }));
+        self.put(
+            user_id,
+            json!({
+                "Id": format!("jf-movie-{tmdb_id}"),
+                "Name": title.original_title,
+                "Type": "Movie",
+                "ProductionYear": title.year,
+                "ProviderIds": providers,
+                "UserData": {
+                    "Played": played,
+                    "PlayCount": 1,
+                    "PlayedPercentage": if played { 100.0 } else { 12.5 },
+                    "LastPlayedDate": last_played,
+                    "IsFavorite": false,
+                },
+            }),
+        );
     }
 
     /// A series of the catalogue with `watched` of its `episodes` watched. Adding it
@@ -95,26 +128,35 @@ impl JellyfinFake {
         if ids == Ids::All {
             providers.insert("Tmdb".into(), json!(tmdb_id.to_string()));
         }
-        self.put(json!({
-            "Id": format!("jf-series-{tmdb_id}"),
-            "Name": title.original_title,
-            "Type": "Series",
-            "ProductionYear": title.year,
-            "ProviderIds": providers,
-            "RecursiveItemCount": episodes,
-            "UserData": {
-                "Played": watched >= episodes,
-                "UnplayedItemCount": (episodes - watched).max(0),
-                "PlayCount": 0,
-                "LastPlayedDate": last_played,
-                "IsFavorite": false,
-            },
-        }));
+        self.put(
+            USER_ID,
+            json!({
+                "Id": format!("jf-series-{tmdb_id}"),
+                "Name": title.original_title,
+                "Type": "Series",
+                "ProductionYear": title.year,
+                "ProviderIds": providers,
+                "RecursiveItemCount": episodes,
+                "UserData": {
+                    "Played": watched >= episodes,
+                    "UnplayedItemCount": (episodes - watched).max(0),
+                    "PlayCount": 0,
+                    "LastPlayedDate": last_played,
+                    "IsFavorite": false,
+                },
+            }),
+        );
     }
 
-    /// Ends the session, as when the token is revoked on the Jellyfin side.
+    /// Ends the owner's session, as when the token is revoked on the Jellyfin side.
     pub fn end_session(&self) {
-        self.state().signed_in = false;
+        self.state().sessions.retain(|(_, id, _)| id != USER_ID);
+    }
+
+    /// Ends the sessions of a member.
+    pub fn end_member_session(&self, name: &str) {
+        let id = member_id(name);
+        self.state().sessions.retain(|(_, known, _)| *known != id);
     }
 }
 
@@ -125,11 +167,21 @@ struct Credentials {
     pw: String,
 }
 
-fn has_token(headers: &HeaderMap) -> bool {
-    headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.contains(&format!(r#"Token="{JELLYFIN_TOKEN}""#)))
+/// The token a request carries, as Askarr sends it.
+fn token(headers: &HeaderMap) -> Option<String> {
+    let header = headers.get("authorization")?.to_str().ok()?;
+    let (_, rest) = header.split_once(r#"Token=""#)?;
+    Some(rest.split('"').next()?.to_owned())
+}
+
+/// The account whose open session a request belongs to: its id and its name.
+fn signed_in(state: &JellyfinState, headers: &HeaderMap) -> Option<(String, String)> {
+    let token = token(headers)?;
+    state
+        .sessions
+        .iter()
+        .find(|(known, _, _)| *known == token)
+        .map(|(_, id, name)| (id.clone(), name.clone()))
 }
 
 pub(super) fn router(fake: JellyfinFake) -> Router {
@@ -155,30 +207,46 @@ async fn public_info() -> Response {
 }
 
 async fn authenticate(State(fake): State<JellyfinFake>, Json(credentials): Json<Credentials>) -> Response {
-    if credentials.username != JELLYFIN_USER || credentials.pw != JELLYFIN_PASSWORD {
-        return unauthorized();
-    }
-    fake.state().signed_in = true;
+    let mut state = fake.state();
+    let (id, name) = if credentials.username == JELLYFIN_USER && credentials.pw == JELLYFIN_PASSWORD {
+        (USER_ID.to_owned(), JELLYFIN_USER.to_owned())
+    } else {
+        // Jellyfin takes the name whatever its capitals, and answers with its own.
+        let member = state.members.iter().find(|(name, password)| {
+            name.eq_ignore_ascii_case(&credentials.username) && *password == credentials.pw
+        });
+        let Some((name, _)) = member else {
+            return unauthorized();
+        };
+        (member_id(name), name.clone())
+    };
+    // Like Jellyfin: each sign-in opens a session of its own, closed on its own.
+    state.opened += 1;
+    let token = match state.opened {
+        1 if id == USER_ID => JELLYFIN_TOKEN.to_owned(),
+        opened => format!("{JELLYFIN_TOKEN}-{opened}"),
+    };
+    state.sessions.push((token.clone(), id.clone(), name.clone()));
     Json(json!({
-        "AccessToken": JELLYFIN_TOKEN,
+        "AccessToken": token,
         "ServerId": SERVER_ID,
-        "User": { "Id": USER_ID, "Name": JELLYFIN_USER, "Policy": { "IsAdministrator": false } }
+        "User": { "Id": id, "Name": name, "Policy": { "IsAdministrator": false } }
     }))
     .into_response()
 }
 
 async fn me(State(fake): State<JellyfinFake>, headers: HeaderMap) -> Response {
-    if !has_token(&headers) || !fake.state().signed_in {
-        return unauthorized();
+    match signed_in(&fake.state(), &headers) {
+        Some((id, name)) => Json(json!({ "Name": name, "Id": id })).into_response(),
+        None => unauthorized(),
     }
-    Json(json!({ "Name": JELLYFIN_USER, "Id": USER_ID })).into_response()
 }
 
 async fn logout(State(fake): State<JellyfinFake>, headers: HeaderMap) -> Response {
-    if !has_token(&headers) {
+    let Some(token) = token(&headers) else {
         return unauthorized();
-    }
-    fake.state().signed_in = false;
+    };
+    fake.state().sessions.retain(|(known, _, _)| *known != token);
     StatusCode::NO_CONTENT.into_response()
 }
 
@@ -190,10 +258,11 @@ async fn items(
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
     let state = fake.state();
-    if !has_token(&headers) || !state.signed_in {
+    let Some((user_id, _)) = signed_in(&state, &headers) else {
         return unauthorized();
-    }
-    if params.get("userId").map(String::as_str) != Some(USER_ID) {
+    };
+    // An account only reads what it watched itself.
+    if params.get("userId") != Some(&user_id) {
         return StatusCode::BAD_REQUEST.into_response();
     }
     let kinds: Vec<&str> = params
@@ -210,6 +279,8 @@ async fn items(
     let kept: Vec<&Value> = state
         .items
         .iter()
+        .filter(|(owner, _)| *owner == user_id)
+        .map(|(_, item)| item)
         .filter(|item| kinds.is_empty() || item["Type"].as_str().is_some_and(|kind| kinds.contains(&kind)))
         .filter(|item| !played_only || item["UserData"]["Played"] == true)
         .collect();

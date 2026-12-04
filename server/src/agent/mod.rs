@@ -32,6 +32,7 @@ use tokio::sync::{Notify, mpsc};
 use utoipa::ToSchema;
 
 use crate::{
+    profiles::Profile,
     proposals::{self, Proposal, Proposals},
     settings::{
         AgentSettings, GeneralSettings, Language, MAX_MODEL_CHARS, ProviderId, ProviderMode, SettingsError,
@@ -262,6 +263,12 @@ pub(crate) fn with_context(input: &TurnInput, recap: Option<&str>) -> String {
     }
     message.push_str(&input.user_message);
     message
+}
+
+/// Whether a provider is the owner's alone: it runs on a subscription, which only its
+/// holder may use. A provider paid by use serves every profile.
+pub fn reserved(status: BackendStatus) -> bool {
+    status.mode == ProviderMode::Subscription
 }
 
 /// One provider of answers: an agent program, or the fake one of the tests.
@@ -499,6 +506,9 @@ pub enum AgentError {
     DailyLimitReached,
     #[error("no model provider is available")]
     NoProvider,
+    /// The provider runs on the owner's subscription, which only its holder may use.
+    #[error("this provider is reserved to the owner of the installation")]
+    ProviderReserved,
     #[error("{field}: {reason}")]
     Invalid { field: &'static str, reason: String },
     #[error(transparent)]
@@ -631,34 +641,70 @@ impl Agent {
         Ok(u32::try_from(count).unwrap_or(u32::MAX))
     }
 
-    /// No default set: the first provider that is connected, Claude first.
-    async fn first_connected(&self) -> Option<Arc<dyn AgentBackend>> {
+    /// No default set: the first provider that is connected, Claude first. For a
+    /// member, the first one they may use.
+    async fn first_connected(&self, owner: bool) -> Option<Arc<dyn AgentBackend>> {
         for id in [ProviderId::Claude, ProviderId::Openai, ProviderId::Openrouter] {
-            if let Some(backend) = self.backend(id.as_str())
-                && backend.status().await.connected
-            {
-                return Some(backend);
+            if let Some(backend) = self.backend(id.as_str()) {
+                let status = backend.status().await;
+                if status.connected && (owner || !reserved(status)) {
+                    return Some(backend);
+                }
             }
         }
         None
     }
 
-    /// Creates an empty conversation, with the provider asked for or the default one.
+    /// The conversation of a profile. One of another profile is not found.
+    async fn owned(&self, profile_id: &str, id: &str) -> Result<conversation::Model, AgentError> {
+        conversation::Entity::find_by_id(id)
+            .filter(conversation::Column::ProfileId.eq(profile_id))
+            .one(&self.db)
+            .await?
+            .ok_or(AgentError::NotFound)
+    }
+
+    /// Creates an empty conversation for a profile, with the provider asked for or the
+    /// default one. A member only gets a provider paid by use: a subscription is for
+    /// its holder (docs/conception/07-securite.md, section 4).
     pub async fn create(
         &self,
+        profile: &Profile,
         provider: Option<ProviderId>,
         model: Option<String>,
     ) -> Result<Conversation, AgentError> {
+        let owner = profile.is_owner();
+        let asked = provider.is_some();
         let provider = match provider {
             Some(provider) => Some(provider),
             None => self.settings.load::<AgentSettings>().await?.default_provider,
         };
-        let backend = match provider {
+        let found = match provider {
             Some(provider) => self.backend(provider.as_str()),
-            None => self.first_connected().await,
+            None => self.first_connected(owner).await,
+        };
+        let mut backend = match found {
+            Some(backend) => backend,
+            // Providers are connected, but none a member may use.
+            None if !owner && self.first_connected(true).await.is_some() => {
+                return Err(AgentError::ProviderReserved);
+            }
+            None => return Err(AgentError::NoProvider),
+        };
+        let mut status = backend.status().await;
+        if !owner && reserved(status) {
+            // The default of the installation is the owner's: a member who named no
+            // provider gets the first one they may use.
+            if asked {
+                return Err(AgentError::ProviderReserved);
+            }
+            backend = self
+                .first_connected(false)
+                .await
+                .ok_or(AgentError::ProviderReserved)?;
+            status = backend.status().await;
         }
-        .ok_or(AgentError::NoProvider)?;
-        if !backend.status().await.connected {
+        if !status.connected {
             return Err(AgentError::NoProvider);
         }
         let model = match model.map(|model| model.trim().to_owned()) {
@@ -674,6 +720,7 @@ impl Agent {
         let now = store::now();
         let row = conversation::ActiveModel {
             id: Set(store::new_id()),
+            profile_id: Set(profile.id.clone()),
             title: Set(String::new()),
             provider: Set(backend.id().as_str().to_owned()),
             model: Set(model),
@@ -686,9 +733,15 @@ impl Agent {
         Ok(conversation_view(row))
     }
 
-    /// One page of the history, the most recently active first, and the number of pages.
-    pub async fn list(&self, page: u64) -> Result<(Vec<ConversationSummary>, u64), AgentError> {
+    /// One page of the history of a profile, the most recently active first, and the
+    /// number of pages.
+    pub async fn list(
+        &self,
+        profile_id: &str,
+        page: u64,
+    ) -> Result<(Vec<ConversationSummary>, u64), AgentError> {
         let pages = conversation::Entity::find()
+            .filter(conversation::Column::ProfileId.eq(profile_id))
             .order_by_desc(conversation::Column::UpdatedAt)
             .order_by_desc(conversation::Column::Id)
             .paginate(&self.db, PAGE_SIZE);
@@ -750,11 +803,8 @@ impl Agent {
     }
 
     /// A conversation with its messages, what the tools did and the proposals.
-    pub async fn get(&self, id: &str) -> Result<ConversationDetail, AgentError> {
-        let row = conversation::Entity::find_by_id(id)
-            .one(&self.db)
-            .await?
-            .ok_or(AgentError::NotFound)?;
+    pub async fn get(&self, profile_id: &str, id: &str) -> Result<ConversationDetail, AgentError> {
+        let row = self.owned(profile_id, id).await?;
         let messages = message::Entity::find()
             .filter(message::Column::ConversationId.eq(id))
             .order_by_asc(message::Column::CreatedAt)
@@ -810,7 +860,8 @@ impl Agent {
 
     /// Deletes a conversation with its messages. Its proposals lose their conversation
     /// and the journal of additions is untouched.
-    pub async fn delete(&self, id: &str) -> Result<(), AgentError> {
+    pub async fn delete(&self, profile_id: &str, id: &str) -> Result<(), AgentError> {
+        self.owned(profile_id, id).await?;
         if self.running().contains_key(id) {
             return Err(AgentError::TurnInProgress);
         }
@@ -822,14 +873,15 @@ impl Agent {
     }
 
     /// Asks the turn in progress to stop. False when none is running.
-    pub fn cancel(&self, id: &str) -> bool {
-        match self.running().get(id) {
+    pub async fn cancel(&self, profile_id: &str, id: &str) -> Result<bool, AgentError> {
+        self.owned(profile_id, id).await?;
+        Ok(match self.running().get(id) {
             Some(stop) => {
                 stop.notify_one();
                 true
             }
             None => false,
-        }
+        })
     }
 
     /// Closes the answers a previous run of the server left unfinished.
@@ -866,6 +918,7 @@ impl Agent {
     /// channel returned; the turn runs to its end whether or not they are read.
     pub async fn send(
         self: &Arc<Self>,
+        profile: &Profile,
         id: &str,
         text: &str,
     ) -> Result<mpsc::UnboundedReceiver<TurnEvent>, AgentError> {
@@ -876,13 +929,15 @@ impl Agent {
                 reason: format!("expected 1 to {MAX_MESSAGE_CHARS} characters"),
             });
         }
-        let row = conversation::Entity::find_by_id(id)
-            .one(&self.db)
-            .await?
-            .ok_or(AgentError::NotFound)?;
+        let row = self.owned(&profile.id, id).await?;
         let backend = self.backend(&row.provider).ok_or(AgentError::NoProvider)?;
-        if !backend.status().await.connected {
+        let status = backend.status().await;
+        if !status.connected {
             return Err(AgentError::NoProvider);
+        }
+        // The provider may have gone back to a subscription since the conversation began.
+        if !profile.is_owner() && reserved(status) {
+            return Err(AgentError::ProviderReserved);
         }
         let general = self.settings.load::<GeneralSettings>().await?;
         let _admitted = self.admission.lock().await;
@@ -921,6 +976,7 @@ impl Agent {
         let from_tools = agent_events.clone();
         let tools_token = self.tools.open_turn(Turn {
             conversation_id: row.id.clone(),
+            profile_id: row.profile_id.clone(),
             message_id: assistant_message_id.clone(),
             language: general.language,
             events: Box::new(move |event| {

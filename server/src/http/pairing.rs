@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use super::extract::{ApiJson, ClientIp, CurrentDevice};
+use super::extract::{ApiJson, ClientIp, CurrentDevice, CurrentProfile};
 use crate::{
     app::AppState,
     auth::PairingRequest,
@@ -41,6 +41,15 @@ pub enum Platform {
     Android,
 }
 
+impl Platform {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Platform::Ios => "ios",
+            Platform::Android => "android",
+        }
+    }
+}
+
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PairingBody {
@@ -65,12 +74,17 @@ pub struct Device {
     pub last_seen_at: DateTime<Utc>,
     /// True for the device making the request.
     pub current: bool,
+    pub profile_id: String,
+    /// Name of its profile. Empty: an owner without a Jellyfin account.
+    pub profile_name: String,
 }
 
 impl Device {
-    fn from_model(model: device::Model, current_id: Option<&str>) -> Self {
+    pub(super) fn from_model(model: device::Model, current_id: Option<&str>, profile_name: &str) -> Self {
         Self {
             current: current_id == Some(model.id.as_str()),
+            profile_name: profile_name.to_owned(),
+            profile_id: model.profile_id,
             id: model.id,
             name: model.name,
             platform: model.platform,
@@ -161,7 +175,7 @@ pub async fn health(State(state): State<AppState>) -> (StatusCode, Json<Health>)
 
 #[utoipa::path(
     post, path = "/api/v1/pairing", tag = "pairing",
-    description = "Exchanges a one-time pairing code for a device token.",
+    description = "Exchanges a one-time pairing code for a device token. The device is one of the owner's.",
     security(()),
     request_body = PairingBody,
     responses(
@@ -175,10 +189,7 @@ pub async fn pair(
     ClientIp(ip): ClientIp,
     ApiJson(body): ApiJson<PairingBody>,
 ) -> ApiResult<Json<PairingResponse>> {
-    let platform = match body.platform {
-        Platform::Ios => "ios",
-        Platform::Android => "android",
-    };
+    let platform = body.platform.as_str();
     let (device, token) = state
         .auth
         .pair(
@@ -192,8 +203,9 @@ pub async fn pair(
         )
         .await?;
     tracing::info!(device_id = %device.id, platform, "device paired");
+    let owner = state.profiles.active(&device.profile_id).await?;
     Ok(Json(PairingResponse {
-        device: Device::from_model(device, None),
+        device: Device::from_model(device, None, owner.as_ref().map_or("", |owner| &owner.name)),
         token,
         server: PairedServer {
             server_id: state.server_id.clone(),
@@ -204,8 +216,12 @@ pub async fn pair(
 
 #[utoipa::path(
     post, path = "/api/v1/pairing/codes", tag = "pairing",
-    description = "Creates a code to pair another device. Valid 10 minutes, once.",
-    responses((status = 200, body = PairingCode), (status = 401, body = ErrorBody))
+    description = "Creates a code to pair another device of the owner. Valid 10 minutes, once. Owner only.",
+    responses(
+        (status = 200, body = PairingCode),
+        (status = 401, body = ErrorBody),
+        (status = 403, body = ErrorBody, description = "`owner_only`"),
+    )
 )]
 pub async fn create_code(
     State(state): State<AppState>,
@@ -231,23 +247,30 @@ pub async fn create_code(
 
 #[utoipa::path(
     get, path = "/api/v1/devices", tag = "pairing",
+    description = "The devices that still work: all of them for the owner, their own for a member.",
     responses((status = 200, body = DeviceList), (status = 401, body = ErrorBody))
 )]
 pub async fn list_devices(
     State(state): State<AppState>,
     CurrentDevice(current): CurrentDevice,
+    profile: CurrentProfile,
 ) -> ApiResult<Json<DeviceList>> {
-    let devices = state.auth.list_devices().await?;
+    let devices = state.auth.list_devices(profile.devices_scope()).await?;
+    let names = state.profiles.names().await?;
     Ok(Json(DeviceList {
         items: devices
             .into_iter()
-            .map(|d| Device::from_model(d, Some(&current.id)))
+            .map(|d| {
+                let name = names.get(&d.profile_id).map_or("", String::as_str);
+                Device::from_model(d, Some(&current.id), name)
+            })
             .collect(),
     }))
 }
 
 #[utoipa::path(
     patch, path = "/api/v1/devices/{id}", tag = "pairing",
+    description = "Renames a device. A member can only rename their own.",
     params(("id" = String, Path)),
     request_body = RenameBody,
     responses((status = 200, body = Device), (status = 404, body = ErrorBody))
@@ -255,25 +278,32 @@ pub async fn list_devices(
 pub async fn rename_device(
     State(state): State<AppState>,
     CurrentDevice(current): CurrentDevice,
+    profile: CurrentProfile,
     Path(id): Path<String>,
     ApiJson(body): ApiJson<RenameBody>,
 ) -> ApiResult<Json<Device>> {
-    let device = state.auth.rename_device(&id, &body.name).await?;
-    Ok(Json(Device::from_model(device, Some(&current.id))))
+    let device = state
+        .auth
+        .rename_device(&id, &body.name, profile.devices_scope())
+        .await?;
+    let names = state.profiles.names().await?;
+    let name = names.get(&device.profile_id).map_or("", String::as_str);
+    Ok(Json(Device::from_model(device, Some(&current.id), name)))
 }
 
 #[utoipa::path(
     delete, path = "/api/v1/devices/{id}", tag = "pairing",
-    description = "Revokes a device. Its token stops working at once.",
+    description = "Revokes a device. Its token stops working at once. A member can only revoke their own.",
     params(("id" = String, Path)),
     responses((status = 204), (status = 404, body = ErrorBody))
 )]
 pub async fn revoke_device(
     State(state): State<AppState>,
     CurrentDevice(current): CurrentDevice,
+    profile: CurrentProfile,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
-    state.auth.revoke_device(&id).await?;
+    state.auth.revoke_device(&id, profile.devices_scope()).await?;
     tracing::info!(device_id = %id, by = %current.id, "device revoked");
     Ok(StatusCode::NO_CONTENT)
 }

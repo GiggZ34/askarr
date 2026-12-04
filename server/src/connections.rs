@@ -11,7 +11,7 @@ use crate::{
     connectors::{
         ConnectorError, Service,
         arr::{ArrClient, ArrKind, QualityProfile},
-        jellyfin::JellyfinClient,
+        jellyfin::{self, JellyfinClient},
         prowlarr::ProwlarrClient,
         qbittorrent::QbittorrentClient,
         tmdb::TmdbClient,
@@ -32,6 +32,16 @@ pub enum ConnectionError {
     Connector(#[from] ConnectorError),
     #[error("{0} is not configured")]
     Missing(&'static str),
+}
+
+/// A person signed in to Jellyfin with their own account.
+#[derive(Debug, Clone)]
+pub struct MemberSignIn {
+    pub access_token: String,
+    pub user_id: String,
+    pub user_name: String,
+    /// The account is the one the owner linked: it does not make a member.
+    pub is_owner: bool,
 }
 
 /// Values to test instead of the stored ones. Missing fields fall back to the settings.
@@ -353,6 +363,42 @@ impl Connections {
         Ok(client.set_size_per_hour_limit(limit_gb, previous_gb).await?)
     }
 
+    /// Signs a person in to the Jellyfin of the installation, to know who they are. The
+    /// password goes to Jellyfin and nowhere else.
+    pub async fn jellyfin_sign_in(
+        &self,
+        username: &str,
+        password: &str,
+    ) -> Result<MemberSignIn, ConnectionError> {
+        let settings = self.settings.load::<JellyfinSettings>().await?;
+        let url = settings
+            .url
+            .ok_or(ConnectionError::Missing("Jellyfin connection"))?;
+        let device_id = jellyfin::member_device_id(&self.server_id, username);
+        let client = JellyfinClient::new(self.http.clone(), &url, &device_id, None);
+        let signed_in = client.authenticate(username, password).await?;
+        Ok(MemberSignIn {
+            is_owner: settings.user_id.as_deref() == Some(signed_in.user_id.as_str()),
+            access_token: signed_in.access_token,
+            user_id: signed_in.user_id,
+            user_name: signed_in.user_name,
+        })
+    }
+
+    /// Closes a Jellyfin session opened by [`Self::jellyfin_sign_in`]. Best effort.
+    pub async fn jellyfin_close(&self, username: &str, token: &str) {
+        let Ok(settings) = self.settings.load::<JellyfinSettings>().await else {
+            return;
+        };
+        if let Some(url) = settings.url {
+            let device_id = jellyfin::member_device_id(&self.server_id, username);
+            let client = JellyfinClient::new(self.http.clone(), &url, &device_id, Some(token.to_owned()));
+            if let Err(e) = client.logout().await {
+                tracing::info!(error = %e, "could not close a Jellyfin session");
+            }
+        }
+    }
+
     /// Signs in to Jellyfin, keeps the token and forgets the password.
     pub async fn jellyfin_connect(
         &self,
@@ -372,6 +418,8 @@ impl Connections {
         settings.url = Some(url);
         settings.user_id = Some(signed_in.user_id);
         settings.user_name = Some(signed_in.user_name);
+        // The history of the account just linked is imported at once.
+        settings.last_sync_at = None;
         self.settings.save(&settings).await?;
         self.settings
             .set_secret(secret_names::JELLYFIN_ACCESS_TOKEN, &signed_in.access_token)

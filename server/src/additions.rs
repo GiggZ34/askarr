@@ -35,6 +35,7 @@ impl Additions {
     /// the error the service failed with.
     pub async fn record(
         &self,
+        profile_id: &str,
         title_id: &str,
         proposal_id: Option<&str>,
         service: Service,
@@ -42,6 +43,7 @@ impl Additions {
     ) -> Result<addition::Model, DbErr> {
         addition::ActiveModel {
             id: Set(store::new_id()),
+            profile_id: Set(profile_id.to_owned()),
             title_id: Set(title_id.to_owned()),
             proposal_id: Set(proposal_id.map(str::to_owned)),
             service: Set(service.as_str().to_owned()),
