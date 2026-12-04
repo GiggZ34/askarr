@@ -1,6 +1,7 @@
 import { Redirect, Stack } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
+import { ServerChanged } from '@/components/ui';
 import { CurrentConversationProvider } from '@/features/discussion/current';
 import { useSession } from '@/session/session';
 import { fonts, useColors } from '@/theme';
@@ -10,6 +11,8 @@ export default function MainLayout() {
   const colors = useColors();
   const { state } = useSession();
 
+  // The paired address leads to another server: nothing more is asked of it.
+  if (state.status === 'changed') return <ServerChanged />;
   // Removed from another device, or never paired: back to the welcome pages.
   if (state.status !== 'paired') return <Redirect href="/welcome" />;
   return (

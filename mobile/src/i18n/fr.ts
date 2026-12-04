@@ -313,6 +313,10 @@ export const fr = {
   unreachable: {
     title: 'Serveur injoignable',
   },
+  serverChanged: {
+    title: "Ce n'est plus le même serveur",
+    pairAgain: 'Appairer de nouveau',
+  },
   settings: {
     title: 'Réglages',
     connections: 'Connexions',
@@ -431,6 +435,7 @@ export const fr = {
     server_unreachable:
       'Le serveur ne répond pas. Vérifiez que le téléphone est sur le même réseau que lui, ou que votre réseau privé est actif.',
     unexpected_response: "Cette adresse répond, mais ce n'est pas un serveur Askarr.",
+    server_changed: 'Un autre serveur Askarr répond à cette adresse.',
     unauthorized: "Ce téléphone n'est plus appairé.",
     pairing_code_invalid: 'Ce code est faux, expiré ou déjà utilisé.',
     too_many_attempts: "Trop d'essais. Réessayez dans une minute.",

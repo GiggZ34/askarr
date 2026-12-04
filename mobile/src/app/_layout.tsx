@@ -77,7 +77,7 @@ function Navigation() {
 
   // Nothing read from one server may be shown once the phone is paired with another.
   useEffect(() => {
-    if (state.status === 'unpaired') queryClient.clear();
+    if (state.status === 'unpaired' || state.status === 'changed') queryClient.clear();
   }, [state.status]);
 
   if (state.status === 'loading') return null;

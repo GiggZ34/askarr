@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 import { type ApiClient, ApiError, createApiClient, unwrap } from '@/api/client';
+import { SERVER_CHANGED, ensureSameServer } from '@/api/identity';
 
 /** What the phone keeps about the server it is paired with. Nothing else is stored. */
 export type Session = {
@@ -17,12 +18,16 @@ type SessionState =
   | { status: 'loading' }
   | { status: 'unpaired' }
   /** `fresh`: paired during this run, so the connection assistant is still to be shown. */
-  | { status: 'paired'; session: Session; fresh: boolean };
+  | { status: 'paired'; session: Session; fresh: boolean }
+  /** Another installation answers at the paired address: the token is no longer sent. */
+  | { status: 'changed'; session: Session };
 
 type SessionContextValue = {
   state: SessionState;
   pair: (session: Session) => Promise<void>;
   unpair: () => Promise<void>;
+  /** Checks that the paired address still leads to the paired server. Throws otherwise. */
+  ensureServer: () => Promise<void>;
   /** Called once the connection assistant has been shown. */
   acknowledgePairing: () => void;
 };
@@ -78,9 +83,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setState((current) => (current.status === 'paired' && current.fresh ? { ...current, fresh: false } : current));
   }, []);
 
+  const session = state.status === 'paired' ? state.session : null;
+  const ensureServer = useCallback(async () => {
+    if (!session) throw new ApiError(401, 'unauthorized', 'This phone is not paired.');
+    try {
+      await ensureSameServer({ baseUrl: session.serverUrl, serverId: session.serverId, appVersion: APP_VERSION });
+    } catch (error) {
+      if (error instanceof ApiError && error.code === SERVER_CHANGED) setState({ status: 'changed', session });
+      throw error;
+    }
+  }, [session]);
+
   const value = useMemo(
-    () => ({ state, pair, unpair, acknowledgePairing }),
-    [state, pair, unpair, acknowledgePairing],
+    () => ({ state, pair, unpair, ensureServer, acknowledgePairing }),
+    [state, pair, unpair, ensureServer, acknowledgePairing],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
@@ -101,11 +117,12 @@ export function usePairedSession(): Session {
 type Call = <T>(run: (api: ApiClient) => Promise<{ data?: T; error?: unknown; response: Response }>) => Promise<T>;
 
 /**
- * Calls the paired server. When the server no longer knows this phone (removed from
- * another device), the session is dropped and the app returns to pairing.
+ * Calls the paired server, once it is known to be the one this phone was paired with.
+ * When the server no longer knows this phone (removed from another device), the session
+ * is dropped and the app returns to pairing.
  */
 export function useApiCall(): Call {
-  const { state, unpair } = useSession();
+  const { state, unpair, ensureServer } = useSession();
   const session = state.status === 'paired' ? state.session : null;
   const api = useMemo(
     () => (session ? createApiClient({ baseUrl: session.serverUrl, appVersion: APP_VERSION, token: session.token }) : null),
@@ -114,6 +131,7 @@ export function useApiCall(): Call {
   return useCallback(
     async (run) => {
       if (!api) throw new ApiError(401, 'unauthorized', 'This phone is not paired.');
+      await ensureServer();
       try {
         return await unwrap(run(api));
       } catch (error) {
@@ -121,6 +139,6 @@ export function useApiCall(): Call {
         throw error;
       }
     },
-    [api, unpair],
+    [api, unpair, ensureServer],
   );
 }

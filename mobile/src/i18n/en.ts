@@ -315,6 +315,10 @@ export const en: Translations = {
   unreachable: {
     title: 'Server unreachable',
   },
+  serverChanged: {
+    title: 'This is no longer the same server',
+    pairAgain: 'Pair again',
+  },
   settings: {
     title: 'Settings',
     connections: 'Connections',
@@ -433,6 +437,7 @@ export const en: Translations = {
     server_unreachable:
       'The server does not respond. Check that the phone is on the same network as the server, or that your private network is on.',
     unexpected_response: 'This address answers, but it is not an Askarr server.',
+    server_changed: 'Another Askarr server answers at this address.',
     unauthorized: 'This phone is no longer paired.',
     pairing_code_invalid: 'This code is wrong, expired or already used.',
     too_many_attempts: 'Too many attempts. Try again in a minute.',
