@@ -4438,10 +4438,24 @@
         "required": [
           "status",
           "uploadedGb",
+          "allTimeUploadedGb",
           "uploadSpeed",
           "files"
         ],
         "properties": {
+          "allTimeRatio": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Sent over received since qBittorrent was installed."
+          },
+          "allTimeUploadedGb": {
+            "type": "number",
+            "format": "double",
+            "description": "Sent since qBittorrent was installed, torrents since removed included: it can be\nfar above what the files listed sent."
+          },
           "files": {
             "type": "array",
             "items": {
@@ -4455,7 +4469,7 @@
               "null"
             ],
             "format": "double",
-            "description": "Sent over received, for everything."
+            "description": "Sent over received, for the files listed."
           },
           "status": {
             "$ref": "#/components/schemas/SharingStatus"
@@ -4468,7 +4482,7 @@
           "uploadedGb": {
             "type": "number",
             "format": "double",
-            "description": "Sent since qBittorrent was installed."
+            "description": "Sent for the files listed."
           }
         }
       },

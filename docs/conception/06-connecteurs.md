@@ -293,7 +293,7 @@ mot de passe est gardé chiffré comme une clé.
 | Session | `POST /auth/login`, corps `username`, `password` en formulaire, en-tête `Referer` → cookie `QBT_SID_…` | **[Vérifié]** 5.3.1, le 2026-12-04 : `204` et le cookie ; `401` si le mot de passe est faux |
 | Test de connexion | `GET /app/version` → `v5.3.1` en texte | **[Vérifié]** ; `403` sans cookie |
 | Totaux | `GET /sync/maindata` → `server_state.alltime_ul`, `up_info_speed`, `global_ratio` | **[Vérifié]** |
-| Fichiers | `GET /torrents/info` → `name`, `category`, `size`, `progress`, `num_complete`, `num_incomplete`, `ratio`, `uploaded` | **[Vérifié]** |
+| Fichiers | `GET /torrents/info` → `name`, `category`, `size`, `progress`, `num_complete`, `num_incomplete`, `ratio`, `uploaded`, `downloaded` | **[Vérifié]** |
 
 - **Fichiers partagés.** Seuls les torrents complets (`progress` à 1) sont listés.
 - **Ordre.** Le rapport des personnes en attente (`num_incomplete`) aux sources
@@ -304,8 +304,11 @@ mot de passe est gardé chiffré comme une clé.
   parenthèses. C'est le nom de la version, pas le titre du catalogue.
 - **Film ou série.** D'après la catégorie que Radarr et Sonarr donnent à leurs
   téléchargements (`radarr`, `tv-sonarr`…). Sans catégorie reconnue, rien n'est dit.
-- **Envoyé en tout.** qBittorrent ne compte pas par jour : `alltime_ul` vaut depuis son
-  installation, torrents supprimés compris.
+- **Totaux.** Ce qui est envoyé et le ratio sont ceux des fichiers listés : la somme de
+  leurs `uploaded`, sur celle de leurs `downloaded`. qBittorrent ne compte pas par jour,
+  et son `alltime_ul` vaut depuis son installation, torrents supprimés compris : il
+  dépasse la somme des lignes dès qu'un torrent a été retiré (2,7 Go contre 81 Mo sur
+  l'installation de test). Il est donné à part.
 - **Adresse.** qBittorrent refuse (`401`) une demande dont le port n'est pas celui où il
   écoute : l'adresse donnée doit être la sienne, sans changement de port en chemin.
 

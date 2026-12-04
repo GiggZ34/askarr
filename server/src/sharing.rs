@@ -45,12 +45,17 @@ pub struct SharedFile {
 #[serde(rename_all = "camelCase")]
 pub struct SharingReport {
     pub status: SharingStatus,
-    /// Sent since qBittorrent was installed.
+    /// Sent for the files listed.
     pub uploaded_gb: f64,
+    /// Sent over received, for the files listed.
+    pub ratio: Option<f64>,
+    /// Sent since qBittorrent was installed, torrents since removed included: it can be
+    /// far above what the files listed sent.
+    pub all_time_uploaded_gb: f64,
+    /// Sent over received since qBittorrent was installed.
+    pub all_time_ratio: Option<f64>,
     /// Bytes per second being sent now.
     pub upload_speed: f64,
-    /// Sent over received, for everything.
-    pub ratio: Option<f64>,
     /// The files in full, those where sharing counts most first.
     pub files: Vec<SharedFile>,
 }
@@ -60,8 +65,10 @@ impl SharingReport {
         Self {
             status: SharingStatus::NotConfigured,
             uploaded_gb: 0.0,
-            upload_speed: 0.0,
             ratio: None,
+            all_time_uploaded_gb: 0.0,
+            all_time_ratio: None,
+            upload_speed: 0.0,
             files: Vec::new(),
         }
     }
@@ -136,9 +143,10 @@ fn need(file: &SharedFile) -> f64 {
 /// shared files yet.
 pub fn report(state: &ServerState, torrents: &[Torrent]) -> SharingReport {
     let known = |count: i64| (count >= 0).then_some(count);
-    let mut files: Vec<SharedFile> = torrents
-        .iter()
-        .filter(|torrent| torrent.progress >= 1.0)
+    let complete = || torrents.iter().filter(|torrent| torrent.progress >= 1.0);
+    let sent: f64 = complete().map(|torrent| torrent.uploaded).sum();
+    let received: f64 = complete().map(|torrent| torrent.downloaded).sum();
+    let mut files: Vec<SharedFile> = complete()
         .map(|torrent| {
             let seeders = known(torrent.num_complete);
             SharedFile {
@@ -149,7 +157,7 @@ pub fn report(state: &ServerState, torrents: &[Torrent]) -> SharingReport {
                 leechers: known(torrent.num_incomplete),
                 few_sources: seeders.is_some_and(|seeders| seeders <= FEW_SEEDERS),
                 ratio: rounded(torrent.ratio, 2),
-                uploaded_gb: rounded(torrent.uploaded / BYTES_PER_GB, 2),
+                uploaded_gb: rounded(torrent.uploaded / BYTES_PER_GB, 3),
             }
         })
         .collect();
@@ -161,9 +169,11 @@ pub fn report(state: &ServerState, torrents: &[Torrent]) -> SharingReport {
     });
     SharingReport {
         status: SharingStatus::Read,
-        uploaded_gb: rounded(state.alltime_ul / BYTES_PER_GB, 2),
+        uploaded_gb: rounded(sent / BYTES_PER_GB, 3),
+        ratio: (received > 0.0).then(|| rounded(sent / received, 2)),
+        all_time_uploaded_gb: rounded(state.alltime_ul / BYTES_PER_GB, 2),
         upload_speed: state.up_info_speed,
-        ratio: state
+        all_time_ratio: state
             .global_ratio
             .as_deref()
             .and_then(|ratio| ratio.parse::<f64>().ok())
@@ -186,6 +196,7 @@ mod tests {
             num_incomplete: leechers,
             ratio: 0.456,
             uploaded: 1.5 * BYTES_PER_GB,
+            downloaded: 3.0 * BYTES_PER_GB,
         }
     }
 
@@ -229,8 +240,12 @@ mod tests {
             ],
         );
         assert_eq!(shared.status, SharingStatus::Read);
-        assert_eq!(shared.uploaded_gb, 2.5);
-        assert_eq!(shared.ratio, Some(0.03));
+        // The totals are those of the four files listed, not of the download under way.
+        assert_eq!(shared.uploaded_gb, 6.0);
+        assert_eq!(shared.ratio, Some(0.5));
+        // What qBittorrent counts since it was installed is told apart.
+        assert_eq!(shared.all_time_uploaded_gb, 2.5);
+        assert_eq!(shared.all_time_ratio, Some(0.03));
         // The download under way is not a shared file yet.
         let names: Vec<&str> = shared.files.iter().map(|file| file.name.as_str()).collect();
         assert_eq!(

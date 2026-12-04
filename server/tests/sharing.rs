@@ -26,9 +26,13 @@ async fn the_files_where_sharing_counts_most_come_first() {
     let shared = app.get("/api/v1/sharing", &token).await;
     assert_eq!(shared.status, StatusCode::OK, "{}", shared.text);
     assert_eq!(shared.body["status"], "read");
-    assert_eq!(shared.body["uploadedGb"], 41.5);
+    // The totals are those of the files listed.
+    assert_eq!(shared.body["uploadedGb"], 49.473);
+    assert_eq!(shared.body["ratio"], 1.34);
+    // Since qBittorrent was installed, torrents since removed included.
+    assert_eq!(shared.body["allTimeUploadedGb"], 62.0);
+    assert_eq!(shared.body["allTimeRatio"], 0.65);
     assert_eq!(shared.body["uploadSpeed"], 184_320.0);
-    assert_eq!(shared.body["ratio"], 0.43);
 
     let files = shared.body["files"].as_array().expect("files");
     let names: Vec<&str> = files.iter().filter_map(|file| file["name"].as_str()).collect();

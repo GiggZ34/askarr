@@ -6,9 +6,19 @@ import { StyleSheet, Text, View } from 'react-native';
 import type { Schemas } from '@/api/client';
 import { useManualRefresh, useSharing } from '@/api/hooks';
 import { Button, ButtonRow, Divider, LoadError, Loading, Paragraph, Screen, Section } from '@/components/ui';
-import { formatGb, formatNumber } from '@/features/sharing/format';
+import { formatNumber, sizeParts } from '@/features/sharing/format';
 import { currentLanguage } from '@/i18n';
 import { fonts, radius, useColors } from '@/theme';
+
+/** A size with its unit, such as `27 Mo` or `2,7 Go`. */
+function useSize() {
+  const { t } = useTranslation();
+  const language = currentLanguage();
+  return (gb: number) => {
+    const { value, unit } = sizeParts(gb, language);
+    return t(`sharing.size.${unit}`, { value });
+  };
+}
 
 /** What the server shares, read in qBittorrent: the files where sharing counts most first. */
 export default function SharingScreen() {
@@ -17,6 +27,7 @@ export default function SharingScreen() {
   const sharing = useSharing();
   const { refreshing, refresh } = useManualRefresh(sharing.refetch);
   const language = currentLanguage();
+  const size = useSize();
 
   if (sharing.isPending) return <Loading />;
   if (sharing.isError) return <LoadError error={sharing.error} onRetry={() => void sharing.refetch()} />;
@@ -35,14 +46,15 @@ export default function SharingScreen() {
     );
   }
 
-  const { files, uploadedGb, ratio } = sharing.data;
+  const { files, uploadedGb, ratio, allTimeUploadedGb, allTimeRatio } = sharing.data;
+  const noRatio = '–';
   return (
     <Screen refreshing={refreshing} onRefresh={refresh}>
       <Totals
         cells={[
-          { value: t('sharing.size', { gb: formatGb(uploadedGb, language) }), label: t('sharing.uploaded') },
+          { value: size(uploadedGb), label: t('sharing.uploaded') },
           { value: String(files.length), label: t('sharing.files') },
-          { value: ratio == null ? '–' : formatNumber(ratio, 2, language), label: t('sharing.ratio') },
+          { value: ratio == null ? noRatio : formatNumber(ratio, 2, language), label: t('sharing.ratio') },
         ]}
       />
       {files.length === 0 ? (
@@ -58,6 +70,15 @@ export default function SharingScreen() {
           ))}
         </Section>
       )}
+      {/* qBittorrent also counts what torrents since removed sent: told apart, so the totals above add up. */}
+      {allTimeUploadedGb > uploadedGb ? (
+        <Paragraph>
+          {t('sharing.allTime', {
+            size: size(allTimeUploadedGb),
+            ratio: allTimeRatio == null ? noRatio : formatNumber(allTimeRatio, 2, language),
+          })}
+        </Paragraph>
+      ) : null}
     </Screen>
   );
 }
@@ -84,6 +105,7 @@ function Totals({ cells }: { cells: { value: string; label: string }[] }) {
 function FileRow({ file, language }: { file: Schemas['SharedFile']; language: string }) {
   const { t } = useTranslation();
   const colors = useColors();
+  const size = useSize();
   const counts =
     file.seeders == null
       ? null
@@ -108,10 +130,7 @@ function FileRow({ file, language }: { file: Schemas['SharedFile']; language: st
       </View>
       {facts ? <Text style={[styles.detail, { color: colors.muted }]}>{facts}</Text> : null}
       <Text style={[styles.detail, { color: colors.muted }]}>
-        {t('sharing.sent', {
-          gb: formatGb(file.uploadedGb, language),
-          ratio: formatNumber(file.ratio, 2, language),
-        })}
+        {t('sharing.sent', { size: size(file.uploadedGb), ratio: formatNumber(file.ratio, 2, language) })}
       </Text>
     </View>
   );

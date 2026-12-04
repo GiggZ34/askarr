@@ -4,7 +4,11 @@ export function formatNumber(value: number, decimals: number, language: string):
   return language.startsWith('fr') ? text.replace('.', ',') : text;
 }
 
-/** A size in GB: one decimal, none from 100 GB up, where it would say nothing. */
-export function formatGb(gb: number, language: string): string {
-  return formatNumber(gb, gb >= 100 ? 0 : 1, language);
+/**
+ * A size given in GB, in the unit that says something: megabytes under 1 GB, one decimal
+ * of a gigabyte up to 100 GB, none above.
+ */
+export function sizeParts(gb: number, language: string): { value: string; unit: 'mb' | 'gb' } {
+  if (gb < 1) return { value: String(Math.round(gb * 1024)), unit: 'mb' };
+  return { value: formatNumber(gb, gb >= 100 ? 0 : 1, language), unit: 'gb' };
 }
