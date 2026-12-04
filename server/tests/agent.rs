@@ -163,6 +163,62 @@ async fn matrix_proposed(app: &TestApp, token: &str) -> (String, String) {
 }
 
 #[tokio::test]
+async fn the_agent_cannot_propose_what_the_indexers_do_not_have() {
+    let (app, token) = ready(vec![search("matrix"), propose_found(1)]).await;
+    app.fakes.prowlarr.without(MATRIX);
+    let conversation = new_conversation(&app, &token).await;
+    let turn = say(&app, &token, &conversation, "matrix").await;
+    assert_eq!(turn.status, StatusCode::OK, "{}", turn.text);
+
+    // The proposal was refused to the model, which is told why; the app shows none.
+    let answer = answer(&app, &token, &conversation).await;
+    assert_eq!(answer["proposals"], json!([]));
+    let calls = answer["toolCalls"].as_array().expect("tool calls");
+    let proposing = calls
+        .iter()
+        .find(|call| call["name"] == "propose_titles")
+        .expect("the proposal");
+    assert_eq!(proposing["ok"], false);
+    assert!(
+        proposing["summary"]
+            .as_str()
+            .is_some_and(|summary| summary.starts_with("Nothing can be downloaded for: movie 603")),
+        "{proposing}"
+    );
+}
+
+#[tokio::test]
+async fn a_proposal_the_indexers_have_nothing_for_is_not_confirmed() {
+    let (app, token) = ready(vec![search("matrix"), propose_found(1)]).await;
+    let (_, proposal) = matrix_proposed(&app, &token).await;
+    // The indexers lose the film after it was proposed.
+    app.fakes.prowlarr.without(MATRIX);
+    app.state.sources.forget();
+
+    let refused = confirm(&app, &token, &proposal).await;
+    assert_eq!(
+        refused.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        refused.text
+    );
+    assert_eq!(refused.body["error"]["code"], "no_source");
+    assert!(!app.fakes.radarr.holds(MATRIX));
+
+    // The proposal stays open: it can be confirmed all the same.
+    let forced = app
+        .call(
+            Method::POST,
+            &format!("/api/v1/proposals/{proposal}/confirm?force=true"),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(forced.status, StatusCode::OK, "{}", forced.text);
+    assert!(app.fakes.radarr.holds(MATRIX));
+}
+
+#[tokio::test]
 async fn a_turn_streams_the_answer_and_keeps_its_trace() {
     let (app, token) = ready(vec![
         Step::Text("Je cherche. ".into()),

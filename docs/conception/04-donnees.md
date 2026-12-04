@@ -108,12 +108,14 @@ Contenu des réglages (JSON) :
 | `radarr` | `url`, `qualityProfileId`, `rootFolderPath`, `minFreeSpaceGb`, `maxMovieSizeGb?` |
 | `sonarr` | `url`, `qualityProfileId`, `rootFolderPath`, `animeQualityProfileId?`, `animeRootFolderPath?`, `minFreeSpaceGb`, `maxSizePerHourGb?` |
 | `jellyfin` | `url`, `userId`, `userName`, `syncIntervalHours`, `lastSyncAt` |
+| `prowlarr` | `url` (facultatif) |
 | `provider.claude`, `provider.openai` | `mode` (`subscription`, `api_key`), `defaultModel`, `effort` |
 | `provider.openrouter` | `models` (ceux que le propriétaire a retenus, 20 au plus), `defaultModel` (l'un d'eux) |
 | `agent` | `defaultProvider` |
 
 Secrets : `tmdb.api_key`, `radarr.api_key`, `sonarr.api_key`, `jellyfin.access_token`,
-`provider.claude.api_key`, `provider.openai.api_key`, `provider.openrouter.api_key`.
+`prowlarr.api_key`, `provider.claude.api_key`, `provider.openai.api_key`,
+`provider.openrouter.api_key`.
 
 Les options d'installation ne sont pas dans la base : l'activation du RAG, son
 fournisseur, son modèle et sa clé viennent des variables d'environnement du serveur

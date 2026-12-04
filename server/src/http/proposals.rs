@@ -6,10 +6,10 @@
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State, rejection::QueryRejection},
     http::StatusCode,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::{UserAction, extract::CurrentDevice};
@@ -19,8 +19,14 @@ use crate::{
     error::{ApiError, ApiResult, ErrorBody},
     library::{self, AddError, AddRequest, TitleRef},
     proposals::{self, Proposal},
+    sources::SourceQuery,
     store,
 };
+
+#[derive(Debug, Deserialize)]
+pub struct ConfirmParams {
+    force: Option<bool>,
+}
 
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -62,12 +68,15 @@ pub async fn get_proposal(
 #[utoipa::path(
     post, path = "/api/v1/proposals/{id}/confirm", tag = "conversations",
     description = "Adds the title of a proposal: a film to Radarr, the first season of a series to Sonarr. Called on a tap of the user, never by the agent. No body: the proposal fixes the title.",
-    params(("id" = String, Path)),
+    params(
+        ("id" = String, Path),
+        ("force" = Option<bool>, Query, description = "Adds the title even when the indexers have nothing for it"),
+    ),
     responses(
         (status = 200, body = Confirmation),
         (status = 404, body = ErrorBody),
         (status = 409, body = ErrorBody, description = "`proposal_expired`, `proposal_not_open` or `already_in_library`"),
-        (status = 422, body = ErrorBody, description = "`not_enough_disk_space`, `setting_missing`"),
+        (status = 422, body = ErrorBody, description = "`not_enough_disk_space`, `setting_missing`, `no_source` (the indexers have nothing; `force=true` adds anyway)"),
         (status = 502, body = ErrorBody, description = "`radarr_unreachable`, `sonarr_unauthorized`, …"),
     )
 )]
@@ -75,8 +84,27 @@ pub async fn confirm_proposal(
     State(state): State<AppState>,
     CurrentDevice(device): CurrentDevice,
     Path(id): Path<String>,
+    params: Result<Query<ConfirmParams>, QueryRejection>,
 ) -> ApiResult<Json<Confirmation>> {
+    let force = params
+        .map_err(|rejection| ApiError::validation("query", rejection.body_text()))?
+        .0
+        .force
+        .unwrap_or(false);
     let (row, title) = state.proposals.stored(&id).await?.ok_or_else(unknown)?;
+    // Before the proposal is taken: a refusal leaves it open, to be forced or left.
+    if let Some(media_type) = MediaType::parse(&title.media_type) {
+        let query = SourceQuery {
+            media_type,
+            tmdb_id: title.tmdb_id,
+            titles: std::iter::once(title.title.clone())
+                .chain(title.original_title.clone())
+                .collect(),
+            year: title.year,
+            release_date: None,
+        };
+        super::titles::check_sources(&state, &query, force).await?;
+    }
     // Only one request takes the proposal: two confirmations sent together add once.
     if !state.proposals.claim(&id).await? {
         let open = row.status == proposals::PROPOSED || row.status == proposals::FAILED;

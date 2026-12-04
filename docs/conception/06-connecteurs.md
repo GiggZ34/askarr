@@ -248,6 +248,40 @@ alors ignorée tant qu'elle n'est pas vue en entier.
 - Si le jeton rend `401`, l'import s'arrête et les paramètres affichent « reconnecter
   Jellyfin ».
 
+## 6 bis. Prowlarr (facultatif)
+
+En-tête `X-Api-Key`. Base : `{url}/api/v1`. Sert à savoir, avant un ajout, si les
+indexeurs ont le titre. Sans Prowlarr, rien n'est vérifié et rien n'est refusé.
+
+| Besoin | Appel | État |
+|---|---|---|
+| Test de connexion | `GET /system/status` → `appName`, `version` | **[Vérifié]** 3.1.0, le 2026-12-04 |
+| Recherche par identifiant | `GET /search?type=movie\|tvsearch&query={TmdbId:603}&categories=2000\|5000` | **[Vérifié]** : seuls les indexeurs qui connaissent les identifiants répondent (un sur quatre sur l'installation de test), et exactement |
+| Recherche par mots | `GET /search?type=search&query=Matrix 1999&categories=…` → `title`, `size`, `seeders`, `leechers`, `indexer`, `guid` | **[Vérifié]** : tous les indexeurs répondent, avec des titres étrangers à la demande |
+
+Pour un titre, Askarr lance les trois recherches ensemble : par identifiant, par son nom
+dans la langue du catalogue, par son nom d'origine. Ce que rend la recherche par
+identifiant est gardé tel quel. Ce que rendent les recherches par mots est gardé si le
+nom de la version est celui du titre : suivi de son année à un an près pour un film ;
+en tête et suivi d'une saison, d'une année ou d'une langue pour une série. C'est une
+**estimation**.
+
+- **Sous la limite.** Pour un film, les versions sont comptées contre la taille maximale
+  réglée dans Askarr. Pour une série, non : seul Sonarr sait calculer sa limite à l'heure.
+- **Pas encore sorti.** Un titre dont la date est à venir n'est pas cherché.
+- **Refus.** Un ajout, à la main ou d'une proposition, est refusé (`no_source`) quand
+  rien n'est trouvé ou rien sous la limite ; `force` l'ajoute quand même. Si Prowlarr ne
+  répond pas, l'ajout passe : Prowlarr aide, il ne barre pas la route.
+- **Listes.** Les titres des recherches et des rayons sont vérifiés en arrière-plan, un
+  toutes les deux secondes, et le résultat sert douze heures. Un titre dont on sait que
+  les indexeurs n'ont rien n'est plus listé ; le rayon des films à venir n'est pas filtré.
+- **Agent.** `propose_titles` refuse un titre absent de la bibliothèque et des
+  indexeurs, et dit au modèle d'en proposer d'autres.
+
+Mesuré le 2026-12-04 sur l'installation du porteur du projet, quatre indexeurs : 8 à
+12 secondes par titre, six titres sur six reconnus (dont un film cherché sous son titre
+français et son titre d'origine).
+
 ## 7. Vecteurs (si RAG)
 
 | Fournisseur | Appel | Dimension |

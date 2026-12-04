@@ -1,4 +1,4 @@
-//! Clients for TMDB, Radarr, Sonarr, Jellyfin and the embeddings providers.
+//! Clients for TMDB, Radarr, Sonarr, Jellyfin, Prowlarr and the embeddings providers.
 //!
 //! Connectors hold no business rule. Each one translates the service's answers into
 //! Askarr types and turns failures into a typed [`ConnectorError`] named after the
@@ -7,6 +7,7 @@
 pub mod arr;
 pub mod embeddings;
 pub mod jellyfin;
+pub mod prowlarr;
 pub mod tmdb;
 
 use std::time::{Duration, Instant};
@@ -28,10 +29,18 @@ pub enum Service {
     Radarr,
     Sonarr,
     Jellyfin,
+    /// Optional: tells whether the indexers have a title before it is added.
+    Prowlarr,
 }
 
 impl Service {
-    pub const ALL: [Service; 4] = [Service::Tmdb, Service::Radarr, Service::Sonarr, Service::Jellyfin];
+    pub const ALL: [Service; 5] = [
+        Service::Tmdb,
+        Service::Radarr,
+        Service::Sonarr,
+        Service::Jellyfin,
+        Service::Prowlarr,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -39,6 +48,7 @@ impl Service {
             Service::Radarr => "radarr",
             Service::Sonarr => "sonarr",
             Service::Jellyfin => "jellyfin",
+            Service::Prowlarr => "prowlarr",
         }
     }
 
@@ -52,6 +62,7 @@ impl Service {
             Service::Radarr => "Radarr",
             Service::Sonarr => "Sonarr",
             Service::Jellyfin => "Jellyfin",
+            Service::Prowlarr => "Prowlarr",
         }
     }
 }

@@ -89,6 +89,10 @@ pub fn router(state: AppState) -> Router {
         .route("/titles/shelves/{shelf}", get(titles::shelf))
         .route("/titles/{media_type}/{tmdb_id}", get(titles::title_detail))
         .route("/titles/{media_type}/{tmdb_id}/fiche", put(fiches::put_fiche))
+        .route(
+            "/titles/{media_type}/{tmdb_id}/sources",
+            get(titles::title_sources),
+        )
         .route("/fiches", get(fiches::list_fiches))
         .route(
             "/fiches/{id}",

@@ -29,6 +29,7 @@ use crate::{
     reviews_index::ReviewsIndex,
     secrets::{CryptoError, MasterKey},
     settings::SettingsStore,
+    sources::Sources,
     store::{self, DatabaseKind, Db, entities::server_identity},
     tools::{self, ToolBox},
 };
@@ -59,6 +60,7 @@ pub struct AppInner {
     pub settings: SettingsStore,
     pub connections: Connections,
     pub catalog: Catalog,
+    pub sources: Sources,
     pub library: Arc<Library>,
     pub additions: Additions,
     pub proposals: Proposals,
@@ -142,10 +144,15 @@ impl AppState {
             proposals.clone(),
         ));
         agent.recover().await?;
+        let sources = Sources::new(settings.clone(), connectors::http_client()?);
+        tools.set_sources(sources.clone());
+        // The titles of the lists are checked at the indexers one by one, in the background.
+        tokio::spawn(sources.clone().run());
         Ok(Self(Arc::new(AppInner {
             auth: Auth::new(db.clone(), config.dev),
             library,
             additions: Additions::new(db.clone()),
+            sources,
             jellyfin_import: Arc::new(JellyfinImport::new(
                 settings.clone(),
                 import_http,
@@ -188,6 +195,7 @@ impl AppState {
     /// change: the services may be others now.
     pub async fn invalidate_status(&self) {
         *self.status_cache.lock().await = None;
+        self.sources.forget();
         self.library.forget().await;
         self.agent.forget_statuses().await;
     }

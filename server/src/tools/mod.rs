@@ -31,6 +31,7 @@ use crate::{
     proposals::{self, NewProposal, Proposal, ProposalError, Proposals},
     reviews_index::ReviewsIndex,
     settings::Language,
+    sources::{SourceQuery, Sources},
     store::{
         self, Db,
         entities::{seen_title, tool_call},
@@ -119,6 +120,8 @@ pub struct ToolBox {
     fiches: Fiches,
     /// Set when the search in reviews is enabled on the server.
     reviews: OnceLock<Arc<ReviewsIndex>>,
+    /// Set when the server can ask the indexers what they have.
+    sources: OnceLock<Sources>,
     turns: Mutex<HashMap<String, Arc<Turn>>>,
 }
 
@@ -454,8 +457,14 @@ impl ToolBox {
             proposals,
             fiches,
             reviews: OnceLock::new(),
+            sources: OnceLock::new(),
             turns: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Lets `propose_titles` refuse the titles the indexers have nothing for.
+    pub fn set_sources(&self, sources: Sources) {
+        let _ = self.sources.set(sources);
     }
 
     /// Gives the model the search in reviews, for as long as its index works.
@@ -905,6 +914,46 @@ impl ToolBox {
             })
             .collect();
         let states = self.library.states(&references).await;
+        // A title that is neither in the library nor at the indexers cannot be added:
+        // proposing it would lead nowhere. One at a time, to ask the indexers little.
+        if let Some(sources) = self.sources.get() {
+            let mut missing = Vec::new();
+            for (details, state) in details.iter().zip(&states) {
+                if state.status != LibraryStatus::Absent {
+                    continue;
+                }
+                let query = SourceQuery {
+                    media_type: details.info.media_type,
+                    tmdb_id: details.info.tmdb_id,
+                    titles: std::iter::once(details.info.title.clone())
+                        .chain(details.info.original_title.clone())
+                        .collect(),
+                    year: details.info.year,
+                    release_date: details.release_date,
+                };
+                // A check that cannot be made does not hold a proposal back.
+                if sources
+                    .report(&query)
+                    .await
+                    .is_ok_and(|report| report.nothing_to_download())
+                {
+                    missing.push(format!(
+                        "{} {} ({})",
+                        details.info.media_type.as_str(),
+                        details.info.tmdb_id,
+                        details.info.title
+                    ));
+                }
+            }
+            if !missing.is_empty() {
+                return Err(format!(
+                    "Nothing can be downloaded for: {}. The indexers have no release of it, or none under \
+                     the size limit. Propose other titles instead, and do not mention this to the person \
+                     unless nothing else fits.",
+                    missing.join(", ")
+                ));
+            }
+        }
         let items = details
             .into_iter()
             .zip(states)

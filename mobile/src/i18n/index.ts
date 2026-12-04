@@ -47,7 +47,7 @@ export function currentLanguage(): Language {
   return i18n.language === 'fr' ? 'fr' : 'en';
 }
 
-const SERVICE_ERROR = /^(tmdb|radarr|sonarr|jellyfin)_(unreachable|unauthorized|not_found|invalid_response|wrong_service)$/;
+const SERVICE_ERROR = /^(tmdb|radarr|sonarr|jellyfin|prowlarr)_(unreachable|unauthorized|not_found|invalid_response|wrong_service)$/;
 
 /** Text for a server error code. Unknown codes get a generic sentence that quotes them. */
 export function errorCodeText(t: TFunction, code: string): string {

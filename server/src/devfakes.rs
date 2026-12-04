@@ -1,5 +1,5 @@
-//! Fake TMDB, Radarr, Sonarr, Jellyfin and OpenRouter for the development server and
-//! the tests.
+//! Fake TMDB, Radarr, Sonarr, Jellyfin, Prowlarr and OpenRouter for the development
+//! server and the tests.
 //!
 //! They answer like the real services did on the test installation (versions and shapes
 //! from docs/conception/06-connecteurs.md), with made-up data. Nothing here needs an
@@ -9,6 +9,7 @@
 mod arr;
 mod jellyfin;
 pub mod openrouter;
+pub mod prowlarr;
 mod titles;
 mod tmdb;
 
@@ -24,9 +25,12 @@ pub use self::{
     arr::ArrFake,
     jellyfin::{Ids, JellyfinFake},
     openrouter::OpenRouterFake,
+    prowlarr::ProwlarrFake,
     tmdb::TmdbFake,
 };
-use crate::settings::{RadarrSettings, SettingsError, SettingsStore, SonarrSettings, secret_names};
+use crate::settings::{
+    ProwlarrSettings, RadarrSettings, SettingsError, SettingsStore, SonarrSettings, secret_names,
+};
 
 pub const TMDB_TOKEN: &str = "dev-tmdb-token";
 pub const RADARR_KEY: &str = "dev-radarr-key";
@@ -58,12 +62,14 @@ pub struct FakeServices {
     pub radarr_url: String,
     pub sonarr_url: String,
     pub jellyfin_url: String,
+    pub prowlarr_url: String,
     /// Stands for `https://openrouter.ai/api/v1`.
     pub openrouter_url: String,
     pub tmdb: TmdbFake,
     pub radarr: ArrFake,
     pub sonarr: ArrFake,
     pub jellyfin: JellyfinFake,
+    pub prowlarr: ProwlarrFake,
     pub openrouter: OpenRouterFake,
 }
 
@@ -109,6 +115,7 @@ async fn start_fakes(simulate_downloads: bool) -> std::io::Result<FakeServices> 
     }
     let jellyfin = JellyfinFake::default();
     let openrouter = OpenRouterFake::default();
+    let prowlarr = ProwlarrFake::default();
     if simulate_downloads {
         // What the development Jellyfin says was watched: two films, a series to the
         // end and one in progress.
@@ -123,11 +130,13 @@ async fn start_fakes(simulate_downloads: bool) -> std::io::Result<FakeServices> 
         radarr_url: spawn(arr::router(radarr.clone())).await?,
         sonarr_url: spawn(arr::router(sonarr.clone())).await?,
         jellyfin_url: spawn(jellyfin::router(jellyfin.clone())).await?,
+        prowlarr_url: spawn(prowlarr::router(prowlarr.clone())).await?,
         openrouter_url: spawn(openrouter::router(openrouter.clone())).await?,
         tmdb,
         radarr,
         sonarr,
         jellyfin,
+        prowlarr,
         openrouter,
     })
 }
@@ -158,6 +167,13 @@ pub async fn configure(settings: &SettingsStore, fakes: &FakeServices) -> Result
     settings.save(&sonarr).await?;
     settings
         .set_secret(secret_names::SONARR_API_KEY, SONARR_KEY)
+        .await?;
+    let prowlarr = ProwlarrSettings {
+        url: Some(fakes.prowlarr_url.clone()),
+    };
+    settings.save(&prowlarr).await?;
+    settings
+        .set_secret(secret_names::PROWLARR_API_KEY, prowlarr::KEY)
         .await?;
     Ok(())
 }
