@@ -217,6 +217,7 @@ impl Fiches {
     /// written by hand counts the title as watched.
     pub async fn put(
         &self,
+        profile_id: &str,
         media_type: MediaType,
         tmdb_id: i32,
         input: FicheInput,
@@ -240,6 +241,7 @@ impl Fiches {
         let details = self.catalog.details(media_type, tmdb_id).await?;
         let stored = self.catalog.remember(&details).await?;
         let existing = fiche::Entity::find()
+            .filter(fiche::Column::ProfileId.eq(profile_id))
             .filter(fiche::Column::TitleId.eq(stored.id.clone()))
             .one(&self.db)
             .await?;
@@ -256,6 +258,7 @@ impl Fiches {
             None => {
                 fiche::ActiveModel {
                     id: Set(store::new_id()),
+                    profile_id: Set(profile_id.to_owned()),
                     title_id: Set(stored.id),
                     rating: Set(rating),
                     review: Set(review),
@@ -279,6 +282,7 @@ impl Fiches {
     /// touched, and a title watched to the end never goes back to "in progress".
     pub async fn record_viewing(
         &self,
+        profile_id: &str,
         media_type: MediaType,
         tmdb_id: i32,
         viewing: Viewing,
@@ -297,6 +301,7 @@ impl Fiches {
         let existing = match &known {
             Some(title) => {
                 fiche::Entity::find()
+                    .filter(fiche::Column::ProfileId.eq(profile_id))
                     .filter(fiche::Column::TitleId.eq(title.id.clone()))
                     .one(&self.db)
                     .await?
@@ -314,6 +319,7 @@ impl Fiches {
             };
             fiche::ActiveModel {
                 id: Set(store::new_id()),
+                profile_id: Set(profile_id.to_owned()),
                 title_id: Set(title_id),
                 rating: Set(None),
                 review: Set(None),
@@ -359,14 +365,18 @@ impl Fiches {
         Ok(Recorded::Updated)
     }
 
-    /// How many titles have a record.
-    pub async fn count(&self) -> Result<u64, FicheError> {
-        Ok(fiche::Entity::find().count(&self.db).await?)
+    /// How many titles have a record in a profile.
+    pub async fn count(&self, profile_id: &str) -> Result<u64, FicheError> {
+        Ok(fiche::Entity::find()
+            .filter(fiche::Column::ProfileId.eq(profile_id))
+            .count(&self.db)
+            .await?)
     }
 
     /// Every rated title, for the taste profile.
-    pub async fn rated(&self) -> Result<Vec<Rated>, FicheError> {
+    pub async fn rated(&self, profile_id: &str) -> Result<Vec<Rated>, FicheError> {
         let rows = fiche::Entity::find()
+            .filter(fiche::Column::ProfileId.eq(profile_id))
             .filter(fiche::Column::Rating.is_not_null())
             .all(&self.db)
             .await?;
@@ -388,6 +398,7 @@ impl Fiches {
     /// day or since ever.
     pub async fn watch_history(
         &self,
+        profile_id: &str,
         media_type: Option<MediaType>,
         since: Option<DateTime<Utc>>,
         limit: usize,
@@ -396,7 +407,7 @@ impl Fiches {
             media_type,
             ..FicheFilter::default()
         };
-        let rows = Self::selection(filter).all(&self.db).await?;
+        let rows = Self::selection(Some(profile_id), filter).all(&self.db).await?;
         let titles = self.titles_of(&rows).await?;
         let mut viewed: Vec<Viewed> = rows
             .into_iter()
@@ -428,8 +439,10 @@ impl Fiches {
             .collect())
     }
 
-    pub async fn get(&self, id: &str) -> Result<Fiche, FicheError> {
+    /// A record of a profile. One of another profile is not found.
+    pub async fn get(&self, profile_id: &str, id: &str) -> Result<Fiche, FicheError> {
         let row = fiche::Entity::find_by_id(id)
+            .filter(fiche::Column::ProfileId.eq(profile_id))
             .one(&self.db)
             .await?
             .ok_or(FicheError::NotFound)?;
@@ -442,17 +455,24 @@ impl Fiches {
         Ok(view(row, title))
     }
 
-    pub async fn delete(&self, id: &str) -> Result<(), FicheError> {
-        let deleted = fiche::Entity::delete_by_id(id).exec(&self.db).await?;
+    pub async fn delete(&self, profile_id: &str, id: &str) -> Result<(), FicheError> {
+        let deleted = fiche::Entity::delete_many()
+            .filter(fiche::Column::Id.eq(id))
+            .filter(fiche::Column::ProfileId.eq(profile_id))
+            .exec(&self.db)
+            .await?;
         if deleted.rows_affected == 0 {
             return Err(FicheError::NotFound);
         }
         Ok(())
     }
 
-    /// The records a filter keeps, in its order.
-    fn selection(filter: FicheFilter) -> Select<fiche::Entity> {
+    /// The records a filter keeps, in its order: those of one profile, or of all.
+    fn selection(profile_id: Option<&str>, filter: FicheFilter) -> Select<fiche::Entity> {
         let mut query = fiche::Entity::find();
+        if let Some(profile_id) = profile_id {
+            query = query.filter(fiche::Column::ProfileId.eq(profile_id));
+        }
         if let Some(media_type) = filter.media_type {
             query = query.filter(
                 fiche::Column::TitleId.in_subquery(
@@ -481,8 +501,13 @@ impl Fiches {
     }
 
     /// One page of the records, and the number of pages. `page` starts at 1.
-    pub async fn list(&self, filter: FicheFilter, page: u64) -> Result<(Vec<Fiche>, u64), FicheError> {
-        let pages = Self::selection(filter).paginate(&self.db, PAGE_SIZE);
+    pub async fn list(
+        &self,
+        profile_id: &str,
+        filter: FicheFilter,
+        page: u64,
+    ) -> Result<(Vec<Fiche>, u64), FicheError> {
+        let pages = Self::selection(Some(profile_id), filter).paginate(&self.db, PAGE_SIZE);
         let total_pages = pages.num_pages().await?;
         let rows = pages.fetch_page(store::page_index(page)).await?;
         Ok((self.views(rows).await?, total_pages))
@@ -490,8 +515,16 @@ impl Fiches {
 
     /// Every record a filter keeps: for the lists that sort them by what Radarr and
     /// Sonarr hold, which the database does not know.
-    pub async fn all(&self, filter: FicheFilter) -> Result<Vec<Fiche>, FicheError> {
-        let rows = Self::selection(filter).all(&self.db).await?;
+    pub async fn all(&self, profile_id: &str, filter: FicheFilter) -> Result<Vec<Fiche>, FicheError> {
+        let rows = Self::selection(Some(profile_id), filter).all(&self.db).await?;
+        self.views(rows).await
+    }
+
+    /// The records of every profile: for the index of the reviews, which holds them all.
+    pub async fn of_everyone(&self) -> Result<Vec<Fiche>, FicheError> {
+        let rows = Self::selection(None, FicheFilter::default())
+            .all(&self.db)
+            .await?;
         self.views(rows).await
     }
 
@@ -516,6 +549,7 @@ impl Fiches {
     /// The records of these titles, for the lists that show them.
     pub async fn summaries(
         &self,
+        profile_id: &str,
         titles: &[(MediaType, i32)],
     ) -> Result<HashMap<(MediaType, i32), FicheSummary>, DbErr> {
         if titles.is_empty() {
@@ -535,6 +569,7 @@ impl Fiches {
             return Ok(HashMap::new());
         }
         let rows = fiche::Entity::find()
+            .filter(fiche::Column::ProfileId.eq(profile_id))
             .filter(fiche::Column::TitleId.is_in(known.keys().cloned()))
             .limit(u64::try_from(titles.len()).unwrap_or(u64::MAX))
             .all(&self.db)

@@ -248,6 +248,22 @@ alors ignorée tant qu'elle n'est pas vue en entier.
 - Si le jeton rend `401`, l'import s'arrête et les paramètres affichent « reconnecter
   Jellyfin ».
 
+### Un compte Jellyfin par profil
+
+Le compte relié dans les réglages est celui du propriétaire : son historique va dans son
+profil. Chaque autre personne se connecte à Askarr avec son propre compte du même
+Jellyfin (`POST /Users/AuthenticateByName`, le mot de passe n'est pas gardé) ; Askarr
+conserve le jeton de cette session et s'en sert pour lire **son** historique, vers
+**son** profil. Le compte du propriétaire n'a pas besoin d'être administrateur.
+
+- Chaque compte est annoncé à Jellyfin sous un identifiant d'appareil qui lui est
+  propre (celui de l'installation, suivi d'une empreinte du nom du compte). **[À
+  vérifier]** sur un vrai Jellyfin : il fermerait les autres sessions d'un même
+  appareil à chaque connexion, ce qui couperait celle du propriétaire.
+- Si le jeton d'un membre rend `401`, Askarr l'oublie : l'import de ce profil reprend à
+  sa prochaine connexion.
+- Essayé contre le faux Jellyfin seulement, qui tient plusieurs comptes.
+
 ## 6 bis. Prowlarr (facultatif)
 
 En-tête `X-Api-Key`. Base : `{url}/api/v1`. Sert à savoir, avant un ajout, si les

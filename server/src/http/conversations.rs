@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use tokio_stream::{Stream, StreamExt, wrappers::UnboundedReceiverStream};
 use utoipa::ToSchema;
 
-use super::extract::{ApiJson, CurrentDevice};
+use super::extract::{ApiJson, CurrentProfile};
 use crate::{
     agent::{AgentError, Conversation, ConversationDetail, ConversationSummary},
     app::AppState,
@@ -68,6 +68,11 @@ impl From<AgentError> for ApiError {
                 "The daily message limit is reached.",
             ),
             AgentError::NoProvider => ApiError::setting_missing("A model provider"),
+            AgentError::ProviderReserved => ApiError::new(
+                StatusCode::FORBIDDEN,
+                "provider_reserved",
+                "This provider runs on the owner's subscription, which only its holder may use.",
+            ),
             AgentError::Invalid { field, reason } => ApiError::validation(field, reason),
             AgentError::Settings(e) => e.into(),
             AgentError::Db(e) => e.into(),
@@ -83,7 +88,7 @@ impl From<AgentError> for ApiError {
 )]
 pub async fn list_conversations(
     State(state): State<AppState>,
-    _device: CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     params: Result<Query<PageParams>, QueryRejection>,
 ) -> ApiResult<Json<ConversationList>> {
     let Query(params) = params.map_err(|rejection| ApiError::validation("query", rejection.body_text()))?;
@@ -91,7 +96,7 @@ pub async fn list_conversations(
     if page == 0 {
         return Err(ApiError::validation("page", "starts at 1"));
     }
-    let (items, total_pages) = state.agent.list(page).await?;
+    let (items, total_pages) = state.agent.list(&profile.id, page).await?;
     Ok(Json(ConversationList {
         items,
         page,
@@ -111,7 +116,7 @@ pub async fn list_conversations(
 )]
 pub async fn create_conversation(
     State(state): State<AppState>,
-    _device: CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     body: Bytes,
 ) -> ApiResult<(StatusCode, Json<Conversation>)> {
     let wanted: NewConversation = if body.iter().all(u8::is_ascii_whitespace) {
@@ -119,7 +124,10 @@ pub async fn create_conversation(
     } else {
         serde_json::from_slice(&body).map_err(|error| ApiError::validation("body", error.to_string()))?
     };
-    let conversation = state.agent.create(wanted.provider, wanted.model).await?;
+    let conversation = state
+        .agent
+        .create(&profile, wanted.provider, wanted.model)
+        .await?;
     Ok((StatusCode::CREATED, Json(conversation)))
 }
 
@@ -131,10 +139,10 @@ pub async fn create_conversation(
 )]
 pub async fn get_conversation(
     State(state): State<AppState>,
-    _device: CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     Path(id): Path<String>,
 ) -> ApiResult<Json<ConversationDetail>> {
-    Ok(Json(state.agent.get(&id).await?))
+    Ok(Json(state.agent.get(&profile.id, &id).await?))
 }
 
 #[utoipa::path(
@@ -149,10 +157,10 @@ pub async fn get_conversation(
 )]
 pub async fn delete_conversation(
     State(state): State<AppState>,
-    _device: CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
-    state.agent.delete(&id).await?;
+    state.agent.delete(&profile.id, &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -166,18 +174,19 @@ pub async fn delete_conversation(
         (status = 400, body = ErrorBody, description = "`validation_failed`"),
         (status = 404, body = ErrorBody),
         (status = 409, body = ErrorBody, description = "`turn_in_progress`"),
+        (status = 403, body = ErrorBody, description = "`provider_reserved`: the provider runs on the owner's subscription"),
         (status = 422, body = ErrorBody, description = "`setting_missing`: the provider of the conversation is not available"),
         (status = 429, body = ErrorBody, description = "`daily_limit_reached`"),
     )
 )]
 pub async fn send_message(
     State(state): State<AppState>,
-    CurrentDevice(device): CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     Path(id): Path<String>,
     ApiJson(body): ApiJson<NewMessage>,
 ) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
-    let events = state.agent.send(&id, &body.text).await?;
-    tracing::info!(conversation_id = %id, device_id = %device.id, "turn started");
+    let events = state.agent.send(&profile, &id, &body.text).await?;
+    tracing::info!(conversation_id = %id, profile_id = %profile.id, "turn started");
     let stream = UnboundedReceiverStream::new(events).map(|event| {
         Ok(Event::default()
             .event(event.name())
@@ -190,13 +199,13 @@ pub async fn send_message(
     post, path = "/api/v1/conversations/{id}/cancel", tag = "conversations",
     description = "Stops the answer being written, if any. What was already written and proposed is kept.",
     params(("id" = String, Path)),
-    responses((status = 204))
+    responses((status = 204), (status = 404, body = ErrorBody))
 )]
 pub async fn cancel_turn(
     State(state): State<AppState>,
-    _device: CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     Path(id): Path<String>,
-) -> StatusCode {
-    state.agent.cancel(&id);
-    StatusCode::NO_CONTENT
+) -> ApiResult<StatusCode> {
+    state.agent.cancel(&profile.id, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

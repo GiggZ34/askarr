@@ -760,6 +760,7 @@ async fn the_tools_server_wants_a_local_caller_and_a_turn_in_progress() {
 
     let turn = app.state.tools.open_turn(Turn {
         conversation_id: "conversation".into(),
+        profile_id: askarr::profiles::OWNER_PROFILE_ID.into(),
         message_id: "message".into(),
         language: Language::Fr,
         events: Box::new(|_| {}),
@@ -809,6 +810,7 @@ async fn run_tool(app: &TestApp, token: &str, name: &str, input: Value) -> (bool
     assert_eq!(conversation.status, StatusCode::CREATED, "{}", conversation.text);
     let turn = app.state.tools.open_turn(Turn {
         conversation_id: conversation.body["id"].as_str().expect("id").to_owned(),
+        profile_id: askarr::profiles::OWNER_PROFILE_ID.into(),
         message_id: "message".into(),
         language: Language::Fr,
         events: Box::new(|_| {}),

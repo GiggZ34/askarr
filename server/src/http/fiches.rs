@@ -11,7 +11,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use super::extract::{ApiJson, CurrentDevice};
+use super::extract::{ApiJson, CurrentProfile};
 use crate::{
     app::AppState,
     connectors::tmdb::MediaType,
@@ -78,7 +78,7 @@ impl From<FicheError> for ApiError {
 )]
 pub async fn put_fiche(
     State(state): State<AppState>,
-    _device: CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     Path((media_type, tmdb_id)): Path<(String, String)>,
     ApiJson(body): ApiJson<FicheBody>,
 ) -> ApiResult<Json<Fiche>> {
@@ -93,7 +93,7 @@ pub async fn put_fiche(
         review: body.review,
         watched_at: body.watched_at,
     };
-    let fiche = state.fiches.put(media_type, tmdb_id, input).await?;
+    let fiche = state.fiches.put(&profile.id, media_type, tmdb_id, input).await?;
     // The review may have changed: the search in reviews follows.
     if let Some(reviews) = &state.reviews {
         reviews.request();
@@ -115,7 +115,7 @@ pub async fn put_fiche(
 )]
 pub async fn list_fiches(
     State(state): State<AppState>,
-    _device: CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     params: Result<Query<ListParams>, QueryRejection>,
 ) -> ApiResult<Json<FicheList>> {
     let Query(params) = params.map_err(|rejection| ApiError::validation("query", rejection.body_text()))?;
@@ -140,9 +140,9 @@ pub async fn list_fiches(
         sort,
     };
     let (items, total_pages) = match params.owned {
-        None => state.fiches.list(filter, page).await?,
+        None => state.fiches.list(&profile.id, filter, page).await?,
         Some(owned) => {
-            let kept = by_ownership(&state, state.fiches.all(filter).await?, owned).await;
+            let kept = by_ownership(&state, state.fiches.all(&profile.id, filter).await?, owned).await;
             let total_pages = (kept.len() as u64).div_ceil(PAGE_SIZE);
             let start = usize::try_from(crate::store::page_index(page).saturating_mul(PAGE_SIZE))
                 .unwrap_or(usize::MAX);
@@ -190,10 +190,10 @@ async fn by_ownership(state: &AppState, fiches: Vec<Fiche>, owned: bool) -> Vec<
 )]
 pub async fn get_fiche(
     State(state): State<AppState>,
-    _device: CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Fiche>> {
-    Ok(Json(state.fiches.get(&id).await?))
+    Ok(Json(state.fiches.get(&profile.id, &id).await?))
 }
 
 #[utoipa::path(
@@ -204,10 +204,10 @@ pub async fn get_fiche(
 )]
 pub async fn delete_fiche(
     State(state): State<AppState>,
-    _device: CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
-    state.fiches.delete(&id).await?;
+    state.fiches.delete(&profile.id, &id).await?;
     if let Some(reviews) = &state.reviews {
         reviews.request();
     }

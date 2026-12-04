@@ -66,8 +66,30 @@ ni ajouter, ni lire un secret, ni écrire dans une fiche, ni joindre un autre se
   demande au serveur son identifiant (`GET /server`, sans jeton) et le compare à celui
   de l'appairage. S'il a changé, elle n'envoie plus rien et demande un nouvel appairage.
   Le contrôle est refait au plus une fois par minute.
-- **Pas de mot de passe** : il n'y a qu'un propriétaire, et le téléphone est déjà
-  verrouillé. Un verrouillage de l'application par empreinte ou visage pourra s'ajouter.
+- **Pas de mot de passe propre à Askarr** : le téléphone est déjà verrouillé. Un
+  verrouillage de l'application par empreinte ou visage pourra s'ajouter.
+
+### Connexion par compte Jellyfin
+
+Les personnes autres que le propriétaire entrent avec leur compte du Jellyfin de
+l'installation.
+
+- **Le mot de passe traverse le serveur sans y rester** : il est envoyé à Jellyfin, puis
+  oublié. Il n'est ni stocké ni écrit dans les journaux. Sur une liaison HTTP simple, il
+  passe en clair entre le téléphone et le serveur, comme le reste : voir « Liaison ».
+- **Essais limités** : la route compte dans la même limite que l'appairage, 5 essais par
+  minute et par adresse.
+- **Jamais les droits du propriétaire** : le compte Jellyfin que le propriétaire a relié
+  est refusé sur cette route. Les droits sur le compte ne s'obtiennent que par un code
+  d'appairage, que seul le propriétaire peut créer.
+- **Cloisonnement** : un membre n'atteint ni les réglages, ni les fiches, ni les
+  discussions d'un autre profil. Les outils de l'agent lisent les fiches du profil de la
+  discussion, et de lui seul.
+- **Retrait** : le propriétaire retire un profil ; ses jetons cessent de fonctionner
+  aussitôt et son compte Jellyfin ne peut plus se connecter.
+- Quiconque a un compte sur ce Jellyfin peut donc entrer dans Askarr, y ajouter des
+  titres et y dépenser les modèles payés à l'usage : c'est au propriétaire de savoir à
+  qui il a ouvert son Jellyfin.
 
 ### Liaison
 
@@ -133,9 +155,10 @@ Règles qu'Askarr s'impose en conséquence :
    que lancer Claude Code.
 3. **Le binaire Claude Code n'est pas modifié**, et aucune de ses méthodes de connexion
    n'est retirée.
-4. **Un abonnement ne sert qu'à son titulaire.** L'installation a un seul propriétaire ;
-   c'est son abonnement, pour ses demandes. Le README dit de ne pas partager l'accès à
-   une installation connectée par abonnement.
+4. **Un abonnement ne sert qu'à son titulaire.** C'est celui du propriétaire, pour ses
+   demandes. Un fournisseur connecté par abonnement est refusé aux autres profils
+   (`403 provider_reserved`), à la création d'une discussion comme à chaque message ;
+   ils passent par un fournisseur payé à l'usage. Le README le dit.
 5. **Nom et logo** : l'interface écrit « Claude » ; elle n'utilise ni le nom
    « Claude Code » comme nom de fonction, ni les logos d'Anthropic.
 

@@ -1,8 +1,9 @@
 //! Pairing codes and devices.
 //!
-//! There are no accounts: a phone is allowed because it was paired with a one-time code
-//! (docs/conception/05-api.md section 2, 07-securite.md section 3). Neither codes nor
-//! device tokens are stored: only their SHA-256.
+//! A phone is allowed because it was paired with a one-time code, which makes it a device
+//! of the owner, or because its user signed in with a Jellyfin account, which makes it a
+//! device of that person's profile (docs/conception/05-api.md section 2, 07-securite.md
+//! section 3). Neither codes nor device tokens are stored: only their SHA-256.
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -21,9 +22,12 @@ use sea_orm::{
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
-use crate::store::{
-    self, Db,
-    entities::{device, pairing_code},
+use crate::{
+    profiles::OWNER_PROFILE_ID,
+    store::{
+        self, Db,
+        entities::{device, pairing_code},
+    },
 };
 
 /// 31 symbols without look-alikes (no 0/O, 1/I/L). 8 symbols ≈ 40 bits.
@@ -96,6 +100,14 @@ pub struct PairingRequest {
     pub app_version: String,
 }
 
+/// What a phone says of itself when its user signs in.
+#[derive(Debug, Clone)]
+pub struct NewDevice {
+    pub device_name: String,
+    pub platform: String,
+    pub app_version: String,
+}
+
 pub struct Auth {
     db: Db,
     dev: bool,
@@ -134,8 +146,8 @@ impl Auth {
         })
     }
 
-    /// Exchanges a pairing code for a new device and its token. The token is returned
-    /// here and never again.
+    /// Exchanges a pairing code for a new device of the owner and its token. The token is
+    /// returned here and never again.
     pub async fn pair(
         &self,
         request: PairingRequest,
@@ -156,7 +168,9 @@ impl Auth {
         };
 
         if self.dev && format_code(&code) == DEV_PAIRING_CODE {
-            return self.insert_device(&name, platform, &app_version, None).await;
+            return self
+                .insert_device(&name, platform, &app_version, OWNER_PROFILE_ID, None)
+                .await;
         }
 
         let now = store::now();
@@ -171,7 +185,35 @@ impl Auth {
             self.record_failure().await?;
             return Err(AuthError::InvalidCode);
         };
-        self.insert_device(&name, platform, &app_version, Some(found.id))
+        self.insert_device(&name, platform, &app_version, OWNER_PROFILE_ID, Some(found.id))
+            .await
+    }
+
+    /// Checks what a phone says of itself before its user's password is sent anywhere.
+    pub fn check_device(&self, device: &NewDevice) -> Result<(), AuthError> {
+        validate_device_name(&device.device_name)?;
+        Platform::parse(&device.platform).ok_or_else(|| AuthError::Invalid {
+            field: "platform",
+            reason: "expected ios or android".into(),
+        })?;
+        validate_app_version(&device.app_version)?;
+        Ok(())
+    }
+
+    /// A new device for a profile whose user just signed in. The token is returned here
+    /// and never again.
+    pub async fn add_device(
+        &self,
+        profile_id: &str,
+        device: NewDevice,
+    ) -> Result<(device::Model, String), AuthError> {
+        let name = validate_device_name(&device.device_name)?;
+        let platform = Platform::parse(&device.platform).ok_or_else(|| AuthError::Invalid {
+            field: "platform",
+            reason: "expected ios or android".into(),
+        })?;
+        let app_version = validate_app_version(&device.app_version)?;
+        self.insert_device(&name, platform, &app_version, profile_id, None)
             .await
     }
 
@@ -182,6 +224,7 @@ impl Auth {
         name: &str,
         platform: Platform,
         app_version: &str,
+        profile_id: &str,
         code_id: Option<String>,
     ) -> Result<(device::Model, String), AuthError> {
         let token = generate_token();
@@ -202,6 +245,7 @@ impl Auth {
         let device = device::ActiveModel {
             id: Set(store::new_id()),
             token_hash: Set(hash_token(&token)),
+            profile_id: Set(profile_id.to_owned()),
             name: Set(name.to_owned()),
             platform: Set(platform.as_str().to_owned()),
             app_version: Set(app_version.to_owned()),
@@ -244,7 +288,9 @@ impl Auth {
         Ok(())
     }
 
-    fn check_rate(&self, client: IpAddr) -> Result<(), AuthError> {
+    /// Counts one attempt to get in from this address: pairing and signing in share the
+    /// same allowance.
+    pub fn check_rate(&self, client: IpAddr) -> Result<(), AuthError> {
         let client = rate_key(client);
         let now = Instant::now();
         let window = StdDuration::from_secs(60);
@@ -294,9 +340,13 @@ impl Auth {
         Ok(Some(device))
     }
 
-    /// Paired devices that still work, most recently used first.
-    pub async fn list_devices(&self) -> Result<Vec<device::Model>, AuthError> {
-        Ok(device::Entity::find()
+    /// Devices that still work, most recently used first: those of one profile, or all.
+    pub async fn list_devices(&self, profile_id: Option<&str>) -> Result<Vec<device::Model>, AuthError> {
+        let mut query = device::Entity::find();
+        if let Some(profile_id) = profile_id {
+            query = query.filter(device::Column::ProfileId.eq(profile_id));
+        }
+        Ok(query
             .filter(device::Column::RevokedAt.is_null())
             .filter(device::Column::LastSeenAt.gt(store::now() - DEVICE_INACTIVITY))
             .order_by_desc(device::Column::LastSeenAt)
@@ -313,14 +363,22 @@ impl Auth {
         Ok(count > 0)
     }
 
-    pub async fn rename_device(&self, id: &str, name: &str) -> Result<device::Model, AuthError> {
+    /// Renames a device: any, or only one of the profile given.
+    pub async fn rename_device(
+        &self,
+        id: &str,
+        name: &str,
+        profile_id: Option<&str>,
+    ) -> Result<device::Model, AuthError> {
         let name = validate_device_name(name)?;
-        let result = device::Entity::update_many()
+        let mut update = device::Entity::update_many()
             .col_expr(device::Column::Name, Expr::value(name))
             .filter(device::Column::Id.eq(id))
-            .filter(device::Column::RevokedAt.is_null())
-            .exec(&self.db)
-            .await?;
+            .filter(device::Column::RevokedAt.is_null());
+        if let Some(profile_id) = profile_id {
+            update = update.filter(device::Column::ProfileId.eq(profile_id));
+        }
+        let result = update.exec(&self.db).await?;
         if result.rows_affected == 0 {
             return Err(AuthError::DeviceNotFound);
         }
@@ -330,14 +388,17 @@ impl Auth {
             .ok_or(AuthError::DeviceNotFound)
     }
 
-    /// Revokes a device: its token stops working at once.
-    pub async fn revoke_device(&self, id: &str) -> Result<(), AuthError> {
-        let result = device::Entity::update_many()
+    /// Revokes a device: its token stops working at once. Any device, or only one of
+    /// the profile given.
+    pub async fn revoke_device(&self, id: &str, profile_id: Option<&str>) -> Result<(), AuthError> {
+        let mut update = device::Entity::update_many()
             .col_expr(device::Column::RevokedAt, Expr::value(store::now()))
             .filter(device::Column::Id.eq(id))
-            .filter(device::Column::RevokedAt.is_null())
-            .exec(&self.db)
-            .await?;
+            .filter(device::Column::RevokedAt.is_null());
+        if let Some(profile_id) = profile_id {
+            update = update.filter(device::Column::ProfileId.eq(profile_id));
+        }
+        let result = update.exec(&self.db).await?;
         if result.rows_affected == 0 {
             return Err(AuthError::DeviceNotFound);
         }

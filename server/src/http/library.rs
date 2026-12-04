@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use tokio::task::JoinSet;
 use utoipa::ToSchema;
 
-use super::extract::CurrentDevice;
+use super::extract::{CurrentDevice, CurrentProfile};
 use crate::{
     app::AppState,
     catalog::TitleInfo,
@@ -173,7 +173,7 @@ async fn describe(state: &AppState, titles: &[OwnedTitle]) -> Vec<TitleInfo> {
 )]
 pub async fn list_library(
     State(state): State<AppState>,
-    _device: CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     params: Result<Query<ListParams>, QueryRejection>,
 ) -> ApiResult<Json<LibraryList>> {
     let Query(params) = params.map_err(|rejection| ApiError::validation("query", rejection.body_text()))?;
@@ -217,7 +217,7 @@ pub async fn list_library(
     .collect();
 
     let keys: Vec<(MediaType, i32)> = owned.titles.iter().map(key).collect();
-    let mut fiches = state.fiches.summaries(&keys).await?;
+    let mut fiches = state.fiches.summaries(&profile.id, &keys).await?;
     let kept = select(owned.titles, &fiches, watch, params.rated, sort);
     let total = kept.len();
     let start = usize::try_from(page - 1)

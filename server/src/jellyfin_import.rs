@@ -1,7 +1,9 @@
 //! Import of the watch history from Jellyfin: what was watched there becomes records
 //! without a rating (docs/conception/06-connecteurs.md, "Règles d'import").
 //!
-//! The import only reads Jellyfin. It never touches a rating or a review.
+//! The import only reads Jellyfin. It never touches a rating or a review. Each profile
+//! gets the history of its own Jellyfin account: the owner's is the one linked in the
+//! settings, a member's the one they signed in with.
 
 use std::collections::HashMap;
 
@@ -18,10 +20,11 @@ use crate::{
     catalog::Catalog,
     connectors::{
         ConnectorError,
-        jellyfin::{JellyfinClient, LibraryItem},
+        jellyfin::{self, JellyfinClient, LibraryItem},
         tmdb::MediaType,
     },
     fiches::{FicheError, Fiches, Recorded, Viewing, WatchStatus},
+    profiles::{self, OWNER_PROFILE_ID, Profiles},
     settings::{JellyfinSettings, SettingsError, SettingsStore, secret_names},
 };
 
@@ -71,6 +74,7 @@ pub struct JellyfinImport {
     server_id: String,
     catalog: Catalog,
     fiches: Fiches,
+    profiles: Profiles,
     /// Held during an import: one at a time.
     running: Mutex<()>,
     requested: Notify,
@@ -83,6 +87,7 @@ impl JellyfinImport {
         server_id: String,
         catalog: Catalog,
         fiches: Fiches,
+        profiles: Profiles,
     ) -> Self {
         Self {
             settings,
@@ -90,54 +95,107 @@ impl JellyfinImport {
             server_id,
             catalog,
             fiches,
+            profiles,
             running: Mutex::new(()),
             requested: Notify::new(),
         }
     }
 
-    /// Asks the background job for an import as soon as it can, without waiting for it:
-    /// after Jellyfin was connected.
+    /// Asks the background job to run the imports that are due, without waiting for
+    /// them: after a Jellyfin account was linked or signed in with.
     pub fn request(&self) {
         self.requested.notify_one();
     }
 
-    /// Waits until an import is asked for with [`Self::request`].
+    /// Waits until imports are asked for with [`Self::request`].
     pub async fn requested(&self) {
         self.requested.notified().await;
     }
 
-    /// Runs an import if the last one is older than the interval of the settings.
-    /// `None`: Jellyfin is not connected, or it is not time yet.
-    pub async fn run_if_due(&self) -> Result<Option<ImportReport>, ImportError> {
-        let settings = self.settings.load::<JellyfinSettings>().await?;
-        if settings.user_id.is_none() {
-            return Ok(None);
-        }
+    /// Runs the import of every profile whose last one is older than the interval of
+    /// the settings. A profile that fails is said in the journal and does not stop the
+    /// others.
+    pub async fn run_due(&self) {
+        let settings = match self.settings.load::<JellyfinSettings>().await {
+            Ok(settings) => settings,
+            Err(error) => {
+                tracing::warn!(%error, "could not read the Jellyfin settings");
+                return;
+            }
+        };
         let interval = Duration::hours(i64::from(settings.sync_interval_hours));
-        if settings
-            .last_sync_at
-            .is_some_and(|last| Utc::now() - last < interval)
-        {
-            return Ok(None);
+        let due = |last: Option<DateTime<Utc>>| last.is_none_or(|last| Utc::now() - last >= interval);
+        if settings.user_id.is_some() && due(settings.last_sync_at) {
+            self.attempt(OWNER_PROFILE_ID).await;
         }
-        match self.run().await {
-            Ok(report) => Ok(Some(report)),
-            Err(ImportError::NotConnected) => Ok(None),
-            Err(error) => Err(error),
+        let members = match self.profiles.linked_members().await {
+            Ok(members) => members,
+            Err(error) => {
+                tracing::warn!(%error, "could not read the profiles");
+                return;
+            }
+        };
+        for member in members {
+            if due(member.synced_at) {
+                self.attempt(&member.profile_id).await;
+            }
         }
     }
 
-    /// Reads what was watched in Jellyfin and writes it in the records.
-    pub async fn run(&self) -> Result<ImportReport, ImportError> {
-        let _one_at_a_time = self.running.lock().await;
+    async fn attempt(&self, profile_id: &str) {
+        match self.run(profile_id).await {
+            Ok(_) | Err(ImportError::NotConnected) => {}
+            Err(error) => {
+                tracing::warn!(profile_id, %error, "could not import the Jellyfin watch history");
+            }
+        }
+    }
+
+    /// The Jellyfin account of a profile: its id there, and a client signed in as it.
+    async fn account(&self, profile_id: &str) -> Result<(String, JellyfinClient), ImportError> {
         let settings = self.settings.load::<JellyfinSettings>().await?;
-        let token = self.settings.secret(secret_names::JELLYFIN_ACCESS_TOKEN).await?;
-        let (Some(url), Some(user_id), Some(token)) = (settings.url.clone(), settings.user_id.clone(), token)
-        else {
-            return Err(ImportError::NotConnected);
+        let url = settings.url.ok_or(ImportError::NotConnected)?;
+        if profile_id == OWNER_PROFILE_ID {
+            let token = self.settings.secret(secret_names::JELLYFIN_ACCESS_TOKEN).await?;
+            let (Some(user_id), Some(token)) = (settings.user_id, token) else {
+                return Err(ImportError::NotConnected);
+            };
+            let client = JellyfinClient::new(self.http.clone(), &url, &self.server_id, Some(token));
+            return Ok((user_id, client));
+        }
+        let member = self
+            .profiles
+            .linked_member(profile_id)
+            .await?
+            .ok_or(ImportError::NotConnected)?;
+        let token = self
+            .settings
+            .secret(&profiles::jellyfin_token_secret(profile_id))
+            .await?
+            .ok_or(ImportError::NotConnected)?;
+        let device_id = jellyfin::member_device_id(&self.server_id, &member.name);
+        let client = JellyfinClient::new(self.http.clone(), &url, &device_id, Some(token));
+        Ok((member.jellyfin_user_id, client))
+    }
+
+    /// Reads what a profile watched in Jellyfin and writes it in its records.
+    pub async fn run(&self, profile_id: &str) -> Result<ImportReport, ImportError> {
+        let _one_at_a_time = self.running.lock().await;
+        let (user_id, client) = self.account(profile_id).await?;
+        let history = tokio::try_join!(client.played_movies(&user_id), client.series(&user_id));
+        let (movies, series) = match history {
+            Ok(history) => history,
+            Err(error) => {
+                if matches!(error, ConnectorError::Unauthorized { .. }) && profile_id != OWNER_PROFILE_ID {
+                    // The member's session ended at Jellyfin: they sign in again to
+                    // bring their history back, and nothing is retried until then.
+                    self.settings
+                        .delete_secret(&profiles::jellyfin_token_secret(profile_id))
+                        .await?;
+                }
+                return Err(error.into());
+            }
         };
-        let client = JellyfinClient::new(self.http.clone(), &url, &self.server_id, Some(token));
-        let (movies, series) = tokio::try_join!(client.played_movies(&user_id), client.series(&user_id))?;
         let seen: Vec<Seen> = movies
             .iter()
             .filter_map(seen_movie)
@@ -163,7 +221,7 @@ impl JellyfinImport {
         }
 
         let (mut created, mut updated) = (0, 0);
-        for outcome in self.record(by_title).await {
+        for outcome in self.record(profile_id, by_title).await {
             match outcome {
                 Ok(Recorded::Created) => created += 1,
                 Ok(Recorded::Updated) => updated += 1,
@@ -177,11 +235,21 @@ impl JellyfinImport {
         }
 
         let last_sync_at = Utc::now();
-        // Read again: the interval may have been changed while the import ran.
-        let mut settings = self.settings.load::<JellyfinSettings>().await?;
-        settings.last_sync_at = Some(last_sync_at);
-        self.settings.save(&settings).await?;
-        tracing::info!(created, updated, ignored, "Jellyfin watch history imported");
+        if profile_id == OWNER_PROFILE_ID {
+            // Read again: the interval may have been changed while the import ran.
+            let mut settings = self.settings.load::<JellyfinSettings>().await?;
+            settings.last_sync_at = Some(last_sync_at);
+            self.settings.save(&settings).await?;
+        } else {
+            self.profiles.mark_synced(profile_id, last_sync_at).await?;
+        }
+        tracing::info!(
+            profile_id,
+            created,
+            updated,
+            ignored,
+            "Jellyfin watch history imported"
+        );
         Ok(ImportReport {
             created,
             updated,
@@ -232,6 +300,7 @@ impl JellyfinImport {
 
     async fn record(
         &self,
+        profile_id: &str,
         viewings: HashMap<(MediaType, i32), Viewing>,
     ) -> Vec<Result<Recorded, FicheError>> {
         let mut outcomes = Vec::with_capacity(viewings.len());
@@ -241,7 +310,12 @@ impl JellyfinImport {
                 outcomes.extend(writes.join_next().await.and_then(Result::ok));
             }
             let fiches = self.fiches.clone();
-            writes.spawn(async move { fiches.record_viewing(media_type, tmdb_id, viewing).await });
+            let profile_id = profile_id.to_owned();
+            writes.spawn(async move {
+                fiches
+                    .record_viewing(&profile_id, media_type, tmdb_id, viewing)
+                    .await
+            });
         }
         while let Some(write) = writes.join_next().await {
             outcomes.extend(write.ok());

@@ -12,7 +12,10 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use super::{UserAction, extract::CurrentDevice};
+use super::{
+    UserAction,
+    extract::{CurrentDevice, CurrentProfile},
+};
 use crate::{
     app::AppState,
     connectors::tmdb::MediaType,
@@ -59,10 +62,16 @@ fn conflict(code: &str, message: &str) -> ApiError {
 )]
 pub async fn get_proposal(
     State(state): State<AppState>,
-    _device: CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Proposal>> {
-    Ok(Json(state.proposals.find(&id).await?.ok_or_else(unknown)?))
+    Ok(Json(
+        state
+            .proposals
+            .find(&profile.id, &id)
+            .await?
+            .ok_or_else(unknown)?,
+    ))
 }
 
 #[utoipa::path(
@@ -83,6 +92,7 @@ pub async fn get_proposal(
 pub async fn confirm_proposal(
     State(state): State<AppState>,
     CurrentDevice(device): CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     Path(id): Path<String>,
     params: Result<Query<ConfirmParams>, QueryRejection>,
 ) -> ApiResult<Json<Confirmation>> {
@@ -91,7 +101,11 @@ pub async fn confirm_proposal(
         .0
         .force
         .unwrap_or(false);
-    let (row, title) = state.proposals.stored(&id).await?.ok_or_else(unknown)?;
+    let (row, title) = state
+        .proposals
+        .stored(&profile.id, &id)
+        .await?
+        .ok_or_else(unknown)?;
     // Before the proposal is taken: a refusal leaves it open, to be forced or left.
     if let Some(media_type) = MediaType::parse(&title.media_type) {
         let query = SourceQuery {
@@ -131,7 +145,7 @@ pub async fn confirm_proposal(
         Ok(added) => {
             state
                 .additions
-                .record(&title.id, Some(&id), service, Ok(added.service_id))
+                .record(&profile.id, &title.id, Some(&id), service, Ok(added.service_id))
                 .await?;
             state.proposals.settle(&id, proposals::ADDED).await?;
             tracing::info!(
@@ -142,7 +156,11 @@ pub async fn confirm_proposal(
                 device_id = %device.id,
                 "proposal confirmed"
             );
-            let proposal = state.proposals.find(&id).await?.ok_or_else(unknown)?;
+            let proposal = state
+                .proposals
+                .find(&profile.id, &id)
+                .await?
+                .ok_or_else(unknown)?;
             Ok(Json(Confirmation {
                 proposal,
                 addition: ConfirmedAddition {
@@ -156,7 +174,7 @@ pub async fn confirm_proposal(
         Err(AddError::Connector(error)) => {
             state
                 .additions
-                .record(&title.id, Some(&id), service, Err(&error.code()))
+                .record(&profile.id, &title.id, Some(&id), service, Err(&error.code()))
                 .await?;
             state.proposals.settle(&id, proposals::FAILED).await?;
             Err(error.into())
@@ -182,10 +200,10 @@ pub async fn confirm_proposal(
 )]
 pub async fn dismiss_proposal(
     State(state): State<AppState>,
-    _device: CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Proposal>> {
-    if state.proposals.find(&id).await?.is_none() {
+    if state.proposals.find(&profile.id, &id).await?.is_none() {
         return Err(unknown());
     }
     if !state.proposals.dismiss(&id).await? {
@@ -194,5 +212,11 @@ pub async fn dismiss_proposal(
             "This proposal was already handled.",
         ));
     }
-    Ok(Json(state.proposals.find(&id).await?.ok_or_else(unknown)?))
+    Ok(Json(
+        state
+            .proposals
+            .find(&profile.id, &id)
+            .await?
+            .ok_or_else(unknown)?,
+    ))
 }

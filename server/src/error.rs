@@ -71,6 +71,14 @@ impl ApiError {
         )
     }
 
+    pub fn owner_only() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "owner_only",
+            "Only the owner of the installation can do this.",
+        )
+    }
+
     pub fn not_found(what: &str) -> Self {
         Self::new(StatusCode::NOT_FOUND, "not_found", format!("{what} not found."))
     }

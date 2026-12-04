@@ -16,6 +16,7 @@ pub mod fiches;
 pub mod http;
 pub mod jellyfin_import;
 pub mod library;
+pub mod profiles;
 pub mod proposals;
 pub mod reviews_index;
 pub mod secrets;

@@ -13,6 +13,9 @@ mod m20261203_000003_conversations_and_proposals;
 mod m20261203_000004_fiches;
 mod m20261203_000005_whole_ratings;
 mod m20261204_000006_review_embeddings;
+mod m20261204_000007_profiles;
+
+pub use m20261204_000007_profiles::OWNER_PROFILE_ID;
 
 pub struct Migrator;
 
@@ -26,6 +29,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261203_000004_fiches::Migration),
             Box::new(m20261203_000005_whole_ratings::Migration),
             Box::new(m20261204_000006_review_embeddings::Migration),
+            Box::new(m20261204_000007_profiles::Migration),
         ]
     }
 }

@@ -11,11 +11,16 @@ sont générés depuis cette description ; l'intégration continue échoue s'ils
 
 ### Authentification
 
-- Chaque téléphone appairé détient un **jeton d'appareil** opaque (32 octets aléatoires),
+- Chaque téléphone détient un **jeton d'appareil** opaque (32 octets aléatoires),
   envoyé par `Authorization: Bearer <jeton>`.
-- Pas de cookie, pas de mot de passe.
-- Sans jeton valide, ou avec le jeton d'un appareil retiré : `401`. L'application
-  revient alors à l'écran d'appairage.
+- Pas de cookie. Askarr ne garde aucun mot de passe.
+- Un jeton appartient à un **profil**. Celui du propriétaire tient le compte ; celui
+  d'un membre n'atteint que ses propres fiches, discussions et propositions : celles d'un
+  autre profil rendent `404`.
+- Les routes du compte (réglages, connexions, connexion aux fournisseurs, codes
+  d'appairage, profils) rendent `403 owner_only` à un membre.
+- Sans jeton valide, ou avec le jeton d'un appareil ou d'un profil retiré : `401`.
+  L'application revient alors à l'écran de connexion.
 - Chaque requête porte `X-Askarr-App-Version`. Si la version est trop ancienne pour le
   serveur : `426 app_too_old`.
 
@@ -45,10 +50,15 @@ anglais destiné aux journaux et au débogage.
 |---|---|
 | `GET /server` | Sans authentification. Rend `serverId`, `version`, `minAppVersion`. Sert à vérifier que l'adresse saisie est bien un serveur Askarr |
 | `POST /pairing` | Sans authentification. Corps : `code`, `deviceName`, `platform`, `appVersion`. Rend le jeton d'appareil, une seule fois |
-| `POST /pairing/codes` | Depuis un appareil déjà appairé : crée un code pour en appairer un autre. Rend `code`, `expiresAt` et le contenu du code QR |
-| `GET /devices` | Appareils appairés, avec leur dernière activité |
-| `PATCH /devices/{id}` | Renomme un appareil |
-| `DELETE /devices/{id}` | Retire un appareil ; son jeton cesse de fonctionner aussitôt |
+| `POST /session/jellyfin` | Sans authentification. Corps : `username`, `password`, `deviceName`, `platform`, `appVersion`. Vérifie le nom et le mot de passe auprès du Jellyfin de l'installation, crée le profil à la première connexion et rend le jeton d'appareil. `403 owner_uses_pairing_code` pour le compte Jellyfin du propriétaire, `403 profile_removed`, `422 setting_missing` si Jellyfin n'est pas relié, `502 jellyfin_unauthorized` si Jellyfin refuse. Compte dans la même limite d'essais que l'appairage |
+| `GET /me` | Le profil et l'appareil de la requête |
+| `POST /pairing/codes` | Propriétaire. Crée un code pour appairer un autre de ses appareils. Rend `code`, `expiresAt` et le contenu du code QR |
+| `GET /devices` | Appareils, avec leur dernière activité et leur profil : tous pour le propriétaire, les siens pour un membre |
+| `PATCH /devices/{id}` | Renomme un appareil (un membre : un des siens) |
+| `DELETE /devices/{id}` | Retire un appareil ; son jeton cesse de fonctionner aussitôt (un membre : un des siens) |
+| `GET /profiles` | Propriétaire. Les profils, le sien d'abord, avec le nombre d'appareils de chacun ; les profils retirés y figurent |
+| `DELETE /profiles/{id}` | Propriétaire. Retire un membre : ses appareils cessent de fonctionner, son compte Jellyfin ne peut plus se connecter, ses fiches sont gardées |
+| `POST /profiles/{id}/restore` | Propriétaire. Rétablit un membre retiré |
 | `GET /health` | État du serveur. Sans authentification, sans détail sensible |
 
 ### Déroulé de l'appairage
@@ -160,7 +170,7 @@ secret.
 | `GET /titles/{mediaType}/{tmdbId}` | Détail d'un titre, état, fiche |
 | `GET /titles/{mediaType}/{tmdbId}/sources` | Ce que les indexeurs ont pour un titre, lu par Prowlarr : `status` (`not_configured`, `not_released`, `checked`), `found`, `underLimit` et `limitGb` (films, si une taille maximale est réglée), `bestSeeders`, les cinq `releases` les plus partagées. Une estimation, gardée une demi-heure |
 | `POST /library/additions` | Ajout à la main. Corps : `mediaType`, `tmdbId`, et `force` pour ajouter un titre que les indexeurs n'ont pas (sans lui : `422 no_source`, avec `found`, `underLimit`, `limitGb` en détails) |
-| `GET /library/additions?page=` | Journal des ajouts |
+| `GET /library/additions?page=` | Journal des ajouts de tous les profils ; chaque entrée dit qui l'a faite (`addedBy`) |
 | `GET /sharing` | Ce que le serveur partage, lu dans qBittorrent : `status` (`not_configured`, `read`), `uploadedGb` et `ratio` (ceux des fichiers listés), `allTimeUploadedGb` et `allTimeRatio` (depuis l'installation de qBittorrent, torrents supprimés compris), `uploadSpeed`, et `files`, les fichiers complets, ceux où le partage compte le plus d'abord : `name`, `mediaType?`, `sizeGb`, `seeders?`, `leechers?`, `fewSources`, `ratio`, `uploadedGb`. `502 qbittorrent_…` s'il ne répond pas |
 
 Forme d'un titre dans les réponses :
@@ -218,8 +228,8 @@ Précisions :
 
 | Méthode et chemin | Rôle |
 |---|---|
-| `GET /conversations?page=` | Liste, la plus récente d'abord |
-| `POST /conversations` | Crée une discussion vide. Corps optionnel : `provider`, `model` |
+| `GET /conversations?page=` | Liste des discussions du profil, la plus récente d'abord |
+| `POST /conversations` | Crée une discussion vide. Corps optionnel : `provider`, `model`. Pour un membre, un fournisseur connecté par abonnement rend `403 provider_reserved` ; sans fournisseur nommé, il reçoit le premier payé à l'usage |
 | `GET /conversations/{id}` | Messages, activité des outils, propositions avec leur état courant |
 | `DELETE /conversations/{id}` | Supprime la discussion et sa session d'agent |
 | `POST /conversations/{id}/messages` | Envoie un message. **La réponse est un flux d'événements** |

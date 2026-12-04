@@ -42,6 +42,36 @@ pub mod pairing_code {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
+pub mod profile {
+    use sea_orm::entity::prelude::*;
+
+    /// One person of the installation. The owner is the row of
+    /// [`crate::profiles::OWNER_PROFILE_ID`].
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "profiles")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub id: String,
+        /// The name of the Jellyfin account. Empty: an owner who linked none.
+        pub name: String,
+        /// `owner` or `member`.
+        pub role: String,
+        /// The Jellyfin account a member signs in with.
+        #[sea_orm(unique)]
+        pub jellyfin_user_id: Option<String>,
+        /// Last import of a member's watch history.
+        pub jellyfin_synced_at: Option<DateTime>,
+        /// Removed by the owner: its devices are revoked and it cannot sign in.
+        pub removed_at: Option<DateTime>,
+        pub created_at: DateTime,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
 pub mod device {
     use sea_orm::entity::prelude::*;
 
@@ -52,6 +82,8 @@ pub mod device {
         pub id: String,
         #[sea_orm(unique)]
         pub token_hash: String,
+        /// The profile it belongs to.
+        pub profile_id: String,
         pub name: String,
         pub platform: String,
         pub app_version: String,
@@ -166,6 +198,8 @@ pub mod addition {
         /// `added` or `failed`.
         pub outcome: String,
         pub error_code: Option<String>,
+        /// The profile that asked for it.
+        pub profile_id: String,
         pub created_at: DateTime,
     }
 
@@ -191,6 +225,8 @@ pub mod conversation {
         pub model: String,
         /// Session of the agent program, to resume the conversation there.
         pub backend_session_id: Option<String>,
+        /// The profile it belongs to.
+        pub profile_id: String,
         pub created_at: DateTime,
         /// Last activity: what the purge looks at.
         pub updated_at: DateTime,
@@ -298,6 +334,8 @@ pub mod proposal {
         pub library_status: String,
         /// `proposed`, `adding`, `added`, `failed`, `dismissed` or `superseded`.
         pub status: String,
+        /// The profile it was made for.
+        pub profile_id: String,
         pub expires_at: DateTime,
         pub created_at: DateTime,
     }
@@ -316,8 +354,9 @@ pub mod fiche {
     pub struct Model {
         #[sea_orm(primary_key, auto_increment = false)]
         pub id: String,
-        /// One record per title.
+        /// One record per title and per profile.
         pub title_id: String,
+        pub profile_id: String,
         /// Whole number from 1 to 10. Empty: not rated yet.
         pub rating: Option<i32>,
         #[sea_orm(column_type = "Text", nullable)]

@@ -81,6 +81,8 @@ pub enum ToolEvent {
 /// The turn a tool call belongs to.
 pub struct Turn {
     pub conversation_id: String,
+    /// The profile the conversation belongs to: its records are the ones the tools read.
+    pub profile_id: String,
     /// The answer being written.
     pub message_id: String,
     /// Language of the few words shown by the app.
@@ -654,7 +656,11 @@ impl ToolBox {
             .iter()
             .map(|info| (info.media_type, info.tmdb_id))
             .collect();
-        let fiches = self.fiches.summaries(&keys).await.map_err(internal)?;
+        let fiches = self
+            .fiches
+            .summaries(&turn.profile_id, &keys)
+            .await
+            .map_err(internal)?;
         let results: Vec<Value> = titles
             .iter()
             .zip(&states)
@@ -689,13 +695,18 @@ impl ToolBox {
         let key = (info.media_type, info.tmdb_id);
         let fiche = self
             .fiches
-            .summaries(&[key])
+            .summaries(&turn.profile_id, &[key])
             .await
             .map_err(internal)?
             .remove(&key);
         let mut title = listed(info, &state, fiche.as_ref());
         if let Some(fiche) = fiche.filter(|fiche| fiche.has_review) {
-            let review = self.fiches.get(&fiche.id).await.map_err(internal)?.review;
+            let review = self
+                .fiches
+                .get(&turn.profile_id, &fiche.id)
+                .await
+                .map_err(internal)?
+                .review;
             title["my_review"] = json!(review.map(|review| shorten(&review, REVIEW_CHARS)));
         }
         title["overview"] = json!(info.overview);
@@ -717,8 +728,8 @@ impl ToolBox {
 
     async fn get_taste_profile(&self, turn: &Turn, input: Value) -> Result<Done, String> {
         let NoInput {} = parse(input)?;
-        let records = self.fiches.count().await.map_err(internal)?;
-        let rated = self.fiches.rated().await.map_err(internal)?;
+        let records = self.fiches.count(&turn.profile_id).await.map_err(internal)?;
+        let rated = self.fiches.rated(&turn.profile_id).await.map_err(internal)?;
         let profile = taste::profile(records, &rated);
         let mut text = serde_json::to_value(&profile).map_err(internal)?;
         if profile.rated == 0 {
@@ -745,10 +756,13 @@ impl ToolBox {
         if !(1..=MAX_REVIEW_MATCHES).contains(&limit) {
             return Err(format!("`limit` must be between 1 and {MAX_REVIEW_MATCHES}."));
         }
-        let matches = index.search(query, limit).await.map_err(|error| {
-            tracing::warn!(%error, "the search in reviews failed");
-            "The search in reviews did not answer. Go on without it.".to_owned()
-        })?;
+        let matches = index
+            .search(&turn.profile_id, query, limit)
+            .await
+            .map_err(|error| {
+                tracing::warn!(%error, "the search in reviews failed");
+                "The search in reviews did not answer. Go on without it.".to_owned()
+            })?;
         let results: Vec<Value> = matches
             .iter()
             .map(|found| {
@@ -796,7 +810,7 @@ impl ToolBox {
         };
         let viewed = self
             .fiches
-            .watch_history(media_type, since, limit)
+            .watch_history(&turn.profile_id, media_type, since, limit)
             .await
             .map_err(internal)?;
         let titles: Vec<Value> = viewed
@@ -966,7 +980,7 @@ impl ToolBox {
             .collect();
         let recorded = self
             .proposals
-            .replace(&turn.conversation_id, &turn.message_id, items)
+            .replace(&turn.profile_id, &turn.conversation_id, &turn.message_id, items)
             .await
             .map_err(|error| match error {
                 ProposalError::Catalog(error) => catalog_failure(error),

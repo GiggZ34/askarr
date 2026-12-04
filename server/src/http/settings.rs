@@ -390,7 +390,7 @@ pub async fn arr_options(
 
 #[utoipa::path(
     post, path = "/api/v1/connections/jellyfin/connect", tag = "settings",
-    description = "Signs in to Jellyfin, keeps the access token and forgets the password.",
+    description = "Signs in to Jellyfin, keeps the access token and forgets the password. The account becomes the owner's: their watch history comes from it, and the other people of the installation sign in to Askarr with their own account of this Jellyfin.",
     request_body = JellyfinConnectBody,
     responses(
         (status = 200, body = JellyfinView),
@@ -410,6 +410,10 @@ pub async fn jellyfin_connect(
         .connections
         .jellyfin_connect(&body.url, body.username.trim(), &body.password)
         .await?;
+    // The owner's profile takes the name of the account they linked.
+    if let Some(name) = &section.user_name {
+        state.profiles.name_owner(name).await?;
+    }
     state.invalidate_status().await;
     // The watch history is imported right away, in the background.
     state.jellyfin_import.request();

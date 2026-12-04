@@ -136,6 +136,7 @@ impl Setup {
     async fn offered(&self) -> Vec<String> {
         let turn = self.app.state.tools.open_turn(Turn {
             conversation_id: "conversation".into(),
+            profile_id: askarr::profiles::OWNER_PROFILE_ID.into(),
             message_id: "message".into(),
             language: Language::Fr,
             events: Box::new(|_| {}),
@@ -223,7 +224,11 @@ async fn reviews_are_found_by_their_meaning() {
 
     let found = setup
         .index()
-        .search("un monde de machines et de réalité virtuelle", 2)
+        .search(
+            askarr::profiles::OWNER_PROFILE_ID,
+            "un monde de machines et de réalité virtuelle",
+            2,
+        )
         .await
         .expect("search");
     assert_eq!(found.len(), 2);
@@ -451,7 +456,11 @@ async fn mistral_is_asked_in_its_own_way() {
     assert_eq!(sent[0].get("input_type"), None);
     let found = setup
         .index()
-        .search("de la chimie et de la drogue", 1)
+        .search(
+            askarr::profiles::OWNER_PROFILE_ID,
+            "de la chimie et de la drogue",
+            1,
+        )
         .await
         .expect("search");
     assert_eq!(found[0].fiche.title.title, "Breaking Bad");

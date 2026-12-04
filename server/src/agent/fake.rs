@@ -74,6 +74,7 @@ pub struct FakeBackend {
     /// Development server: where the default model chosen in the app is read.
     settings: Option<SettingsStore>,
     sign_in: Mutex<SignIn>,
+    mode: ProviderMode,
 }
 
 /// The sign-in the development server plays, so that the screens can be tried.
@@ -96,7 +97,15 @@ impl FakeBackend {
                 connected: true,
                 pending: None,
             }),
+            mode: ProviderMode::Subscription,
         }
+    }
+
+    /// The same provider paid by use, with a key: every profile may use it, where a
+    /// subscription is the owner's alone.
+    pub fn paid_by_use(mut self) -> Self {
+        self.mode = ProviderMode::ApiKey;
+        self
     }
 
     /// The same answers under OpenAI's name, signed out at first: its sign-in by code
@@ -124,6 +133,7 @@ impl FakeBackend {
                 connected: true,
                 pending: None,
             }),
+            mode: ProviderMode::Subscription,
         }
     }
 
@@ -227,7 +237,7 @@ impl AgentBackend for FakeBackend {
         BackendStatus {
             installed: true,
             connected: self.sign_in().connected,
-            mode: ProviderMode::Subscription,
+            mode: self.mode,
         }
     }
 

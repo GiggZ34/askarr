@@ -21,7 +21,7 @@ use tokio::sync::Notify;
 
 use crate::{
     connectors::embeddings::{EmbedError, Embedder, Purpose},
-    fiches::{Fiche, FicheFilter, Fiches},
+    fiches::{Fiche, Fiches},
     store::{self, Db, entities::review_embedding},
 };
 
@@ -155,7 +155,7 @@ impl ReviewsIndex {
     async fn sync_once(&self) -> Result<usize, IndexError> {
         let provider = self.embedder.provider().as_str();
         let model = self.embedder.model();
-        let fiches = self.fiches.all(FicheFilter::default()).await.map_err(stored)?;
+        let fiches = self.fiches.of_everyone().await.map_err(stored)?;
         let wanted: HashMap<String, (String, String)> = fiches
             .iter()
             .filter_map(|fiche| {
@@ -236,8 +236,13 @@ impl ReviewsIndex {
         *self.entries.write().unwrap_or_else(PoisonError::into_inner) = entries;
     }
 
-    /// The reviews closest in meaning to the text, the closest first.
-    pub async fn search(&self, query: &str, limit: usize) -> Result<Vec<Match>, IndexError> {
+    /// The reviews of a profile closest in meaning to the text, the closest first.
+    pub async fn search(
+        &self,
+        profile_id: &str,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<Match>, IndexError> {
         let vectors = self.embedder.embed(&[query.to_owned()], Purpose::Query).await?;
         let Some(asked) = vectors.first().and_then(|vector| unit(vector)) else {
             return Ok(Vec::new());
@@ -251,11 +256,13 @@ impl ReviewsIndex {
             .map(|entry| (entry.fiche_id.clone(), dot(&entry.vector, &asked)))
             .collect();
         scored.sort_by(|a, b| b.1.total_cmp(&a.1));
-        scored.truncate(limit);
-        let mut matches = Vec::with_capacity(scored.len());
+        let mut matches = Vec::with_capacity(limit);
         for (fiche_id, similarity) in scored {
-            // Removed since the last update: left out.
-            if let Ok(fiche) = self.fiches.get(&fiche_id).await {
+            if matches.len() >= limit {
+                break;
+            }
+            // Of another profile, or removed since the last update: left out.
+            if let Ok(fiche) = self.fiches.get(profile_id, &fiche_id).await {
                 matches.push(Match { fiche, similarity });
             }
         }
