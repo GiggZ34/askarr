@@ -19,9 +19,12 @@ use tokio::{
     sync::{Mutex, mpsc},
 };
 
-use super::{AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, SYSTEM_PROMPT, TurnInput, Usage};
+use super::{
+    AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, ModelChoice, SYSTEM_PROMPT, TurnInput, Usage,
+    with_context,
+};
 use crate::{
-    settings::{ClaudeSettings, Language, ProviderId, ProviderMode, SettingsStore, secret_names},
+    settings::{ClaudeSettings, ProviderId, ProviderMode, SettingsStore, secret_names},
     store,
     tools::{self, mcp},
 };
@@ -32,6 +35,14 @@ const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
 /// What is kept of the program's error output, for the logs.
 const MAX_STDERR_BYTES: u64 = 8 * 1024;
 const API_KEY_VARIABLE: &str = "ANTHROPIC_API_KEY";
+
+/// The models offered for Claude: the program has no list to ask for. The first is the
+/// default of a new installation.
+const MODELS: [(&str, &str, &str); 3] = [
+    ("claude-opus-5-5", "Claude Opus 5.5", "The most capable"),
+    ("claude-sonnet-5-5", "Claude Sonnet 5.5", "Balanced"),
+    ("claude-haiku-5-5", "Claude Haiku 5.5", "Fast and affordable"),
+];
 
 /// Which session of the program a turn runs in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -179,22 +190,6 @@ fn parse_line(line: &str) -> Line {
         },
         _ => Line::Other,
     }
-}
-
-/// The message as the program receives it: the date and the language of the app first,
-/// since the instructions never change.
-fn with_context(input: &TurnInput, recap: Option<&str>) -> String {
-    let language = match input.language {
-        Language::Fr => "French",
-        Language::En => "English",
-    };
-    let mut message = format!("[Today is {}. The app is set to {language}.]\n\n", input.today);
-    if let Some(recap) = recap {
-        message.push_str(recap);
-        message.push_str("\n\n");
-    }
-    message.push_str(&input.user_message);
-    message
 }
 
 /// The files of one turn: where the program finds the tools, with the token of the turn,
@@ -541,6 +536,30 @@ impl AgentBackend for ClaudeBackend {
                 message: failure.message,
             },
         });
+    }
+
+    /// The fixed list, plus the model of the settings when it is another one.
+    async fn models(&self) -> Result<Vec<ModelChoice>, String> {
+        let chosen = self.default_model().await;
+        let mut models: Vec<ModelChoice> = MODELS
+            .iter()
+            .enumerate()
+            .map(|(position, (id, name, description))| ModelChoice {
+                id: (*id).to_owned(),
+                name: (*name).to_owned(),
+                description: Some((*description).to_owned()),
+                is_default: position == 0,
+            })
+            .collect();
+        if !models.iter().any(|model| model.id == chosen) {
+            models.push(ModelChoice {
+                name: chosen.clone(),
+                id: chosen,
+                description: None,
+                is_default: false,
+            });
+        }
+        Ok(models)
     }
 }
 

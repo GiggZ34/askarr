@@ -31,6 +31,7 @@ pub mod secret_names {
     pub const SONARR_API_KEY: &str = "sonarr.api_key";
     pub const JELLYFIN_ACCESS_TOKEN: &str = "jellyfin.access_token";
     pub const CLAUDE_API_KEY: &str = "provider.claude.api_key";
+    pub const OPENAI_API_KEY: &str = "provider.openai.api_key";
 }
 
 #[derive(Debug, Error)]
@@ -339,6 +340,38 @@ impl Section for ClaudeSettings {
             return Err(SettingsError::invalid(
                 "defaultModel",
                 "expected a model name such as claude-opus-5-5",
+            ));
+        }
+        Ok(self)
+    }
+}
+
+/// How OpenAI is reached, through the Codex program.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct OpenAiSettings {
+    pub mode: ProviderMode,
+    /// Model of the conversations that do not name one. Empty: the one the program
+    /// picks itself, which follows its versions.
+    #[schema(example = "gpt-6.2-sol")]
+    pub default_model: Option<String>,
+}
+
+impl Section for OpenAiSettings {
+    const KEY: &'static str = "provider.openai";
+    const SECRET: Option<&'static str> = Some(secret_names::OPENAI_API_KEY);
+
+    fn check(mut self) -> Result<Self, SettingsError> {
+        self.default_model = self
+            .default_model
+            .map(|model| model.trim().to_owned())
+            .filter(|model| !model.is_empty());
+        if let Some(model) = &self.default_model
+            && (model.len() > 64 || model.contains(char::is_whitespace))
+        {
+            return Err(SettingsError::invalid(
+                "defaultModel",
+                "expected a model name such as gpt-6.2-sol",
             ));
         }
         Ok(self)

@@ -363,6 +363,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/providers/{provider}/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Where the sign-in started from the app stands. Once it is `none` again, the status of the server says whether the provider is connected. */
+        get: operations["login_state"];
+        put?: never;
+        /** @description Starts a sign-in: gives a page of the provider and a code to enter there. The password never goes through Askarr. A sign-in already waiting is replaced. */
+        post: operations["start_login"];
+        /** @description Gives up the sign-in that is waiting. */
+        delete: operations["cancel_login"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/providers/{provider}/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Signs out of the subscription on the server. */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/providers/{provider}/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The models a provider offers, for the lists of the app. OpenAI's come from its program; Claude's are a fixed list. */
+        get: operations["models"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/server": {
         parameters: {
             query?: never;
@@ -834,6 +887,23 @@ export interface components {
             /** Format: int32 */
             messagesToday: number;
         };
+        /** @enum {string} */
+        LoginStatus: "none" | "pending" | "failed";
+        /** @description Where a sign-in started from the app stands. */
+        LoginView: {
+            /** @description `failed`: what the provider's program said, in English, for the logs. */
+            error?: string | null;
+            /**
+             * Format: date-time
+             * @description `pending`: until when the code can be used.
+             */
+            expiresAt?: string | null;
+            status: components["schemas"]["LoginStatus"];
+            /** @description `pending`: the code to enter there. */
+            userCode?: string | null;
+            /** @description `pending`: the page of the provider where the code is entered. */
+            verificationUrl?: string | null;
+        };
         /**
          * @description TMDB's two kinds of titles. A film goes to Radarr, a series to Sonarr.
          * @enum {string}
@@ -856,6 +926,17 @@ export interface components {
         MessageRole: "user" | "assistant";
         /** @enum {string} */
         MessageStatus: "streaming" | "complete" | "cancelled" | "error";
+        /** @description A model a provider offers, for the lists of the app. */
+        ModelChoice: {
+            description?: string | null;
+            id: string;
+            /** @description The one the provider itself would pick. */
+            isDefault: boolean;
+            name: string;
+        };
+        ModelList: {
+            items: components["schemas"]["ModelChoice"][];
+        };
         NewConversation: {
             /** @description The default model of the provider when absent. */
             model?: string | null;
@@ -863,6 +944,25 @@ export interface components {
         };
         NewMessage: {
             text: string;
+        };
+        /** @description How OpenAI is reached, through the Codex program. */
+        OpenAiSettings: {
+            /**
+             * @description Model of the conversations that do not name one. Empty: the one the program
+             *     picks itself, which follows its versions.
+             * @default null
+             * @example gpt-6.2-sol
+             */
+            defaultModel: string | null;
+            /** @default subscription */
+            mode: components["schemas"]["ProviderMode"];
+        };
+        OpenAiView: components["schemas"]["OpenAiSettings"] & {
+            /**
+             * @description The key of the API key mode. A subscription has none: the owner signs in on
+             *     OpenAI's site, with a code the app shows.
+             */
+            apiKey: components["schemas"]["SecretState"];
         };
         PairedServer: {
             serverId: string;
@@ -1057,7 +1157,8 @@ export interface components {
         /**
          * @description Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;
          *     `null` resets a field. For `tmdb`, `radarr` and `sonarr`, `apiKey` sets the key and
-         *     `null` removes it; the same goes for `claude`, whose key serves the `api_key` mode.
+         *     `null` removes it; the same goes for `claude` and `openai`, whose key serves the
+         *     `api_key` mode.
          *     For `jellyfin`, only `syncIntervalHours` can be changed.
          */
         SettingsPatch: {
@@ -1069,13 +1170,13 @@ export interface components {
             conversationRetentionDays?: number | null;
             /** Format: int32 */
             dailyMessageLimit?: number | null;
-            /** @description `claude`: model of the conversations that do not name one. */
+            /** @description `claude`, `openai`: model of the conversations that do not name one. */
             defaultModel?: string | null;
             defaultProvider?: string | null;
             language?: string | null;
             /** Format: int32 */
             minFreeSpaceGb?: number | null;
-            /** @description `claude`: `subscription` or `api_key`. */
+            /** @description `claude`, `openai`: `subscription` or `api_key`. */
             mode?: string | null;
             /** Format: int32 */
             proposalTtlDays?: number | null;
@@ -1092,6 +1193,7 @@ export interface components {
             claude: components["schemas"]["ClaudeView"];
             general: components["schemas"]["GeneralSettings"];
             jellyfin: components["schemas"]["JellyfinView"];
+            openai: components["schemas"]["OpenAiView"];
             radarr: components["schemas"]["RadarrView"];
             sonarr: components["schemas"]["SonarrView"];
             tmdb: components["schemas"]["TmdbView"];
@@ -2180,6 +2282,189 @@ export interface operations {
             };
         };
     };
+    login_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `claude` or `openai` */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginView"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `openai` */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginView"];
+                };
+            };
+            /** @description `login_not_supported` (Claude), `provider_not_available` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `provider_unavailable` */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    cancel_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `claude` or `openai` */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `openai` */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `login_not_supported` (Claude) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    models: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `claude` or `openai` */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelList"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `provider_not_available` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `provider_unavailable`: the program did not answer */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     server_info: {
         parameters: {
             query?: never;
@@ -2261,7 +2546,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description `general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent` or `claude` */
+                /** @description `general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent`, `claude` or `openai` */
                 section: string;
             };
             cookie?: never;

@@ -8,6 +8,7 @@
 //! listening, and the app finds the result in the conversation.
 
 pub mod claude;
+pub mod codex;
 pub mod fake;
 
 use std::{
@@ -188,6 +189,59 @@ pub struct BackendStatus {
     pub mode: ProviderMode,
 }
 
+/// A model a provider offers, for the lists of the app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelChoice {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    /// The one the provider itself would pick.
+    pub is_default: bool,
+}
+
+/// Where a sign-in started from the app stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoginState {
+    /// None asked for, or the last one succeeded.
+    None,
+    /// A code was given: the owner enters it on the provider's own site.
+    Pending {
+        verification_url: String,
+        user_code: String,
+        expires_at: DateTime<Utc>,
+    },
+    Failed {
+        message: String,
+    },
+}
+
+#[derive(Debug, Error)]
+pub enum LoginError {
+    /// The provider does not let another application start its sign-in.
+    #[error("this provider is signed in to with its own program, on the server")]
+    Unsupported,
+    #[error("{0}")]
+    Failed(String),
+}
+
+/// The message as an agent program receives it: the date and the language of the app
+/// first, since the instructions never change.
+pub(crate) fn with_context(input: &TurnInput, recap: Option<&str>) -> String {
+    let language = match input.language {
+        // The app says "vous": so does the answer.
+        Language::Fr => "French. Address the person as \"vous\"",
+        Language::En => "English",
+    };
+    let mut message = format!("[Today is {}. The app is set to {language}.]\n\n", input.today);
+    if let Some(recap) = recap {
+        message.push_str(recap);
+        message.push_str("\n\n");
+    }
+    message.push_str(&input.user_message);
+    message
+}
+
 /// One provider of answers: an agent program, or the fake one of the tests.
 #[async_trait]
 pub trait AgentBackend: Send + Sync {
@@ -204,6 +258,26 @@ pub trait AgentBackend: Send + Sync {
     /// Runs one turn, sending what happens. The turn is over after `Completed` or
     /// `Failed`; dropping the future stops it.
     async fn run_turn(&self, input: TurnInput, events: mpsc::UnboundedSender<AgentEvent>);
+
+    /// The models the app offers for this provider.
+    async fn models(&self) -> Result<Vec<ModelChoice>, String> {
+        Ok(Vec::new())
+    }
+
+    /// Starts a sign-in the owner finishes on the provider's own site.
+    async fn start_login(&self) -> Result<LoginState, LoginError> {
+        Err(LoginError::Unsupported)
+    }
+
+    async fn login_state(&self) -> LoginState {
+        LoginState::None
+    }
+
+    async fn cancel_login(&self) {}
+
+    async fn logout(&self) -> Result<(), LoginError> {
+        Err(LoginError::Unsupported)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -463,6 +537,11 @@ impl Agent {
     /// Where the agent programs reach the tools, once the server listens there.
     pub fn set_tools_url(&self, url: String) {
         let _ = self.tools_url.set(url);
+    }
+
+    /// The provider, when it is wired on this server.
+    pub fn provider(&self, provider: ProviderId) -> Option<Arc<dyn AgentBackend>> {
+        self.backend(provider.as_str())
     }
 
     fn backend(&self, provider: &str) -> Option<Arc<dyn AgentBackend>> {

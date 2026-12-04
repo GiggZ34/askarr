@@ -6,7 +6,9 @@ use utoipa::{
     openapi::security::{Http, HttpAuthScheme, SecurityScheme},
 };
 
-use super::{conversations, fiches, jellyfin, library, pairing, proposals, settings, status, titles};
+use super::{
+    conversations, fiches, jellyfin, library, pairing, proposals, providers, settings, status, titles,
+};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -49,6 +51,11 @@ use super::{conversations, fiches, jellyfin, library, pairing, proposals, settin
         fiches::delete_fiche,
         library::list_library,
         jellyfin::sync,
+        providers::models,
+        providers::start_login,
+        providers::login_state,
+        providers::cancel_login,
+        providers::logout,
     ),
     components(schemas(crate::error::ErrorBody)),
     modifiers(&DeviceToken),
