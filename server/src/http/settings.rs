@@ -97,6 +97,8 @@ pub struct SettingsView {
 /// `null` removes it; the same goes for `claude` and `openai`, whose key serves the
 /// `api_key` mode.
 /// For `jellyfin`, only `syncIntervalHours` can be changed.
+/// `maxMovieSizeGb` and `maxSizePerHourGb` are written into Radarr and Sonarr, where
+/// they hold for every title; they are saved only once the service took them.
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[allow(dead_code)] // Documentation only: the body is handled as a merge patch.
@@ -113,6 +115,10 @@ pub struct SettingsPatch {
     pub anime_quality_profile_id: Option<i32>,
     pub anime_root_folder_path: Option<String>,
     pub min_free_space_gb: Option<u32>,
+    /// `radarr`: largest file of a film, written into Radarr.
+    pub max_movie_size_gb: Option<f64>,
+    /// `sonarr`: largest size of an hour of episode, written into Sonarr.
+    pub max_size_per_hour_gb: Option<f64>,
     pub sync_interval_hours: Option<u32>,
     pub default_provider: Option<String>,
     /// `claude`, `openai`: `subscription` or `api_key`.
@@ -195,6 +201,8 @@ pub async fn get_settings(
         (status = 200, body = SettingsView, description = "All settings after the change"),
         (status = 400, body = ErrorBody, description = "`validation_failed`"),
         (status = 404, body = ErrorBody),
+        (status = 422, body = ErrorBody, description = "`setting_missing`: a size limit without the service's address or key"),
+        (status = 502, body = ErrorBody, description = "e.g. `radarr_unreachable`: the service did not take the size limit; the other fields are saved"),
     )
 )]
 pub async fn patch_section(
@@ -207,8 +215,8 @@ pub async fn patch_section(
     match section.as_str() {
         "general" => apply::<GeneralSettings>(settings, patch).await?,
         "tmdb" => apply::<TmdbSettings>(settings, patch).await?,
-        "radarr" => apply::<RadarrSettings>(settings, patch).await?,
-        "sonarr" => apply::<SonarrSettings>(settings, patch).await?,
+        "radarr" => patch_radarr(&state, patch).await?,
+        "sonarr" => patch_sonarr(&state, patch).await?,
         "jellyfin" => apply::<JellyfinSettings>(settings, patch).await?,
         "agent" => apply::<AgentSettings>(settings, patch).await?,
         "claude" => apply::<ClaudeSettings>(settings, patch).await?,
@@ -222,6 +230,57 @@ pub async fn patch_section(
 
 async fn apply<S: Section>(settings: &SettingsStore, patch: serde_json::Value) -> ApiResult<()> {
     settings.patch::<S>(patch).await?;
+    Ok(())
+}
+
+/// Radarr's section, then its size limit, which lives in Radarr: it is written there
+/// when it changes, or when the address does. If Radarr does not take it, the other
+/// fields stay saved and the limit goes back to what Radarr holds.
+async fn patch_radarr(state: &AppState, patch: serde_json::Value) -> ApiResult<()> {
+    let settings = &state.settings;
+    let before: RadarrSettings = settings.load().await?;
+    let after = settings.patch::<RadarrSettings>(patch).await?;
+    let moved = after.url != before.url;
+    let limit = after.max_movie_size_gb;
+    if limit == before.max_movie_size_gb && !(moved && limit.is_some()) {
+        return Ok(());
+    }
+    if let Err(error) = state.connections.set_movie_size_limit(limit).await {
+        let max_movie_size_gb = if moved { None } else { before.max_movie_size_gb };
+        settings
+            .save(&RadarrSettings {
+                max_movie_size_gb,
+                ..after
+            })
+            .await?;
+        state.invalidate_status().await;
+        return Err(error.into());
+    }
+    Ok(())
+}
+
+/// Sonarr's section and its size limit, handled as for Radarr.
+async fn patch_sonarr(state: &AppState, patch: serde_json::Value) -> ApiResult<()> {
+    let settings = &state.settings;
+    let before: SonarrSettings = settings.load().await?;
+    let after = settings.patch::<SonarrSettings>(patch).await?;
+    let moved = after.url != before.url;
+    let limit = after.max_size_per_hour_gb;
+    if limit == before.max_size_per_hour_gb && !(moved && limit.is_some()) {
+        return Ok(());
+    }
+    // What was set at another address says nothing about this one.
+    let previous = if moved { None } else { before.max_size_per_hour_gb };
+    if let Err(error) = state.connections.set_size_per_hour_limit(limit, previous).await {
+        settings
+            .save(&SonarrSettings {
+                max_size_per_hour_gb: previous,
+                ..after
+            })
+            .await?;
+        state.invalidate_status().await;
+        return Err(error.into());
+    }
     Ok(())
 }
 

@@ -7,8 +7,11 @@ import { Button, ButtonRow, Choice, Field, LoadError, Loading, Notice, Paragraph
 import { errorText } from '@/i18n';
 
 import { SaveResult, TestResult } from './feedback';
+import { formatSize, parseSize } from './size';
 
-type ArrView = Schemas['RadarrView'] & Partial<Pick<Schemas['SonarrView'], 'animeQualityProfileId' | 'animeRootFolderPath'>>;
+type ArrView = Omit<Schemas['RadarrView'], 'maxMovieSizeGb'> &
+  Partial<Pick<Schemas['RadarrView'], 'maxMovieSizeGb'>> &
+  Partial<Pick<Schemas['SonarrView'], 'animeQualityProfileId' | 'animeRootFolderPath' | 'maxSizePerHourGb'>>;
 
 /** Radarr and Sonarr are set up the same way; Sonarr adds optional anime settings. */
 export function ArrForm({ service }: { service: ArrService }) {
@@ -19,20 +22,28 @@ export function ArrForm({ service }: { service: ArrService }) {
 }
 
 function ArrFields({ service, stored }: { service: ArrService; stored: ArrView }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [url, setUrl] = useState(stored.url ?? '');
   const [apiKey, setApiKey] = useState('');
   const [minFreeSpace, setMinFreeSpace] = useState(String(stored.minFreeSpaceGb ?? 50));
+  // Radarr limits a film, Sonarr an hour of episode; the service holds the limit itself.
+  const sizeField = service === 'radarr' ? 'maxMovieSizeGb' : 'maxSizePerHourGb';
+  const [maxSize, setMaxSize] = useState(formatSize(stored[sizeField], i18n.language));
+  const [maxSizeRefused, setMaxSizeRefused] = useState(false);
   const test = useTestConnection(service);
   const save = usePatchSettings(service);
   const configured = Boolean(stored.url) && stored.apiKey.isSet;
 
   const saveConnection = () => {
     const threshold = Number.parseInt(minFreeSpace, 10);
+    const size = parseSize(maxSize);
+    setMaxSizeRefused(size === undefined);
+    if (size === undefined) return;
     save.mutate({
       url: url.trim() === '' ? null : url.trim(),
       ...(apiKey ? { apiKey } : {}),
       ...(Number.isNaN(threshold) ? {} : { minFreeSpaceGb: threshold }),
+      [sizeField]: size,
     });
   };
 
@@ -59,6 +70,14 @@ function ArrFields({ service, stored }: { service: ArrService; stored: ArrView }
           onChangeText={setMinFreeSpace}
           keyboardType="number-pad"
           hint={t('connection.minFreeSpaceHint')}
+        />
+        <Field
+          label={t(service === 'radarr' ? 'connection.maxMovieSize' : 'connection.maxSizePerHour')}
+          value={maxSize}
+          onChangeText={setMaxSize}
+          keyboardType="decimal-pad"
+          hint={t(service === 'radarr' ? 'connection.maxMovieSizeHint' : 'connection.maxSizePerHourHint')}
+          error={maxSizeRefused ? t('connection.maxSizeInvalid') : undefined}
         />
         <ButtonRow>
           <Button

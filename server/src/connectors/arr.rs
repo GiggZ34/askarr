@@ -5,7 +5,8 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use serde_json::Value;
+use reqwest::Method;
+use serde_json::{Value, json};
 use thiserror::Error;
 
 use super::{
@@ -156,6 +157,87 @@ pub enum ArrAddError {
 /// Downloads listed in one call. A home queue holds a handful of entries.
 const QUEUE_PAGE_SIZE: u32 = 1000;
 
+/// Name of the custom format Askarr keeps in Radarr for the size limit.
+pub const SIZE_LIMIT_FORMAT: &str = "Askarr size limit";
+/// Score of that format in every quality profile: a release carrying it falls below
+/// the profile's minimum and is refused.
+const REFUSED_SCORE: i64 = -10_000;
+/// Upper bound of the size rule, in GB. No file is that large.
+const SIZE_RULE_CEILING_GB: f64 = 10_000.0;
+/// Sonarr refuses a maximum too close to a quality's minimum size; a quality whose
+/// minimum is nearer than this to the limit is left as it is. MB per minute.
+const DEFINITION_MARGIN: f64 = 2.0;
+
+/// Sonarr counts sizes in MB per minute of episode.
+fn mb_per_minute(gb_per_hour: f64) -> f64 {
+    (gb_per_hour * 1024.0 / 60.0 * 10.0).round() / 10.0
+}
+
+/// Writes the size into a custom format rule of Radarr: it then matches every release
+/// above `limit_gb`. False when the rule has no minimum size to set.
+fn set_size_rule(rule: &mut Value, limit_gb: f64) -> bool {
+    let Some(fields) = rule["fields"].as_array_mut() else {
+        return false;
+    };
+    let mut found = false;
+    for field in fields {
+        if field["name"] == "min" {
+            field["value"] = json!(limit_gb);
+            found = true;
+        } else if field["name"] == "max" {
+            field["value"] = json!(SIZE_RULE_CEILING_GB);
+        }
+    }
+    found
+}
+
+/// Gives the format the refusing score in a quality profile. True when the profile
+/// changed and has to be sent back.
+fn refuse_format(profile: &mut Value, format_id: i64) -> bool {
+    let Some(items) = profile["formatItems"].as_array_mut() else {
+        return false;
+    };
+    match items.iter_mut().find(|item| item["format"] == format_id) {
+        Some(item) if item["score"] == REFUSED_SCORE => false,
+        Some(item) => {
+            item["score"] = json!(REFUSED_SCORE);
+            true
+        }
+        None => {
+            items.push(json!({ "format": format_id, "name": SIZE_LIMIT_FORMAT, "score": REFUSED_SCORE }));
+            true
+        }
+    }
+}
+
+/// Applies a limit, in MB per minute, to Sonarr's quality definitions: each quality
+/// that fits under it gets it as its maximum. A quality that carried the previous limit
+/// and does not get the new one loses its maximum. Returns the definitions to send
+/// back, changed.
+fn cap_definitions(definitions: Vec<Value>, limit: Option<f64>, previous: Option<f64>) -> Vec<Value> {
+    let mut changed = Vec::new();
+    for mut definition in definitions {
+        let min = definition["minSize"].as_f64().unwrap_or(0.0);
+        let max = definition["maxSize"].as_f64();
+        let wanted = match limit {
+            Some(limit) if min < limit - DEFINITION_MARGIN => Some(limit),
+            _ if same_size(max, previous) => None,
+            _ => continue,
+        };
+        if same_size(max, wanted) {
+            continue;
+        }
+        definition["maxSize"] = json!(wanted);
+        definition["preferredSize"] = json!(wanted.map(|limit| limit - 1.0));
+        changed.push(definition);
+    }
+    changed
+}
+
+fn same_size(a: Option<f64>, b: Option<f64>) -> bool {
+    matches!((a, b), (Some(a), Some(b)) if (a - b).abs() < 0.05)
+}
+
 #[derive(Clone)]
 pub struct ArrClient {
     http: reqwest::Client,
@@ -181,6 +263,132 @@ impl ArrClient {
         })
         .await?;
         read_json(self.kind.service(), response).await
+    }
+
+    /// Sends a change and checks that the service took it. Never retried.
+    async fn write(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<reqwest::Response, ConnectorError> {
+        let service = self.kind.service();
+        let mut request = self
+            .http
+            .request(method, join(&self.base_url, &format!("/api/v3{path}")))
+            .header("X-Api-Key", &self.api_key);
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        check_status(service, send_write(service, path, request).await?)
+    }
+
+    fn invalid(&self, detail: &str) -> ConnectorError {
+        ConnectorError::InvalidResponse {
+            service: self.kind.service(),
+            detail: detail.to_owned(),
+        }
+    }
+
+    /// Sets, changes or removes the largest file Radarr may download for a film.
+    ///
+    /// Radarr has no such setting. The limit is a custom format that matches every
+    /// release above the size, with a score so low in every quality profile that the
+    /// release is refused. It holds for every film of Radarr, however it was added.
+    pub async fn set_movie_size_limit(&self, limit_gb: Option<f64>) -> Result<(), ConnectorError> {
+        let formats: Vec<Value> = self.get("/customformat").await?;
+        let existing = formats
+            .iter()
+            .find(|format| format["name"] == SIZE_LIMIT_FORMAT)
+            .and_then(|format| format["id"].as_i64());
+        let Some(limit_gb) = limit_gb else {
+            if let Some(id) = existing {
+                self.write(Method::DELETE, &format!("/customformat/{id}"), None)
+                    .await?;
+            }
+            return Ok(());
+        };
+
+        // The rule is taken from Radarr's own list, so it has the shape this version
+        // of Radarr expects.
+        let rules: Vec<Value> = self.get("/customformat/schema").await?;
+        let mut rule = rules
+            .into_iter()
+            .find(|rule| rule["implementation"] == "SizeSpecification")
+            .ok_or_else(|| self.invalid("no size rule among the custom format rules"))?;
+        if !set_size_rule(&mut rule, limit_gb) {
+            return Err(self.invalid("the size rule has no minimum size"));
+        }
+        rule["name"] = json!("Size");
+        rule["negate"] = json!(false);
+        rule["required"] = json!(true);
+        let mut format = json!({
+            "name": SIZE_LIMIT_FORMAT,
+            "includeCustomFormatWhenRenaming": false,
+            "specifications": [rule],
+        });
+        let format_id = match existing {
+            Some(id) => {
+                format["id"] = json!(id);
+                self.write(Method::PUT, &format!("/customformat/{id}"), Some(&format))
+                    .await?;
+                id
+            }
+            None => {
+                let response = self.write(Method::POST, "/customformat", Some(&format)).await?;
+                let created: Created = decode_json(response, MAX_ANSWER_BYTES)
+                    .await
+                    .map_err(|_| self.invalid("no id in the answer to the new custom format"))?;
+                i64::from(created.id)
+            }
+        };
+
+        let profiles: Vec<Value> = self.get("/qualityprofile").await?;
+        for mut profile in profiles {
+            if !refuse_format(&mut profile, format_id) {
+                continue;
+            }
+            let id = profile["id"]
+                .as_i64()
+                .ok_or_else(|| self.invalid("a quality profile without id"))?;
+            self.write(Method::PUT, &format!("/qualityprofile/{id}"), Some(&profile))
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Sets, changes or removes the largest size Sonarr may download for one hour of
+    /// episode.
+    ///
+    /// Sonarr counts sizes by the minute, per quality, and applies them to a whole
+    /// season as well. The limit becomes the maximum of every quality that fits under
+    /// it; `previous_gb` is the limit set before, whose maximums are lifted where the
+    /// new one does not replace them. It holds for every series of Sonarr.
+    pub async fn set_size_per_hour_limit(
+        &self,
+        limit_gb: Option<f64>,
+        previous_gb: Option<f64>,
+    ) -> Result<(), ConnectorError> {
+        let definitions: Vec<Value> = self.get("/qualitydefinition").await?;
+        let changed = cap_definitions(
+            definitions,
+            limit_gb.map(mb_per_minute),
+            previous_gb.map(mb_per_minute),
+        );
+        // One quality at a time: Sonarr applies that at once, whereas it only applies
+        // its update of the whole list some seconds after having answered.
+        for definition in changed {
+            let id = definition["id"]
+                .as_i64()
+                .ok_or_else(|| self.invalid("a quality definition without id"))?;
+            self.write(
+                Method::PUT,
+                &format!("/qualitydefinition/{id}"),
+                Some(&definition),
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     /// Checks the address and the key, and that the service is the expected one.
@@ -392,5 +600,60 @@ mod tests {
         assert_eq!(profiles[0].name, "HD-1080p");
         let folders = client.root_folders().await.unwrap();
         assert_eq!(folders[0].free_space, Some(530_000_000_000));
+    }
+
+    #[test]
+    fn a_size_rule_matches_what_is_above_the_limit() {
+        let mut rule = json!({ "implementation": "SizeSpecification", "fields": [
+            { "name": "min", "value": 0 }, { "name": "max", "value": 100 }
+        ] });
+        assert!(set_size_rule(&mut rule, 4.0));
+        assert_eq!(rule["fields"][0]["value"], 4.0);
+        assert_eq!(rule["fields"][1]["value"], SIZE_RULE_CEILING_GB);
+        assert!(!set_size_rule(&mut json!({ "fields": [] }), 4.0));
+    }
+
+    #[test]
+    fn a_profile_refuses_the_format_once() {
+        let mut profile = json!({ "id": 4, "formatItems": [{ "format": 9, "name": "x", "score": 0 }] });
+        assert!(refuse_format(&mut profile, 9));
+        assert_eq!(profile["formatItems"][0]["score"], REFUSED_SCORE);
+        assert!(!refuse_format(&mut profile, 9));
+        // A profile that does not list the format yet gets it.
+        let mut bare = json!({ "id": 5, "formatItems": [] });
+        assert!(refuse_format(&mut bare, 9));
+        assert_eq!(bare["formatItems"][0]["format"], 9);
+    }
+
+    #[test]
+    fn a_limit_caps_the_qualities_that_fit_under_it() {
+        let web = json!({ "id": 1, "minSize": 4.0, "preferredSize": 95.0, "maxSize": 130.0 });
+        let remux = json!({ "id": 2, "minSize": 35.0, "preferredSize": 95.0, "maxSize": null });
+        let fresh = || vec![web.clone(), remux.clone()];
+        // 1.5 GB an hour is 25.6 MB a minute.
+        let limit = mb_per_minute(1.5);
+        assert_eq!(limit, 25.6);
+
+        // The remux starts above the limit: it is not sent back.
+        let capped = cap_definitions(fresh(), Some(limit), None);
+        assert_eq!(capped.len(), 1);
+        assert_eq!(capped[0]["id"], 1);
+        assert_eq!(capped[0]["maxSize"], 25.6);
+        assert_eq!(capped[0]["preferredSize"], 24.6);
+        // The same limit again changes nothing.
+        let state = vec![capped[0].clone(), remux.clone()];
+        assert!(cap_definitions(state.clone(), Some(limit), Some(limit)).is_empty());
+
+        // Removing the limit lifts the maximums it had set, and only those.
+        let lifted = cap_definitions(state, None, Some(limit));
+        assert_eq!(lifted.len(), 1);
+        assert_eq!(lifted[0]["maxSize"], Value::Null);
+        assert_eq!(lifted[0]["preferredSize"], Value::Null);
+        assert!(cap_definitions(fresh(), None, Some(limit)).is_empty());
+
+        // A higher limit reaches the quality the lower one left out.
+        let raised = cap_definitions(fresh(), Some(mb_per_minute(3.0)), None);
+        assert_eq!(raised.len(), 2);
+        assert_eq!(raised[1]["maxSize"], 51.2);
     }
 }

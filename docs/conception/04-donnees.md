@@ -105,8 +105,8 @@ Contenu des réglages (JSON) :
 |---|---|
 | `general` | `language`, `dailyMessageLimit`, `conversationRetentionDays`, `proposalTtlDays` |
 | `tmdb` | `language`, `region` |
-| `radarr` | `url`, `qualityProfileId`, `rootFolderPath`, `minFreeSpaceGb` |
-| `sonarr` | `url`, `qualityProfileId`, `rootFolderPath`, `animeQualityProfileId?`, `animeRootFolderPath?`, `minFreeSpaceGb` |
+| `radarr` | `url`, `qualityProfileId`, `rootFolderPath`, `minFreeSpaceGb`, `maxMovieSizeGb?` |
+| `sonarr` | `url`, `qualityProfileId`, `rootFolderPath`, `animeQualityProfileId?`, `animeRootFolderPath?`, `minFreeSpaceGb`, `maxSizePerHourGb?` |
 | `jellyfin` | `url`, `userId`, `userName`, `syncIntervalHours`, `lastSyncAt` |
 | `provider.claude`, `provider.openai` | `mode` (`subscription`, `api_key`), `defaultModel`, `effort` |
 | `agent` | `defaultProvider` |

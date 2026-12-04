@@ -171,6 +171,10 @@ pub struct RadarrSettings {
     pub root_folder_path: Option<String>,
     /// Additions are refused below this much free space.
     pub min_free_space_gb: u32,
+    /// Largest file Radarr may download for one film. Askarr writes it into Radarr, so
+    /// it holds for every film there. `null` sets no limit.
+    #[schema(minimum = 0.1, maximum = 1000)]
+    pub max_movie_size_gb: Option<f64>,
 }
 
 impl Default for RadarrSettings {
@@ -180,6 +184,7 @@ impl Default for RadarrSettings {
             quality_profile_id: None,
             root_folder_path: None,
             min_free_space_gb: 50,
+            max_movie_size_gb: None,
         }
     }
 }
@@ -193,6 +198,11 @@ impl Section for RadarrSettings {
         self.root_folder_path = check_path("rootFolderPath", self.root_folder_path)?;
         check_profile("qualityProfileId", self.quality_profile_id)?;
         in_range("minFreeSpaceGb", self.min_free_space_gb, 0, 1_000_000)?;
+        check_size("maxMovieSizeGb", self.max_movie_size_gb, 0.1)?;
+        // The limit lives in Radarr: without an address there is none.
+        if self.url.is_none() {
+            self.max_movie_size_gb = None;
+        }
         Ok(self)
     }
 }
@@ -209,6 +219,10 @@ pub struct SonarrSettings {
     /// Used for anime when set; otherwise `rootFolderPath`.
     pub anime_root_folder_path: Option<String>,
     pub min_free_space_gb: u32,
+    /// Largest size Sonarr may download for one hour of episode. Askarr writes it into
+    /// Sonarr, so it holds for every series there. `null` sets no limit.
+    #[schema(minimum = 0.5, maximum = 1000)]
+    pub max_size_per_hour_gb: Option<f64>,
 }
 
 impl Default for SonarrSettings {
@@ -220,6 +234,7 @@ impl Default for SonarrSettings {
             anime_quality_profile_id: None,
             anime_root_folder_path: None,
             min_free_space_gb: 50,
+            max_size_per_hour_gb: None,
         }
     }
 }
@@ -235,6 +250,12 @@ impl Section for SonarrSettings {
         check_profile("qualityProfileId", self.quality_profile_id)?;
         check_profile("animeQualityProfileId", self.anime_quality_profile_id)?;
         in_range("minFreeSpaceGb", self.min_free_space_gb, 0, 1_000_000)?;
+        // Below, Sonarr's own minimum sizes leave no room for any quality.
+        check_size("maxSizePerHourGb", self.max_size_per_hour_gb, 0.5)?;
+        // The limit lives in Sonarr: without an address there is none.
+        if self.url.is_none() {
+            self.max_size_per_hour_gb = None;
+        }
         Ok(self)
     }
 }
@@ -397,6 +418,19 @@ fn in_range(field: &str, value: u32, min: u32, max: u32) -> Result<(), SettingsE
         return Err(SettingsError::invalid(field, format!("expected {min} to {max}")));
     }
     Ok(())
+}
+
+/// The largest size limit accepted, in GB.
+const MAX_SIZE_LIMIT_GB: f64 = 1000.0;
+
+fn check_size(field: &str, size_gb: Option<f64>, min: f64) -> Result<(), SettingsError> {
+    match size_gb {
+        Some(size) if !(min..=MAX_SIZE_LIMIT_GB).contains(&size) => Err(SettingsError::invalid(
+            field,
+            format!("expected {min} to {MAX_SIZE_LIMIT_GB}"),
+        )),
+        _ => Ok(()),
+    }
 }
 
 fn check_url(field: &str, url: Option<String>) -> Result<Option<String>, SettingsError> {

@@ -133,6 +133,9 @@ npx expo run:android    # needs the Android SDK
   rules change; with an API key, none of this applies.
 - **Daily limit.** 50 messages a day by default, to protect your plan. Change it in
   Settings → General.
+- **Size limits.** In Settings → Connections, set the largest size of a film (Radarr)
+  and the largest size per hour of episode (Sonarr). Askarr writes them into Radarr and
+  Sonarr, so they apply to everything those download, not only to what Askarr adds.
 - **Search in your reviews** (optional). Set `ASKARR_RAG_ENABLED=true`,
   `ASKARR_RAG_PROVIDER` (`voyage` or `mistral`) and `ASKARR_RAG_API_KEY` in the compose
   file.

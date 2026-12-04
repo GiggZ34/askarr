@@ -420,6 +420,26 @@ Non essayé : un tour de modèle sur cette installation (il faut la connexion du
 propriétaire à un fournisseur) ; l'application sur les téléphones contre ce serveur ;
 l'image `arm64` publiée.
 
+## Limites de taille
+
+Le 2026-12-04, le réglage des limites de taille a été essayé contre un Radarr 7.0.3 et
+un Sonarr 4.0.20 neufs, lancés dans des conteneurs jetables, par l'API d'Askarr.
+
+| Question | Réponse |
+|---|---|
+| Radarr prend-il la limite ? | **Oui.** Le format `Askarr size limit` est créé avec sa règle de taille et noté `-10000` dans les six profils ; changer la limite modifie le même format ; la retirer le supprime |
+| La règle refuse-t-elle vraiment ? | **Oui**, vu sur l'installation du porteur du projet avec la même règle posée à la main : sur 57 versions d'un film, les 35 de plus de 4 Go sont refusées, avec pour motif le score sous le minimum du profil |
+| Sonarr prend-il la limite ? | **Oui.** À 1,5 Go par heure, les seize qualités jusqu'au 1080p passent à 25,6 Mo par minute au plus ; les six dont le minimum est de 35 (remux, 4K) restent telles quelles ; à 3 Go par heure, toutes sont limitées |
+| Le retrait fonctionne-t-il ? | **Oui.** Les maximums posés sont retirés ; Sonarr accepte une qualité sans maximum ni taille préférée |
+
+Constat : la modification groupée des qualités de Sonarr répond `202` avec les
+anciennes valeurs et n'est appliquée qu'environ cinq secondes plus tard. Deux
+changements rapprochés lisaient donc un état périmé. Askarr modifie chaque qualité
+séparément, ce que Sonarr applique aussitôt.
+
+Non essayé : le téléchargement d'un épisode sous la limite de Sonarr (aucune série sur
+ces installations).
+
 ## Appels TMDB
 
 Tous les appels de [06-connecteurs.md](06-connecteurs.md) répondent avec le jeton de

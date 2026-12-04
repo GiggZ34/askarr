@@ -254,6 +254,23 @@ impl Connections {
         })
     }
 
+    /// Writes the largest size of a film into Radarr; `None` removes it.
+    pub async fn set_movie_size_limit(&self, limit_gb: Option<f64>) -> Result<(), ConnectionError> {
+        let client = self.arr_client(ArrKind::Radarr).await?;
+        Ok(client.set_movie_size_limit(limit_gb).await?)
+    }
+
+    /// Writes the largest size of an hour of episode into Sonarr; `None` removes it.
+    /// `previous_gb` is the limit Askarr had set before.
+    pub async fn set_size_per_hour_limit(
+        &self,
+        limit_gb: Option<f64>,
+        previous_gb: Option<f64>,
+    ) -> Result<(), ConnectionError> {
+        let client = self.arr_client(ArrKind::Sonarr).await?;
+        Ok(client.set_size_per_hour_limit(limit_gb, previous_gb).await?)
+    }
+
     /// Signs in to Jellyfin, keeps the token and forgets the password.
     pub async fn jellyfin_connect(
         &self,

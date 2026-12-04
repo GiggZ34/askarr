@@ -1069,6 +1069,13 @@ export interface components {
         };
         RadarrSettings: {
             /**
+             * Format: double
+             * @description Largest file Radarr may download for one film. Askarr writes it into Radarr, so
+             *     it holds for every film there. `null` sets no limit.
+             * @default null
+             */
+            maxMovieSizeGb: number | null;
+            /**
              * Format: int32
              * @description Additions are refused below this much free space.
              * @default 50
@@ -1186,6 +1193,8 @@ export interface components {
          *     `null` removes it; the same goes for `claude` and `openai`, whose key serves the
          *     `api_key` mode.
          *     For `jellyfin`, only `syncIntervalHours` can be changed.
+         *     `maxMovieSizeGb` and `maxSizePerHourGb` are written into Radarr and Sonarr, where
+         *     they hold for every title; they are saved only once the service took them.
          */
         SettingsPatch: {
             /** Format: int32 */
@@ -1200,6 +1209,16 @@ export interface components {
             defaultModel?: string | null;
             defaultProvider?: string | null;
             language?: string | null;
+            /**
+             * Format: double
+             * @description `radarr`: largest file of a film, written into Radarr.
+             */
+            maxMovieSizeGb?: number | null;
+            /**
+             * Format: double
+             * @description `sonarr`: largest size of an hour of episode, written into Sonarr.
+             */
+            maxSizePerHourGb?: number | null;
             /** Format: int32 */
             minFreeSpaceGb?: number | null;
             /** @description `claude`, `openai`: `subscription` or `api_key`. */
@@ -1236,6 +1255,13 @@ export interface components {
              * @default null
              */
             animeRootFolderPath: string | null;
+            /**
+             * Format: double
+             * @description Largest size Sonarr may download for one hour of episode. Askarr writes it into
+             *     Sonarr, so it holds for every series there. `null` sets no limit.
+             * @default null
+             */
+            maxSizePerHourGb: number | null;
             /**
              * Format: int32
              * @default 50
@@ -2639,6 +2665,24 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `setting_missing`: a size limit without the service's address or key */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description e.g. `radarr_unreachable`: the service did not take the size limit; the other fields are saved */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
