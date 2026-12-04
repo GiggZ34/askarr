@@ -20,7 +20,18 @@ export default function ModelsScreen() {
   if (settings.isError) return <LoadError error={settings.error} onRetry={() => void settings.refetch()} />;
 
   const connected = providers.filter((provider) => provider.connected);
-  const modes = { claude: settings.data.claude.mode, openai: settings.data.openai.mode };
+  // How each provider is paid for. OpenRouter only bills by use.
+  const payment = (provider: ProviderId) =>
+    provider === 'openrouter'
+      ? t('models.plan.openrouter')
+      : t(settings.data[provider].mode === 'api_key' ? 'provider.apiKey' : `models.plan.${provider}`);
+  // OpenRouter with a key but no model kept cannot answer yet: say what is missing.
+  const state = (provider: ProviderId, isConnected: boolean) =>
+    isConnected
+      ? t('provider.connected')
+      : provider === 'openrouter' && settings.data.openrouter?.apiKey.isSet
+        ? t('openrouter.noModel')
+        : t('provider.notConnected');
   const refresh = () => {
     void settings.refetch();
     void status.refetch();
@@ -50,8 +61,8 @@ export default function ModelsScreen() {
             {index > 0 ? <Divider /> : null}
             <Row
               label={t(`provider.${provider.provider}`)}
-              detail={t(modes[provider.provider] === 'api_key' ? 'provider.apiKey' : `models.plan.${provider.provider}`)}
-              value={status.data ? t(provider.connected ? 'provider.connected' : 'provider.notConnected') : t('status.checking')}
+              detail={payment(provider.provider)}
+              value={status.data ? state(provider.provider, provider.connected) : t('status.checking')}
               status={status.data ? (provider.connected ? 'success' : 'warning') : 'info'}
               onPress={() => router.push(`/provider/${provider.provider}`)}
             />

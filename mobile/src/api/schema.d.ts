@@ -363,6 +363,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/providers/{provider}/catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Every model of a provider the owner can keep. For OpenRouter: its models that can use tools, the most used first, with their prices. For the others: the same as their models. */
+        get: operations["catalogue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/providers/{provider}/login": {
         parameters: {
             query?: never;
@@ -373,10 +390,27 @@ export interface paths {
         /** @description Where the sign-in started from the app stands. Once it is `none` again, the status of the server says whether the provider is connected. */
         get: operations["login_state"];
         put?: never;
-        /** @description Starts a sign-in: gives a page of the provider and a code to enter there. The password never goes through Askarr. A sign-in already waiting is replaced. */
+        /** @description Starts a sign-in: gives a page of the provider, and for OpenAI a code to enter there. The password never goes through Askarr. A sign-in already waiting is replaced. */
         post: operations["start_login"];
         /** @description Gives up the sign-in that is waiting. */
         delete: operations["cancel_login"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/providers/{provider}/login/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Ends a sign-in with the code the provider's site showed. The server exchanges it for a key, which it keeps encrypted. */
+        post: operations["finish_login"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -391,7 +425,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Signs out of the subscription on the server. */
+        /** @description Signs out of the subscription on the server. For OpenRouter: forgets the key, which stays valid at OpenRouter until it is deleted there. */
         post: operations["logout"];
         delete?: never;
         options?: never;
@@ -406,7 +440,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The models a provider offers, for the lists of the app. OpenAI's come from its program; Claude's are a fixed list. */
+        /** @description The models a provider offers, for the lists of the app. OpenAI's come from its program; Claude's are a fixed list; OpenRouter's are the ones the owner kept. */
         get: operations["models"];
         put?: never;
         post?: never;
@@ -904,6 +938,10 @@ export interface components {
             /** Format: int32 */
             messagesToday: number;
         };
+        /** @description The code the provider's site showed at the end of the sign-in. */
+        LoginCode: {
+            code: string;
+        };
         /** @enum {string} */
         LoginStatus: "none" | "pending" | "failed";
         /** @description Where a sign-in started from the app stands. */
@@ -916,9 +954,12 @@ export interface components {
              */
             expiresAt?: string | null;
             status: components["schemas"]["LoginStatus"];
-            /** @description `pending`: the code to enter there. */
+            /**
+             * @description `pending`: the code to enter on that page. Without one, the page shows a code
+             *     to send to `POST /providers/{provider}/login/code`.
+             */
             userCode?: string | null;
-            /** @description `pending`: the page of the provider where the code is entered. */
+            /** @description `pending`: the page of the provider where the owner signs in. */
             verificationUrl?: string | null;
         };
         /**
@@ -947,9 +988,20 @@ export interface components {
         ModelChoice: {
             description?: string | null;
             id: string;
+            /**
+             * Format: double
+             * @description What a million tokens read by the model cost, in US dollars, when the provider
+             *     bills by use and says its prices.
+             */
+            inputPricePerMillion?: number | null;
             /** @description The one the provider itself would pick. */
             isDefault: boolean;
             name: string;
+            /**
+             * Format: double
+             * @description The same for the tokens the model writes.
+             */
+            outputPricePerMillion?: number | null;
         };
         ModelList: {
             items: components["schemas"]["ModelChoice"][];
@@ -979,6 +1031,30 @@ export interface components {
              * @description The key of the API key mode. A subscription has none: the owner signs in on
              *     OpenAI's site, with a code the app shows.
              */
+            apiKey: components["schemas"]["SecretState"];
+        };
+        /**
+         * @description OpenRouter, reached directly with a key. It has hundreds of models: the owner keeps
+         *     a few, which the app then offers.
+         */
+        OpenRouterSettings: {
+            /**
+             * @description Model of the conversations that do not name one: one of `models`. Set to the
+             *     first of them when it is missing or no longer kept.
+             * @default null
+             */
+            defaultModel: string | null;
+            /**
+             * @description The models kept, in the order the app shows them.
+             * @default []
+             * @example [
+             *       "google/gemini-2.5-flash"
+             *     ]
+             */
+            models: string[];
+        };
+        OpenRouterView: components["schemas"]["OpenRouterSettings"] & {
+            /** @description The key, obtained by the sign-in or entered by hand. */
             apiKey: components["schemas"]["SecretState"];
         };
         PairedServer: {
@@ -1045,7 +1121,7 @@ export interface components {
             titles: string[];
         };
         /** @enum {string} */
-        ProviderId: "claude" | "openai";
+        ProviderId: "claude" | "openai" | "openrouter";
         /**
          * @description How a provider is paid for.
          * @enum {string}
@@ -1061,6 +1137,11 @@ export interface components {
         Providers: {
             claude: components["schemas"]["ProviderStatus"];
             openai: components["schemas"]["ProviderStatus"];
+            /**
+             * @description No program here: `installed` is always true. `connected` asks for a key and a
+             *     model kept.
+             */
+            openrouter: components["schemas"]["ProviderStatus"];
         };
         QualityProfile: {
             /** Format: int32 */
@@ -1191,7 +1272,7 @@ export interface components {
          * @description Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;
          *     `null` resets a field. For `tmdb`, `radarr` and `sonarr`, `apiKey` sets the key and
          *     `null` removes it; the same goes for `claude` and `openai`, whose key serves the
-         *     `api_key` mode.
+         *     `api_key` mode, and for `openrouter`.
          *     For `jellyfin`, only `syncIntervalHours` can be changed.
          *     `maxMovieSizeGb` and `maxSizePerHourGb` are written into Radarr and Sonarr, where
          *     they hold for every title; they are saved only once the service took them.
@@ -1205,7 +1286,10 @@ export interface components {
             conversationRetentionDays?: number | null;
             /** Format: int32 */
             dailyMessageLimit?: number | null;
-            /** @description `claude`, `openai`: model of the conversations that do not name one. */
+            /**
+             * @description `claude`, `openai`: model of the conversations that do not name one.
+             *     `openrouter`: one of `models`.
+             */
             defaultModel?: string | null;
             defaultProvider?: string | null;
             language?: string | null;
@@ -1223,6 +1307,8 @@ export interface components {
             minFreeSpaceGb?: number | null;
             /** @description `claude`, `openai`: `subscription` or `api_key`. */
             mode?: string | null;
+            /** @description `openrouter`: the models kept among OpenRouter's, at most 20. */
+            models?: string[] | null;
             /** Format: int32 */
             proposalTtlDays?: number | null;
             /** Format: int32 */
@@ -1239,6 +1325,7 @@ export interface components {
             general: components["schemas"]["GeneralSettings"];
             jellyfin: components["schemas"]["JellyfinView"];
             openai: components["schemas"]["OpenAiView"];
+            openrouter: components["schemas"]["OpenRouterView"];
             radarr: components["schemas"]["RadarrView"];
             sonarr: components["schemas"]["SonarrView"];
             tmdb: components["schemas"]["TmdbView"];
@@ -2334,6 +2421,54 @@ export interface operations {
             };
         };
     };
+    catalogue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `claude`, `openai` or `openrouter` */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelList"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `provider_not_available` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `provider_unavailable`: the provider did not answer */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     login_state: {
         parameters: {
             query?: never;
@@ -2369,7 +2504,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description `openai` */
+                /** @description `openai` or `openrouter` */
                 provider: string;
             };
             cookie?: never;
@@ -2432,12 +2567,63 @@ export interface operations {
             };
         };
     };
+    finish_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `openrouter` */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginCode"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `login_not_waiting`: no sign-in is waiting, or it expired */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `login_code_refused`, `login_not_supported` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `provider_unavailable` */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     logout: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                /** @description `openai` */
+                /** @description `openai` or `openrouter` */
                 provider: string;
             };
             cookie?: never;
@@ -2474,7 +2660,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description `claude` or `openai` */
+                /** @description `claude`, `openai` or `openrouter` */
                 provider: string;
             };
             cookie?: never;
@@ -2635,7 +2821,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description `general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent`, `claude` or `openai` */
+                /** @description `general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `agent`, `claude`, `openai` or `openrouter` */
                 section: string;
             };
             cookie?: never;

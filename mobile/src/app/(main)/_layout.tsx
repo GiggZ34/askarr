@@ -37,6 +37,8 @@ export default function MainLayout() {
       <Stack.Screen name="models" options={{ title: t('models.title') }} />
       <Stack.Screen name="provider/claude" options={{ title: t('provider.claude') }} />
       <Stack.Screen name="provider/openai" options={{ title: t('provider.openai') }} />
+      <Stack.Screen name="provider/openrouter" options={{ title: t('provider.openrouter') }} />
+      <Stack.Screen name="provider/openrouter-models" options={{ title: t('openrouter.addTitle') }} />
       <Stack.Screen name="setup" options={{ title: '' }} />
       <Stack.Screen name="connection/[service]" options={{ title: t('settings.connections') }} />
       <Stack.Screen name="general" options={{ title: t('settings.general') }} />

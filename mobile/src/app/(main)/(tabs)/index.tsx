@@ -15,7 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError, type Schemas } from '@/api/client';
-import { useConversation } from '@/api/hooks';
+import { isProvider, useConversation } from '@/api/hooks';
 import { Icon } from '@/components/icons';
 import { Button, ButtonRow, Failure, Notice, Title } from '@/components/ui';
 import { Composer } from '@/features/discussion/composer';
@@ -66,7 +66,7 @@ export default function DiscussionScreen() {
   const answers: ModelPick | undefined =
     id === null
       ? next
-      : current && (current.provider === 'claude' || current.provider === 'openai')
+      : current && isProvider(current.provider)
         ? { provider: current.provider, model: current.model || undefined }
         : undefined;
   const modelName = pickName(
