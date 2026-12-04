@@ -282,6 +282,33 @@ Mesuré le 2026-12-04 sur l'installation du porteur du projet, quatre indexeurs 
 12 secondes par titre, six titres sur six reconnus (dont un film cherché sous son titre
 français et son titre d'origine).
 
+## 6 ter. qBittorrent (facultatif)
+
+Base : `{url}/api/v2`. Sert à montrer ce que le serveur partage. qBittorrent n'a pas de
+clé : Askarr ouvre une session avec le nom et le mot de passe à chaque lecture, et le
+mot de passe est gardé chiffré comme une clé.
+
+| Besoin | Appel | État |
+|---|---|---|
+| Session | `POST /auth/login`, corps `username`, `password` en formulaire, en-tête `Referer` → cookie `QBT_SID_…` | **[Vérifié]** 5.3.1, le 2026-12-04 : `204` et le cookie ; `401` si le mot de passe est faux |
+| Test de connexion | `GET /app/version` → `v5.3.1` en texte | **[Vérifié]** ; `403` sans cookie |
+| Totaux | `GET /sync/maindata` → `server_state.alltime_ul`, `up_info_speed`, `global_ratio` | **[Vérifié]** |
+| Fichiers | `GET /torrents/info` → `name`, `category`, `size`, `progress`, `num_complete`, `num_incomplete`, `ratio`, `uploaded` | **[Vérifié]** |
+
+- **Fichiers partagés.** Seuls les torrents complets (`progress` à 1) sont listés.
+- **Ordre.** Le rapport des personnes en attente (`num_incomplete`) aux sources
+  (`num_complete`) : plus il est grand, plus le partage compte. Un torrent dont le
+  tracker n'a rien dit (`-1`) vient en dernier.
+- **Peu de sources.** 20 sources ou moins.
+- **Nom.** Les mots du nom du torrent avant l'année ou la saison, l'année entre
+  parenthèses. C'est le nom de la version, pas le titre du catalogue.
+- **Film ou série.** D'après la catégorie que Radarr et Sonarr donnent à leurs
+  téléchargements (`radarr`, `tv-sonarr`…). Sans catégorie reconnue, rien n'est dit.
+- **Envoyé en tout.** qBittorrent ne compte pas par jour : `alltime_ul` vaut depuis son
+  installation, torrents supprimés compris.
+- **Adresse.** qBittorrent refuse (`401`) une demande dont le port n'est pas celui où il
+  écoute : l'adresse donnée doit être la sienne, sans changement de port en chemin.
+
 ## 7. Vecteurs (si RAG)
 
 | Fournisseur | Appel | Dimension |

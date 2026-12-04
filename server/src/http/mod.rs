@@ -99,6 +99,7 @@ pub fn router(state: AppState) -> Router {
             get(fiches::get_fiche).delete(fiches::delete_fiche),
         )
         .route("/library", get(library::list_library))
+        .route("/sharing", get(library::sharing))
         .route("/jellyfin/sync", post(jellyfin::sync))
         .route("/rag/reindex", post(reviews::reindex))
         .route(

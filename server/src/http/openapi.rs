@@ -53,6 +53,7 @@ use super::{
         fiches::get_fiche,
         fiches::delete_fiche,
         library::list_library,
+        library::sharing,
         jellyfin::sync,
         reviews::reindex,
         providers::models,

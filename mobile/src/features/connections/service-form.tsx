@@ -3,6 +3,7 @@ import type { AnyService } from '@/api/hooks';
 import { ArrForm } from './arr-form';
 import { JellyfinForm } from './jellyfin-form';
 import { ProwlarrForm } from './prowlarr-form';
+import { QbittorrentForm } from './qbittorrent-form';
 import { TmdbForm } from './tmdb-form';
 
 /** The form of one service, shared by the connection assistant and the settings. */
@@ -17,5 +18,7 @@ export function ServiceForm({ service }: { service: AnyService }) {
       return <JellyfinForm />;
     case 'prowlarr':
       return <ProwlarrForm />;
+    case 'qbittorrent':
+      return <QbittorrentForm />;
   }
 }

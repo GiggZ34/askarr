@@ -533,6 +533,23 @@ export interface paths {
         patch: operations["patch_section"];
         trace?: never;
     };
+    "/api/v1/sharing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What the server shares, read in qBittorrent: the totals, and the files it has in full, those where sharing counts most first (few people have them, some wait for them). Without qBittorrent, `status` is `not_configured`. */
+        get: operations["sharing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/titles/search": {
         parameters: {
             query?: never;
@@ -708,9 +725,14 @@ export interface components {
         };
         /** @description Values to test instead of the stored ones. Missing fields fall back to the settings. */
         ConnectionTestRequest: {
-            /** @description TMDB, Radarr or Sonarr key. Ignored for Jellyfin. */
+            /**
+             * @description TMDB, Radarr, Sonarr or Prowlarr key; the password of qBittorrent. Ignored for
+             *     Jellyfin.
+             */
             apiKey?: string | null;
             url?: string | null;
+            /** @description qBittorrent only: the user name. */
+            username?: string | null;
         };
         Conversation: {
             /** Format: date-time */
@@ -1193,6 +1215,23 @@ export interface components {
         ProwlarrView: components["schemas"]["ProwlarrSettings"] & {
             apiKey: components["schemas"]["SecretState"];
         };
+        /**
+         * @description qBittorrent, optional: it shows what is shared, and where sharing counts. It has no
+         *     key: the section's secret, sent as `apiKey` like the others, is its password.
+         */
+        QbittorrentSettings: {
+            /**
+             * @default null
+             * @example http://media:8080
+             */
+            url: string | null;
+            /** @default null */
+            username: string | null;
+        };
+        QbittorrentView: components["schemas"]["QbittorrentSettings"] & {
+            /** @description The password: qBittorrent has no key. */
+            apiKey: components["schemas"]["SecretState"];
+        };
         QualityProfile: {
             /** Format: int32 */
             id: number;
@@ -1316,14 +1355,16 @@ export interface components {
             jellyfin: components["schemas"]["ServiceStatus"];
             /** @description Optional: not configured on a server that does not check the indexers. */
             prowlarr: components["schemas"]["ServiceStatus"];
+            /** @description Optional: not configured on a server that does not show what it shares. */
+            qbittorrent: components["schemas"]["ServiceStatus"];
             radarr: components["schemas"]["ServiceStatus"];
             sonarr: components["schemas"]["ServiceStatus"];
             tmdb: components["schemas"]["ServiceStatus"];
         };
         /**
          * @description Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;
-         *     `null` resets a field. For `tmdb`, `radarr`, `sonarr` and `prowlarr`, `apiKey` sets the key and
-         *     `null` removes it; the same goes for `claude` and `openai`, whose key serves the
+         *     `null` resets a field. For `tmdb`, `radarr`, `sonarr` and `prowlarr`, `apiKey` sets the key
+         *     (for `qbittorrent`, its password) and `null` removes it; the same goes for `claude` and `openai`, whose key serves the
          *     `api_key` mode, and for `openrouter`.
          *     For `jellyfin`, only `syncIntervalHours` can be changed.
          *     `maxMovieSizeGb` and `maxSizePerHourGb` are written into Radarr and Sonarr, where
@@ -1370,6 +1411,8 @@ export interface components {
             /** Format: int32 */
             syncIntervalHours?: number | null;
             url?: string | null;
+            /** @description `qbittorrent`: the user name. */
+            username?: string | null;
         };
         SettingsView: {
             agent: components["schemas"]["AgentSettings"];
@@ -1379,10 +1422,60 @@ export interface components {
             openai: components["schemas"]["OpenAiView"];
             openrouter: components["schemas"]["OpenRouterView"];
             prowlarr: components["schemas"]["ProwlarrView"];
+            qbittorrent: components["schemas"]["QbittorrentView"];
             radarr: components["schemas"]["RadarrView"];
             sonarr: components["schemas"]["SonarrView"];
             tmdb: components["schemas"]["TmdbView"];
         };
+        /** @description One file the server has in full and shares. */
+        SharedFile: {
+            /** @description Few people have it: sharing it matters. */
+            fewSources: boolean;
+            /**
+             * Format: int64
+             * @description People who wait for it. `null` when the tracker did not say.
+             */
+            leechers?: number | null;
+            mediaType?: components["schemas"]["MediaType"] | null;
+            /** @description The title read in the name of the torrent, such as `Matrix (1999)`. */
+            name: string;
+            /**
+             * Format: double
+             * @description Sent over received.
+             */
+            ratio: number;
+            /**
+             * Format: int64
+             * @description People who have the whole file. `null` when the tracker did not say.
+             */
+            seeders?: number | null;
+            /** Format: double */
+            sizeGb: number;
+            /** Format: double */
+            uploadedGb: number;
+        };
+        SharingReport: {
+            /** @description The files in full, those where sharing counts most first. */
+            files: components["schemas"]["SharedFile"][];
+            /**
+             * Format: double
+             * @description Sent over received, for everything.
+             */
+            ratio?: number | null;
+            status: components["schemas"]["SharingStatus"];
+            /**
+             * Format: double
+             * @description Bytes per second being sent now.
+             */
+            uploadSpeed: number;
+            /**
+             * Format: double
+             * @description Sent since qBittorrent was installed.
+             */
+            uploadedGb: number;
+        };
+        /** @enum {string} */
+        SharingStatus: "not_configured" | "read";
         SonarrSettings: {
             /**
              * Format: int32
@@ -1677,7 +1770,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description `tmdb`, `radarr`, `sonarr`, `jellyfin` or `prowlarr` */
+                /** @description `tmdb`, `radarr`, `sonarr`, `jellyfin`, `prowlarr` or `qbittorrent` */
                 service: string;
             };
             cookie?: never;
@@ -2914,7 +3007,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description `general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `prowlarr`, `agent`, `claude`, `openai` or `openrouter` */
+                /** @description `general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `prowlarr`, `qbittorrent`, `agent`, `claude`, `openai` or `openrouter` */
                 section: string;
             };
             cookie?: never;
@@ -2961,6 +3054,34 @@ export interface operations {
                 };
             };
             /** @description e.g. `radarr_unreachable`: the service did not take the size limit; the other fields are saved */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    sharing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharingReport"];
+                };
+            };
+            /** @description `qbittorrent_unreachable`, `qbittorrent_unauthorized`, … */
             502: {
                 headers: {
                     [name: string]: unknown;

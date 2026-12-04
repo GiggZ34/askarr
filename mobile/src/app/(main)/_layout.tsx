@@ -34,6 +34,7 @@ export default function MainLayout() {
       <Stack.Screen name="library/[type]" options={{ title: '' }} />
       <Stack.Screen name="shelf/[shelf]" options={{ title: '' }} />
       <Stack.Screen name="journal" options={{ title: t('journal.title') }} />
+      <Stack.Screen name="sharing" options={{ title: t('sharing.title') }} />
       <Stack.Screen name="history" options={{ title: t('history.title') }} />
       <Stack.Screen name="models" options={{ title: t('models.title') }} />
       <Stack.Screen name="provider/claude" options={{ title: t('provider.claude') }} />

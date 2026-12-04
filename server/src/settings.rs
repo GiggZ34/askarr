@@ -31,6 +31,7 @@ pub mod secret_names {
     pub const SONARR_API_KEY: &str = "sonarr.api_key";
     pub const JELLYFIN_ACCESS_TOKEN: &str = "jellyfin.access_token";
     pub const PROWLARR_API_KEY: &str = "prowlarr.api_key";
+    pub const QBITTORRENT_PASSWORD: &str = "qbittorrent.password";
     pub const CLAUDE_API_KEY: &str = "provider.claude.api_key";
     pub const OPENAI_API_KEY: &str = "provider.openai.api_key";
     pub const OPENROUTER_API_KEY: &str = "provider.openrouter.api_key";
@@ -276,6 +277,35 @@ impl Section for ProwlarrSettings {
 
     fn check(mut self) -> Result<Self, SettingsError> {
         self.url = check_url("url", self.url)?;
+        Ok(self)
+    }
+}
+
+/// qBittorrent, optional: it shows what is shared, and where sharing counts. It has no
+/// key: the section's secret, sent as `apiKey` like the others, is its password.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct QbittorrentSettings {
+    #[schema(example = "http://media:8080")]
+    pub url: Option<String>,
+    pub username: Option<String>,
+}
+
+impl Section for QbittorrentSettings {
+    const KEY: &'static str = "qbittorrent";
+    const SECRET: Option<&'static str> = Some(secret_names::QBITTORRENT_PASSWORD);
+
+    fn check(mut self) -> Result<Self, SettingsError> {
+        self.url = check_url("url", self.url)?;
+        self.username = self
+            .username
+            .map(|name| name.trim().to_owned())
+            .filter(|name| !name.is_empty());
+        if let Some(name) = &self.username
+            && (name.len() > 128 || name.chars().any(char::is_control))
+        {
+            return Err(SettingsError::invalid("username", "invalid user name"));
+        }
         Ok(self)
     }
 }

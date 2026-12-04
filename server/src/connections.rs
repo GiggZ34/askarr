@@ -13,11 +13,12 @@ use crate::{
         arr::{ArrClient, ArrKind, QualityProfile},
         jellyfin::JellyfinClient,
         prowlarr::ProwlarrClient,
+        qbittorrent::QbittorrentClient,
         tmdb::TmdbClient,
     },
     settings::{
-        JellyfinSettings, ProwlarrSettings, RadarrSettings, SettingsError, SettingsStore, SonarrSettings,
-        secret_names,
+        JellyfinSettings, ProwlarrSettings, QbittorrentSettings, RadarrSettings, SettingsError,
+        SettingsStore, SonarrSettings, secret_names,
     },
 };
 
@@ -38,8 +39,11 @@ pub enum ConnectionError {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ConnectionTestRequest {
     pub url: Option<String>,
-    /// TMDB, Radarr or Sonarr key. Ignored for Jellyfin.
+    /// TMDB, Radarr, Sonarr or Prowlarr key; the password of qBittorrent. Ignored for
+    /// Jellyfin.
     pub api_key: Option<String>,
+    /// qBittorrent only: the user name.
+    pub username: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -119,6 +123,8 @@ pub struct ServicesStatus {
     pub jellyfin: ServiceStatus,
     /// Optional: not configured on a server that does not check the indexers.
     pub prowlarr: ServiceStatus,
+    /// Optional: not configured on a server that does not show what it shares.
+    pub qbittorrent: ServiceStatus,
 }
 
 /// Address, key and root folder of Radarr or Sonarr, as stored.
@@ -167,12 +173,17 @@ impl Connections {
             .api_key
             .map(|k| k.trim().to_owned())
             .filter(|k| !k.is_empty());
+        let username = request
+            .username
+            .map(|name| name.trim().to_owned())
+            .filter(|name| !name.is_empty());
         match service {
             Service::Tmdb => self.test_tmdb(api_key).await,
             Service::Radarr => self.test_arr(ArrKind::Radarr, url, api_key).await,
             Service::Sonarr => self.test_arr(ArrKind::Sonarr, url, api_key).await,
             Service::Jellyfin => self.test_jellyfin(url).await,
             Service::Prowlarr => self.test_prowlarr(url, api_key).await,
+            Service::Qbittorrent => self.test_qbittorrent(url, username, api_key).await,
         }
     }
 
@@ -240,6 +251,47 @@ impl Connections {
         Ok(match client.status().await {
             Ok(status) => ConnectionTest::ok(Some(status.version), "Prowlarr answered."),
             Err(e) => ConnectionTest::from_error(&e),
+        })
+    }
+
+    async fn test_qbittorrent(
+        &self,
+        url: Option<String>,
+        username: Option<String>,
+        password: Option<String>,
+    ) -> Result<ConnectionTest, ConnectionError> {
+        let stored = self.settings.load::<QbittorrentSettings>().await?;
+        let stored_password = self.settings.secret(secret_names::QBITTORRENT_PASSWORD).await?;
+        // As for Radarr: the stored password only ever goes to the stored address.
+        let (url, password) = match url {
+            Some(url) => (Some(url), password),
+            None => (stored.url, password.or(stored_password)),
+        };
+        let Some(url) = url else {
+            return Ok(missing("qBittorrent address"));
+        };
+        let (Some(username), Some(password)) = (username.or(stored.username), password) else {
+            return Ok(missing("qBittorrent user name or password"));
+        };
+        let client = QbittorrentClient::new(self.http.clone(), &url, &username, &password);
+        Ok(match client.version().await {
+            Ok(version) => ConnectionTest::ok(Some(version), "qBittorrent answered."),
+            Err(e) => ConnectionTest::from_error(&e),
+        })
+    }
+
+    /// A client for the stored qBittorrent, when its address, name and password are set.
+    pub async fn qbittorrent(&self) -> Result<Option<QbittorrentClient>, ConnectionError> {
+        let stored = self.settings.load::<QbittorrentSettings>().await?;
+        let password = self.settings.secret(secret_names::QBITTORRENT_PASSWORD).await?;
+        Ok(match (stored.url, stored.username, password) {
+            (Some(url), Some(username), Some(password)) => Some(QbittorrentClient::new(
+                self.http.clone(),
+                &url,
+                &username,
+                &password,
+            )),
+            _ => None,
         })
     }
 
@@ -360,12 +412,13 @@ impl Connections {
 
     /// Checks every service concurrently. Never fails: problems become `error` codes.
     pub async fn statuses(&self) -> ServicesStatus {
-        let (tmdb, radarr, sonarr, jellyfin, prowlarr) = tokio::join!(
+        let (tmdb, radarr, sonarr, jellyfin, prowlarr, qbittorrent) = tokio::join!(
             self.tmdb_status(),
             self.arr_status(ArrKind::Radarr),
             self.arr_status(ArrKind::Sonarr),
             self.jellyfin_status(),
             self.prowlarr_status(),
+            self.qbittorrent_status(),
         );
         ServicesStatus {
             tmdb: settle(tmdb),
@@ -373,7 +426,15 @@ impl Connections {
             sonarr: settle(sonarr),
             jellyfin: settle(jellyfin),
             prowlarr: settle(prowlarr),
+            qbittorrent: settle(qbittorrent),
         }
+    }
+
+    async fn qbittorrent_status(&self) -> Result<ServiceStatus, ConnectionError> {
+        let Some(client) = self.qbittorrent().await? else {
+            return Ok(ServiceStatus::default());
+        };
+        Ok(checked(client.version().await.map(Some), None))
     }
 
     async fn prowlarr_status(&self) -> Result<ServiceStatus, ConnectionError> {
