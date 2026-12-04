@@ -227,6 +227,20 @@ impl Auth {
             .filter(pairing_code::Column::ExpiresAt.gt(store::now()))
             .exec(&self.db)
             .await?;
+        // Said once, when the limit is reached: the owner must know why a good code is
+        // refused, and how to get another.
+        let cancelled = pairing_code::Entity::find()
+            .filter(pairing_code::Column::UsedAt.is_null())
+            .filter(pairing_code::Column::ExpiresAt.gt(store::now()))
+            .filter(pairing_code::Column::FailedAttempts.eq(MAX_FAILED_ATTEMPTS))
+            .count(&self.db)
+            .await?;
+        if cancelled > 0 {
+            tracing::warn!(
+                cancelled,
+                "pairing codes cancelled after {MAX_FAILED_ATTEMPTS} wrong attempts: create a new one with `askarr pair`"
+            );
+        }
         Ok(())
     }
 

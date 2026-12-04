@@ -492,9 +492,26 @@ pub struct Agent {
     backends: RwLock<HashMap<&'static str, Arc<dyn AgentBackend>>>,
     /// Conversations with a turn in progress, and the way to stop each one.
     running: Mutex<HashMap<String, Arc<Notify>>>,
+    /// Held while a message is counted against the daily limit and written, so that two
+    /// messages sent together cannot both take the last place.
+    admission: tokio::sync::Mutex<()>,
     tools_url: OnceLock<String>,
     /// Whether the agent programs run as a second user, once the server knows.
     isolated: OnceLock<bool>,
+}
+
+/// Closes a turn when it ends, however it ends.
+struct TurnEnd {
+    agent: Arc<Agent>,
+    tools_token: String,
+    conversation_id: String,
+}
+
+impl Drop for TurnEnd {
+    fn drop(&mut self) {
+        self.agent.tools.close_turn(&self.tools_token);
+        self.agent.running().remove(&self.conversation_id);
+    }
 }
 
 fn conversation_view(row: conversation::Model) -> Conversation {
@@ -527,6 +544,7 @@ impl Agent {
             limits: TurnLimits::default(),
             backends: RwLock::new(HashMap::new()),
             running: Mutex::new(HashMap::new()),
+            admission: tokio::sync::Mutex::new(()),
             tools_url: OnceLock::new(),
             isolated: OnceLock::new(),
         }
@@ -645,7 +663,7 @@ impl Agent {
             .order_by_desc(conversation::Column::Id)
             .paginate(&self.db, PAGE_SIZE);
         let total_pages = pages.num_pages().await?;
-        let rows = pages.fetch_page(page.saturating_sub(1)).await?;
+        let rows = pages.fetch_page(store::page_index(page)).await?;
         let mut summaries = self
             .proposals_summaries(rows.iter().map(|row| row.id.clone()).collect())
             .await?;
@@ -837,6 +855,7 @@ impl Agent {
             return Err(AgentError::NoProvider);
         }
         let general = self.settings.load::<GeneralSettings>().await?;
+        let _admitted = self.admission.lock().await;
         if self.messages_today().await? >= general.daily_message_limit {
             return Err(AgentError::DailyLimitReached);
         }
@@ -893,6 +912,13 @@ impl Agent {
         let agent = self.clone();
         let conversation_id = row.id;
         tokio::spawn(async move {
+            // Also when the turn panics: its token must not outlive it, and the
+            // conversation must not stay "in progress".
+            let _end = TurnEnd {
+                agent: agent.clone(),
+                tools_token: tools_token.clone(),
+                conversation_id: conversation_id.clone(),
+            };
             agent
                 .run_turn(
                     backend,
@@ -905,8 +931,6 @@ impl Agent {
                     &assistant_message_id,
                 )
                 .await;
-            agent.tools.close_turn(&tools_token);
-            agent.running().remove(&conversation_id);
         });
         Ok(events)
     }

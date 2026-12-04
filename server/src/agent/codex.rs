@@ -745,6 +745,12 @@ impl AgentBackend for CodexBackend {
         else {
             return Err(failed("the program gave no sign-in code".into()));
         };
+        // The app opens this address: only a page over HTTPS is passed on.
+        if !verification_url.starts_with("https://") {
+            return Err(failed(
+                "the program gave a sign-in address that is not HTTPS".into(),
+            ));
+        }
         let state = LoginState::Pending {
             verification_url: verification_url.to_owned(),
             user_code: user_code.to_owned(),

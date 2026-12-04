@@ -144,7 +144,8 @@ pub async fn list_fiches(
         Some(owned) => {
             let kept = by_ownership(&state, state.fiches.all(filter).await?, owned).await;
             let total_pages = (kept.len() as u64).div_ceil(PAGE_SIZE);
-            let start = usize::try_from((page - 1).saturating_mul(PAGE_SIZE)).unwrap_or(usize::MAX);
+            let start = usize::try_from(crate::store::page_index(page).saturating_mul(PAGE_SIZE))
+                .unwrap_or(usize::MAX);
             let items = kept
                 .into_iter()
                 .skip(start)
