@@ -20,6 +20,7 @@ use crate::{
     error::{ApiError, ApiResult, ErrorBody},
     fiches::{FicheSummary, WatchStatus},
     library::{OwnedTitle, Reading, Title},
+    sharing::{self, SharingReport},
 };
 
 /// Titles per page.
@@ -243,6 +244,25 @@ pub async fn list_library(
         total: total as u64,
         unread,
     }))
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/sharing", tag = "library",
+    description = "What the server shares, read in qBittorrent: the totals, and the files it has in full, those where sharing counts most first (few people have them, some wait for them). Without qBittorrent, `status` is `not_configured`.",
+    responses(
+        (status = 200, body = SharingReport),
+        (status = 502, body = ErrorBody, description = "`qbittorrent_unreachable`, `qbittorrent_unauthorized`, …"),
+    )
+)]
+pub async fn sharing(
+    State(state): State<AppState>,
+    _device: CurrentDevice,
+) -> ApiResult<Json<SharingReport>> {
+    let Some(client) = state.connections.qbittorrent().await? else {
+        return Ok(Json(SharingReport::not_configured()));
+    };
+    let (totals, torrents) = client.overview().await?;
+    Ok(Json(sharing::report(&totals, &torrents)))
 }
 
 #[cfg(test)]

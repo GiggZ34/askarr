@@ -1,4 +1,4 @@
-//! Fake TMDB, Radarr, Sonarr, Jellyfin, Prowlarr and OpenRouter for the development
+//! Fake TMDB, Radarr, Sonarr, Jellyfin, Prowlarr, qBittorrent and OpenRouter for the development
 //! server and the tests.
 //!
 //! They answer like the real services did on the test installation (versions and shapes
@@ -10,6 +10,7 @@ mod arr;
 mod jellyfin;
 pub mod openrouter;
 pub mod prowlarr;
+pub mod qbittorrent;
 mod titles;
 mod tmdb;
 
@@ -29,7 +30,8 @@ pub use self::{
     tmdb::TmdbFake,
 };
 use crate::settings::{
-    ProwlarrSettings, RadarrSettings, SettingsError, SettingsStore, SonarrSettings, secret_names,
+    ProwlarrSettings, QbittorrentSettings, RadarrSettings, SettingsError, SettingsStore, SonarrSettings,
+    secret_names,
 };
 
 pub const TMDB_TOKEN: &str = "dev-tmdb-token";
@@ -63,6 +65,7 @@ pub struct FakeServices {
     pub sonarr_url: String,
     pub jellyfin_url: String,
     pub prowlarr_url: String,
+    pub qbittorrent_url: String,
     /// Stands for `https://openrouter.ai/api/v1`.
     pub openrouter_url: String,
     pub tmdb: TmdbFake,
@@ -131,6 +134,7 @@ async fn start_fakes(simulate_downloads: bool) -> std::io::Result<FakeServices> 
         sonarr_url: spawn(arr::router(sonarr.clone())).await?,
         jellyfin_url: spawn(jellyfin::router(jellyfin.clone())).await?,
         prowlarr_url: spawn(prowlarr::router(prowlarr.clone())).await?,
+        qbittorrent_url: spawn(qbittorrent::router()).await?,
         openrouter_url: spawn(openrouter::router(openrouter.clone())).await?,
         tmdb,
         radarr,
@@ -174,6 +178,14 @@ pub async fn configure(settings: &SettingsStore, fakes: &FakeServices) -> Result
     settings.save(&prowlarr).await?;
     settings
         .set_secret(secret_names::PROWLARR_API_KEY, prowlarr::KEY)
+        .await?;
+    let qbittorrent = QbittorrentSettings {
+        url: Some(fakes.qbittorrent_url.clone()),
+        username: Some(qbittorrent::USER.into()),
+    };
+    settings.save(&qbittorrent).await?;
+    settings
+        .set_secret(secret_names::QBITTORRENT_PASSWORD, qbittorrent::PASSWORD)
         .await?;
     Ok(())
 }

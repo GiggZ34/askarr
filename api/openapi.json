@@ -140,7 +140,7 @@
           {
             "name": "service",
             "in": "path",
-            "description": "`tmdb`, `radarr`, `sonarr`, `jellyfin` or `prowlarr`",
+            "description": "`tmdb`, `radarr`, `sonarr`, `jellyfin`, `prowlarr` or `qbittorrent`",
             "required": true,
             "schema": {
               "type": "string"
@@ -1736,7 +1736,7 @@
           {
             "name": "section",
             "in": "path",
-            "description": "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `prowlarr`, `agent`, `claude`, `openai` or `openrouter`",
+            "description": "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `prowlarr`, `qbittorrent`, `agent`, `claude`, `openai` or `openrouter`",
             "required": true,
             "schema": {
               "type": "string"
@@ -1795,6 +1795,36 @@
           },
           "502": {
             "description": "e.g. `radarr_unreachable`: the service did not take the size limit; the other fields are saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sharing": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "description": "What the server shares, read in qBittorrent: the totals, and the files it has in full, those where sharing counts most first (few people have them, some wait for them). Without qBittorrent, `status` is `not_configured`.",
+        "operationId": "sharing",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharingReport"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`qbittorrent_unreachable`, `qbittorrent_unauthorized`, …",
             "content": {
               "application/json": {
                 "schema": {
@@ -2451,13 +2481,20 @@
               "string",
               "null"
             ],
-            "description": "TMDB, Radarr or Sonarr key. Ignored for Jellyfin."
+            "description": "TMDB, Radarr, Sonarr or Prowlarr key; the password of qBittorrent. Ignored for\nJellyfin."
           },
           "url": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "qBittorrent only: the user name."
           }
         },
         "additionalProperties": false
@@ -3725,6 +3762,47 @@
           }
         ]
       },
+      "QbittorrentSettings": {
+        "type": "object",
+        "description": "qBittorrent, optional: it shows what is shared, and where sharing counts. It has no\nkey: the section's secret, sent as `apiKey` like the others, is its password.",
+        "properties": {
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "example": "http://media:8080"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          }
+        },
+        "additionalProperties": false
+      },
+      "QbittorrentView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/QbittorrentSettings"
+          },
+          {
+            "type": "object",
+            "required": [
+              "apiKey"
+            ],
+            "properties": {
+              "apiKey": {
+                "$ref": "#/components/schemas/SecretState",
+                "description": "The password: qBittorrent has no key."
+              }
+            }
+          }
+        ]
+      },
       "QualityProfile": {
         "type": "object",
         "required": [
@@ -4068,7 +4146,8 @@
           "radarr",
           "sonarr",
           "jellyfin",
-          "prowlarr"
+          "prowlarr",
+          "qbittorrent"
         ],
         "properties": {
           "jellyfin": {
@@ -4077,6 +4156,10 @@
           "prowlarr": {
             "$ref": "#/components/schemas/ServiceStatus",
             "description": "Optional: not configured on a server that does not check the indexers."
+          },
+          "qbittorrent": {
+            "$ref": "#/components/schemas/ServiceStatus",
+            "description": "Optional: not configured on a server that does not show what it shares."
           },
           "radarr": {
             "$ref": "#/components/schemas/ServiceStatus"
@@ -4091,7 +4174,7 @@
       },
       "SettingsPatch": {
         "type": "object",
-        "description": "Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;\n`null` resets a field. For `tmdb`, `radarr`, `sonarr` and `prowlarr`, `apiKey` sets the key and\n`null` removes it; the same goes for `claude` and `openai`, whose key serves the\n`api_key` mode, and for `openrouter`.\nFor `jellyfin`, only `syncIntervalHours` can be changed.\n`maxMovieSizeGb` and `maxSizePerHourGb` are written into Radarr and Sonarr, where\nthey hold for every title; they are saved only once the service took them.",
+        "description": "Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;\n`null` resets a field. For `tmdb`, `radarr`, `sonarr` and `prowlarr`, `apiKey` sets the key\n(for `qbittorrent`, its password) and `null` removes it; the same goes for `claude` and `openai`, whose key serves the\n`api_key` mode, and for `openrouter`.\nFor `jellyfin`, only `syncIntervalHours` can be changed.\n`maxMovieSizeGb` and `maxSizePerHourGb` are written into Radarr and Sonarr, where\nthey hold for every title; they are saved only once the service took them.",
         "properties": {
           "animeQualityProfileId": {
             "type": [
@@ -4228,6 +4311,13 @@
               "string",
               "null"
             ]
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`qbittorrent`: the user name."
           }
         }
       },
@@ -4240,6 +4330,7 @@
           "sonarr",
           "jellyfin",
           "prowlarr",
+          "qbittorrent",
           "agent",
           "claude",
           "openai",
@@ -4267,6 +4358,9 @@
           "prowlarr": {
             "$ref": "#/components/schemas/ProwlarrView"
           },
+          "qbittorrent": {
+            "$ref": "#/components/schemas/QbittorrentView"
+          },
           "radarr": {
             "$ref": "#/components/schemas/RadarrView"
           },
@@ -4277,6 +4371,113 @@
             "$ref": "#/components/schemas/TmdbView"
           }
         }
+      },
+      "SharedFile": {
+        "type": "object",
+        "description": "One file the server has in full and shares.",
+        "required": [
+          "name",
+          "sizeGb",
+          "fewSources",
+          "ratio",
+          "uploadedGb"
+        ],
+        "properties": {
+          "fewSources": {
+            "type": "boolean",
+            "description": "Few people have it: sharing it matters."
+          },
+          "leechers": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "People who wait for it. `null` when the tracker did not say."
+          },
+          "mediaType": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MediaType",
+                "description": "A film or a series, when the torrent says which."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "The title read in the name of the torrent, such as `Matrix (1999)`."
+          },
+          "ratio": {
+            "type": "number",
+            "format": "double",
+            "description": "Sent over received."
+          },
+          "seeders": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "People who have the whole file. `null` when the tracker did not say."
+          },
+          "sizeGb": {
+            "type": "number",
+            "format": "double"
+          },
+          "uploadedGb": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "SharingReport": {
+        "type": "object",
+        "required": [
+          "status",
+          "uploadedGb",
+          "uploadSpeed",
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SharedFile"
+            },
+            "description": "The files in full, those where sharing counts most first."
+          },
+          "ratio": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Sent over received, for everything."
+          },
+          "status": {
+            "$ref": "#/components/schemas/SharingStatus"
+          },
+          "uploadSpeed": {
+            "type": "number",
+            "format": "double",
+            "description": "Bytes per second being sent now."
+          },
+          "uploadedGb": {
+            "type": "number",
+            "format": "double",
+            "description": "Sent since qBittorrent was installed."
+          }
+        }
+      },
+      "SharingStatus": {
+        "type": "string",
+        "enum": [
+          "not_configured",
+          "read"
+        ]
       },
       "SonarrSettings": {
         "type": "object",

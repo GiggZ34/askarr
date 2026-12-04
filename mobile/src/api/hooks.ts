@@ -8,9 +8,9 @@ import type { Schemas } from './client';
 export type Service = 'tmdb' | 'radarr' | 'sonarr' | 'jellyfin';
 export type ArrService = 'radarr' | 'sonarr';
 /** A service the server works without: it is offered in the settings, never by the assistant. */
-export type OptionalService = 'prowlarr';
+export type OptionalService = 'prowlarr' | 'qbittorrent';
 export type AnyService = Service | OptionalService;
-export const OPTIONAL_SERVICES: readonly OptionalService[] = ['prowlarr'];
+export const OPTIONAL_SERVICES: readonly OptionalService[] = ['prowlarr', 'qbittorrent'];
 export type SettingsSection =
   | 'general'
   | 'tmdb'
@@ -18,6 +18,7 @@ export type SettingsSection =
   | 'sonarr'
   | 'jellyfin'
   | 'prowlarr'
+  | 'qbittorrent'
   | 'agent'
   | 'claude'
   | 'openai'
@@ -567,6 +568,16 @@ export function useTitleSources(mediaType: Schemas['MediaType'], tmdbId: number,
       ),
     enabled,
     staleTime: SOURCES_FRESH_MS,
+    retry: false,
+  });
+}
+
+/** What the server shares, read in qBittorrent, the files where sharing counts most first. */
+export function useSharing() {
+  const call = useApiCall();
+  return useQuery({
+    queryKey: ['sharing'] as const,
+    queryFn: () => call((api) => api.GET('/api/v1/sharing')),
     retry: false,
   });
 }
