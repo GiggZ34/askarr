@@ -192,7 +192,8 @@ d'API reste.
   n'interdit le mode abonnement tel qu'il est construit.
 - OpenAI : la phrase sur l'authentification de `codex app-server` est inchangée ; la
   connexion par code (`chatgptDeviceCode`) est toujours décrite.
-- **Point ouvert : livrer Claude Code dans une image publiée.** La page d'Anthropic dit
+- **Livrer Claude Code dans une image publiée** (tranché le 2026-12-04 : l'image ne le
+  contient pas, voir la fin de ce point). La page d'Anthropic dit
   que préinstaller ou faire tourner Claude Code dans un produit « requires agreeing to
   our Commercial Terms of Service », sans modifier le binaire et en laissant chaque
   utilisateur s'authentifier lui-même. Les deux dernières conditions sont tenues. La
@@ -202,6 +203,11 @@ d'API reste.
   publier l'image complète, ou publier une image sans Claude Code, qui l'installe au
   premier démarrage par l'installateur d'Anthropic. Codex est sous licence Apache 2.0
   et ne pose pas cette question.
+  **Retenu : la seconde.** L'image publiée contient Askarr et Codex. La commande
+  `install-claude`, lancée sous `agent`, fait tourner l'installateur d'Anthropic chez le
+  propriétaire, à la version avec laquelle l'image a été essayée, et contrôle la somme
+  de contrôle du programme reçu. Le programme va dans le volume de données
+  (`/data/providers/home/.local/bin`).
 
 ## 5. Magasins d'applications
 
@@ -228,8 +234,9 @@ déjà. Les points ci-dessous valent pour la publication publique, plus tard.
 ## 6. Dépendances et image
 
 - Versions figées par le fichier de verrouillage ; mises à jour par lots, avec les tests.
-- Ce qui entre dans l'image est figé et vérifié : images de base par empreinte, Claude
-  Code et Codex par la somme de contrôle publiée avec leur version. Les actions de
+- Ce qui entre dans l'image est figé et vérifié : images de base par empreinte, Codex
+  par la somme de contrôle publiée avec sa version. Claude Code n'est pas dans l'image ;
+  `install-claude` le télécharge chez Anthropic et contrôle sa somme de la même façon. Les actions de
   l'intégration continue sont figées par commit. Dependabot propose les mises à jour.
 - L'intégration continue contrôle aussi l'application : types, tests, et audit des
   dépendances livrées (échec à partir d'une gravité haute).
