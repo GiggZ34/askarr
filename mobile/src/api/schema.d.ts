@@ -30,7 +30,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Signs in to Jellyfin, keeps the access token and forgets the password. */
+        /** @description Signs in to Jellyfin, keeps the access token and forgets the password. The account becomes the owner's: their watch history comes from it, and the other people of the installation sign in to Askarr with their own account of this Jellyfin. */
         post: operations["jellyfin_connect"];
         delete?: never;
         options?: never;
@@ -149,6 +149,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description The devices that still work: all of them for the owner, their own for a member. */
         get: operations["list_devices"];
         put?: never;
         post?: never;
@@ -168,10 +169,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** @description Revokes a device. Its token stops working at once. */
+        /** @description Revokes a device. Its token stops working at once. A member can only revoke their own. */
         delete: operations["revoke_device"];
         options?: never;
         head?: never;
+        /** @description Renames a device. A member can only rename their own. */
         patch: operations["rename_device"];
         trace?: never;
     };
@@ -235,7 +237,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Imports the watch history from Jellyfin now: what was watched there becomes records without a rating. Ratings and reviews are never touched. Waits for the import to end. */
+        /** @description Imports the watch history of the profile from its Jellyfin account now: what was watched there becomes records without a rating. Ratings and reviews are never touched. Waits for the import to end. */
         post: operations["sync"];
         delete?: never;
         options?: never;
@@ -278,6 +280,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The profile and the device of the request. The owner's profile holds the account: connections, models, devices and profiles. */
+        get: operations["me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pairing": {
         parameters: {
             query?: never;
@@ -287,7 +306,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Exchanges a one-time pairing code for a device token. */
+        /** @description Exchanges a one-time pairing code for a device token. The device is one of the owner's. */
         post: operations["pair"];
         delete?: never;
         options?: never;
@@ -304,8 +323,59 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Creates a code to pair another device. Valid 10 minutes, once. */
+        /** @description Creates a code to pair another device of the owner. Valid 10 minutes, once. Owner only. */
         post: operations["create_code"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The people of the installation, the owner first. Removed profiles are included. Owner only. */
+        get: operations["list_profiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/profiles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Removes a member: their devices stop working at once and their Jellyfin account cannot sign in. Their records and conversations are kept. Owner only. */
+        delete: operations["remove_profile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/profiles/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Lets a removed member sign in again. Owner only. */
+        post: operations["restore_profile"];
         delete?: never;
         options?: never;
         head?: never;
@@ -500,6 +570,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/session/jellyfin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Signs a person in with their account of the installation's Jellyfin, and gives their phone a device token. The first sign-in creates their profile. The password is only sent on to Jellyfin. The owner pairs with a code instead. */
+        post: operations["jellyfin_session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings": {
         parameters: {
             query?: never;
@@ -641,6 +728,8 @@ export interface components {
     schemas: {
         /** @description One entry of the journal of additions. */
         Addition: {
+            /** @description Name of the profile that asked for it. Empty: an owner without a Jellyfin account. */
+            addedBy: string;
             /** Format: date-time */
             createdAt: string;
             /** @description Stable code when the service failed, e.g. `radarr_unreachable`. */
@@ -775,6 +864,9 @@ export interface components {
             lastSeenAt: string;
             name: string;
             platform: string;
+            profileId: string;
+            /** @description Name of its profile. Empty: an owner without a Jellyfin account. */
+            profileName: string;
         };
         DeviceList: {
             items: components["schemas"]["Device"][];
@@ -917,6 +1009,17 @@ export interface components {
             url: string;
             username: string;
         };
+        JellyfinSessionBody: {
+            /** @example 1.0.0 */
+            appVersion: string;
+            /** @example iPhone */
+            deviceName: string;
+            /** @description Sent on to Jellyfin and forgotten. */
+            password: string;
+            platform: components["schemas"]["Platform"];
+            /** @description Name of the person's account in the Jellyfin of the installation. */
+            username: string;
+        };
         /**
          * @description Jellyfin is connected through `POST /connections/jellyfin/connect`; only the sync
          *     interval is edited through `PATCH`.
@@ -1022,6 +1125,11 @@ export interface components {
             userCode?: string | null;
             /** @description `pending`: the page of the provider where the owner signs in. */
             verificationUrl?: string | null;
+        };
+        /** @description The device making the request and the profile it belongs to. */
+        Me: {
+            device: components["schemas"]["Device"];
+            profile: components["schemas"]["Profile"];
         };
         /**
          * @description TMDB's two kinds of titles. A film goes to Radarr, a series to Sonarr.
@@ -1150,6 +1258,24 @@ export interface components {
         };
         /** @enum {string} */
         Platform: "ios" | "android";
+        /** @description A profile, as the app shows it. */
+        Profile: {
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            /** @description The name of the Jellyfin account. Empty: an owner who linked none. */
+            name: string;
+            /** @description Removed by the owner: it cannot sign in until restored. */
+            removed: boolean;
+            role: components["schemas"]["Role"];
+        };
+        /** @description A profile and how many of its devices still work. */
+        ProfileEntry: components["schemas"]["Profile"] & {
+            devices: number;
+        };
+        ProfileList: {
+            items: components["schemas"]["ProfileEntry"][];
+        };
         /** @description A proposal as the app shows it, with the present state of its title. */
         Proposal: {
             /** Format: date-time */
@@ -1274,6 +1400,8 @@ export interface components {
         RenameBody: {
             name: string;
         };
+        /** @enum {string} */
+        Role: "owner" | "member";
         RootFolderOption: {
             accessible: boolean;
             /** Format: int64 */
@@ -1360,6 +1488,13 @@ export interface components {
             radarr: components["schemas"]["ServiceStatus"];
             sonarr: components["schemas"]["ServiceStatus"];
             tmdb: components["schemas"]["ServiceStatus"];
+        };
+        SessionResponse: {
+            device: components["schemas"]["Device"];
+            profile: components["schemas"]["Profile"];
+            server: components["schemas"]["PairedServer"];
+            /** @description Device token. Returned once; store it in the system keychain. */
+            token: string;
         };
         /**
          * @description Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;
@@ -1972,6 +2107,14 @@ export interface operations {
                 };
                 content?: never;
             };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     send_message: {
@@ -1999,6 +2142,15 @@ export interface operations {
             };
             /** @description `validation_failed` */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `provider_reserved`: the provider runs on the owner's subscription */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2424,6 +2576,33 @@ export interface operations {
             };
         };
     };
+    me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     pair: {
         parameters: {
             query?: never;
@@ -2483,6 +2662,124 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `owner_only` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_profiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileList"];
+                };
+            };
+            /** @description `owner_only` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    remove_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `validation_failed`: the owner's profile */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `owner_only` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    restore_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `owner_only` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2977,6 +3274,74 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    jellyfin_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JellyfinSessionBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionResponse"];
+                };
+            };
+            /** @description `validation_failed` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `owner_uses_pairing_code` (this Jellyfin account is the owner's) or `profile_removed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `setting_missing`: the owner has not connected Jellyfin */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_attempts` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `jellyfin_unauthorized` (wrong name or password), `jellyfin_unreachable`, … */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
