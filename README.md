@@ -8,8 +8,8 @@ confirm, adds them to your Radarr or Sonarr.
 Askarr is a small server you run at home and an app on your phone. It does not download
 or play anything: that stays with the stack you already have.
 
-**Status: pre-release (0.1).** It works end to end, but the app is not in the stores and
-no image is published yet: you build both from this repository.
+**Status: pre-release (0.1).** It works end to end. The server is published as a Docker
+image; the app is not in the stores yet, so you build it from this repository.
 
 ## Where it sits
 
@@ -54,14 +54,38 @@ working as they do today.
 
 ## Install the server
 
-```sh
-git clone https://github.com/GiggZ34/askarr.git
-cd askarr
-docker compose -f docker/compose.yaml up -d --build
-docker compose -f docker/compose.yaml logs askarr    # shows the first pairing code
+Create a folder with this `compose.yaml`:
+
+```yaml
+services:
+  askarr:
+    image: ghcr.io/giggz34/askarr:latest
+    restart: unless-stopped
+    init: true
+    ports:
+      - "5056:5056"
+    volumes:
+      - ./data:/data
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, KILL]
+    environment:
+      TZ: Europe/Paris
 ```
 
-The server listens on port **5056** and keeps its data in `docker/data`.
+```sh
+docker compose up -d
+docker compose logs askarr                            # shows the first pairing code
+docker compose exec -u agent askarr install-claude    # only if you will use Claude
+```
+
+The server listens on port **5056** and keeps its data in `./data`.
+
+The image carries OpenAI's Codex. It does not carry Claude Code: `install-claude`
+downloads it from Anthropic into your data folder, at the version the image was tested
+with. Run it again after updating the image.
+
+To build the image yourself instead: clone this repository and run
+`docker compose -f docker/compose.yaml up -d --build`.
 
 ## Install the app
 
@@ -84,7 +108,7 @@ npx expo run:android    # needs the Android SDK
 
    | | With your subscription | With an API key |
    |---|---|---|
-   | **Claude** | Run on the server: `docker compose -f docker/compose.yaml exec -u agent askarr claude auth login` | Enter the key in the app |
+   | **Claude** | Run on the server: `docker compose exec -u agent askarr claude auth login` | Enter the key in the app |
    | **OpenAI** | Tap "Sign in" in the app and enter the code on OpenAI's site | Enter the key in the app |
 
 4. Ask for something in the Discussion tab.
@@ -97,10 +121,12 @@ npx expo run:android    # needs the Android SDK
   suits a home network. Away from home, use a private network such as Tailscale. Do not
   open port 5056 to the internet.
 - **Pair another phone.** Settings → Devices in a paired app, or on the server:
-  `docker compose -f docker/compose.yaml exec askarr askarr pair`.
-- **Remove a phone.** `… exec askarr askarr devices list`, then
-  `… exec askarr askarr devices revoke <id>` (or `--all`).
-- **Backup.** Stop the container and copy `docker/data`. It holds the database and the
+  `docker compose exec askarr askarr pair`.
+- **Remove a phone.** `docker compose exec askarr askarr devices list`, then
+  `docker compose exec askarr askarr devices revoke <id>` (or `--all`).
+- **Update.** `docker compose pull && docker compose up -d`, then `install-claude`
+  again if you use Claude.
+- **Backup.** Stop the container and copy `./data`. It holds the database and the
   key that encrypts your service keys; keep them together.
 - **Subscriptions.** Use your own, for yourself: do not share an installation connected
   with a subscription. Usage counts against the limits of your plan. The providers'

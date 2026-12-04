@@ -146,6 +146,8 @@ export const en: Translations = {
     apiKey: 'API key',
     apiKeyDetail: 'Billed by usage',
     loginIntro: 'On the server, run:',
+    installIntro: 'On the server, install Claude Code:',
+    loginAfterInstall: 'Then sign in:',
     chatgpt: 'ChatGPT plan',
     chatgptDetail: 'Drawn from your ChatGPT plan',
     signIn: 'Sign in',

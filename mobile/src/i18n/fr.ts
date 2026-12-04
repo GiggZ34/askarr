@@ -144,6 +144,8 @@ export const fr = {
     apiKey: "Clé d'API",
     apiKeyDetail: "Facturé à l'usage",
     loginIntro: 'Sur le serveur, lancez :',
+    installIntro: 'Sur le serveur, installez Claude Code :',
+    loginAfterInstall: 'Puis connectez-vous :',
     chatgpt: 'Abonnement ChatGPT',
     chatgptDetail: 'Décompté de votre forfait ChatGPT',
     signIn: 'Se connecter',

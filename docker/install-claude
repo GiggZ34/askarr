@@ -1,0 +1,31 @@
+#!/bin/bash
+# Downloads Claude Code from Anthropic, at the version this image was tested with, into
+# the data volume. The image does not carry Claude Code: each installation fetches it
+# from its publisher. Run once after installing Askarr, and again after an update:
+#
+#   docker compose exec -u agent askarr install-claude
+set -euo pipefail
+
+if [ "$(id -un)" != "agent" ]; then
+  echo "Run it as the agent user: docker compose exec -u agent askarr install-claude" >&2
+  exit 1
+fi
+case "$(uname -m)" in
+  x86_64) sum="$CLAUDE_CODE_SHA256_AMD64" ;;
+  aarch64) sum="$CLAUDE_CODE_SHA256_ARM64" ;;
+  *) echo "No Claude Code binary for $(uname -m)." >&2; exit 1 ;;
+esac
+
+curl -fsSL https://claude.ai/install.sh | bash -s -- "$CLAUDE_CODE_VERSION"
+
+# The installer checks its download against a manifest fetched from the same place.
+# This checksum came with the image: it does not move with that place.
+binary="$(readlink -f "$HOME/.local/bin/claude")"
+if ! echo "${sum}  ${binary}" | sha256sum -c - >/dev/null; then
+  rm -f "$binary" "$HOME/.local/bin/claude"
+  echo "The downloaded program is not the one this image expects: removed." >&2
+  exit 1
+fi
+
+echo "Claude Code $("$HOME/.local/bin/claude" --version) is installed."
+echo "With a subscription, sign in now: docker compose exec -u agent askarr claude auth login"

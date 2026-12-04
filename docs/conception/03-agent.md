@@ -32,7 +32,8 @@ Chaque fournisseur a deux modes, choisis dans les réglages.
 serveur :
 
 ```
-docker compose exec askarr claude auth login
+docker compose exec -u agent askarr install-claude     # une fois : télécharge Claude Code
+docker compose exec -u agent askarr claude auth login
 ```
 
 L'application ne propose **pas** de bouton « Se connecter avec Claude » : Anthropic

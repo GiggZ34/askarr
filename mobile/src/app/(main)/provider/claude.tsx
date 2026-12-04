@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text } from 'react-native';
 
 import type { Schemas } from '@/api/client';
-import { usePatchSettings, useSettings } from '@/api/hooks';
+import { usePatchSettings, useServerStatus, useSettings } from '@/api/hooks';
 import { Button, ButtonRow, Choice, Field, LoadError, Loading, Paragraph, Screen, Section } from '@/components/ui';
 import { SaveResult } from '@/features/connections/feedback';
 import { ModelChoice } from '@/features/providers/model-choice';
@@ -17,6 +17,11 @@ type Mode = Schemas['ProviderMode'];
  * the sign-in of a subscription: Askarr only shows the command.
  */
 const LOGIN_COMMAND = 'docker compose exec -u agent askarr claude auth login';
+/**
+ * The image does not carry Claude Code: this fetches it from Anthropic, once, whatever
+ * the way of paying.
+ */
+const INSTALL_COMMAND = 'docker compose exec -u agent askarr install-claude';
 
 /** How Claude is connected: with the owner's subscription, or with an API key. */
 export default function ClaudeProviderScreen() {
@@ -30,6 +35,9 @@ function ClaudeForm({ stored }: { stored: Schemas['ClaudeView'] }) {
   const { t } = useTranslation();
   const colors = useColors();
   const save = usePatchSettings('claude');
+  const status = useServerStatus();
+  // Known to be missing, not merely unknown yet.
+  const missing = status.data?.providers.claude.installed === false;
   const [mode, setMode] = useState<Mode>(stored.mode ?? 'subscription');
   const [apiKey, setApiKey] = useState('');
   const [model, setModel] = useState(stored.defaultModel ?? '');
@@ -47,9 +55,17 @@ function ClaudeForm({ stored }: { stored: Schemas['ClaudeView'] }) {
           selected={mode}
           onSelect={setMode}
         />
+        {missing ? (
+          <>
+            <Paragraph>{t('provider.installIntro')}</Paragraph>
+            <Text selectable style={[styles.command, { backgroundColor: colors.divider, color: colors.text }]}>
+              {INSTALL_COMMAND}
+            </Text>
+          </>
+        ) : null}
         {mode === 'subscription' ? (
           <>
-            <Paragraph>{t('provider.loginIntro')}</Paragraph>
+            <Paragraph>{t(missing ? 'provider.loginAfterInstall' : 'provider.loginIntro')}</Paragraph>
             <Text selectable style={[styles.command, { backgroundColor: colors.divider, color: colors.text }]}>
               {LOGIN_COMMAND}
             </Text>
