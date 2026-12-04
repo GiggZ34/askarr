@@ -1,0 +1,83 @@
+import { Fragment, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Alert } from 'react-native';
+
+import type { Schemas } from '@/api/client';
+import { useProfiles, useSetProfileRemoved } from '@/api/hooks';
+import { Button, ButtonRow, Divider, LoadError, Loading, Notice, Paragraph, Row, Screen, Section } from '@/components/ui';
+import { profileName } from '@/features/profiles/name';
+import { errorText } from '@/i18n';
+
+type Profile = Schemas['ProfileEntry'];
+
+/** The people of the installation, for the owner: who signed in, and who may no longer. */
+export default function ProfilesScreen() {
+  const { t } = useTranslation();
+  const profiles = useProfiles();
+  const [selected, setSelected] = useState<string | null>(null);
+
+  if (profiles.isPending) return <Loading />;
+  if (profiles.isError) return <LoadError error={profiles.error} onRetry={() => void profiles.refetch()} />;
+
+  const chosen = profiles.data.items.find((profile) => profile.id === selected && profile.role === 'member');
+  return (
+    <Screen refreshing={profiles.isRefetching} onRefresh={() => void profiles.refetch()}>
+      <Section rows>
+        {profiles.data.items.map((profile, index) => (
+          <Fragment key={profile.id}>
+            {index > 0 ? <Divider /> : null}
+            <Row
+              icon="person"
+              label={profileName(t, profile)}
+              detail={
+                profile.removed
+                  ? t('profiles.removed')
+                  : profile.role === 'owner'
+                    ? t('profiles.owner')
+                    : t('profiles.devices', { count: profile.devices })
+              }
+              status={profile.removed ? 'warning' : undefined}
+              onPress={profile.role === 'member' ? () => setSelected(profile.id === selected ? null : profile.id) : undefined}
+            />
+          </Fragment>
+        ))}
+      </Section>
+      {chosen ? <ProfileActions key={chosen.id} profile={chosen} onDone={() => setSelected(null)} /> : null}
+      <Paragraph>{t('profiles.note')}</Paragraph>
+    </Screen>
+  );
+}
+
+function ProfileActions({ profile, onDone }: { profile: Profile; onDone: () => void }) {
+  const { t } = useTranslation();
+  const change = useSetProfileRemoved();
+
+  const remove = () => {
+    Alert.alert(t('profiles.removeConfirmTitle'), t('profiles.removeConfirmBody', { name: profile.name }), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('common.remove'),
+        style: 'destructive',
+        onPress: () => change.mutate({ id: profile.id, removed: true }, { onSuccess: onDone }),
+      },
+    ]);
+  };
+
+  return (
+    <Section title={profile.name}>
+      <ButtonRow>
+        {profile.removed ? (
+          <Button
+            title={t('profiles.restore')}
+            variant="secondary"
+            loading={change.isPending}
+            onPress={() => change.mutate({ id: profile.id, removed: false }, { onSuccess: onDone })}
+          />
+        ) : (
+          <Button title={t('profiles.remove')} variant="danger" loading={change.isPending} onPress={remove} />
+        )}
+      </ButtonRow>
+      {change.isError ? <Notice tone="error">{errorText(t, change.error)}</Notice> : null}
+    </Section>
+  );
+}

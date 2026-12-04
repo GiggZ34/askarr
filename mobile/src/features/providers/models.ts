@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 
 import type { Schemas } from '@/api/client';
 import { PROVIDERS, type ProviderId, useProviderModels, useServerStatus, useSettings } from '@/api/hooks';
+import { useIsOwner } from '@/session/session';
 
 export type Model = Schemas['ModelChoice'];
 /** A model picked for one conversation. Without `model`, the provider's default one. */
@@ -70,6 +71,11 @@ export function findModel(models: Model[] | undefined, id: string | null | undef
 export type ProviderModels = {
   provider: ProviderId;
   connected: boolean;
+  /**
+   * Connected with the owner's subscription, which only its holder may use: shown to
+   * the other profiles, never offered to them.
+   */
+  reserved: boolean;
   /** Id of the model of the conversations that do not name one. Empty: the program's own pick. */
   defaultModel: string;
   models: Model[] | undefined;
@@ -77,11 +83,12 @@ export type ProviderModels = {
 
 /**
  * What the app knows of each provider, and the one a new conversation uses when the
- * person picks nothing: the default one if it is connected, otherwise the first connected.
+ * person picks nothing: the default one if they may use it, otherwise the first they may.
  */
 export function useProviders(): { providers: ProviderModels[]; fallback: ProviderModels | undefined; ready: boolean } {
   const status = useServerStatus();
   const settings = useSettings();
+  const owner = useIsOwner();
   const states = status.data?.providers;
   const claude = useProviderModels('claude', states?.claude.connected === true);
   const openai = useProviderModels('openai', states?.openai.connected === true);
@@ -92,10 +99,11 @@ export function useProviders(): { providers: ProviderModels[]; fallback: Provide
   const providers = PROVIDERS.map((provider) => ({
     provider,
     connected: states?.[provider]?.connected === true,
+    reserved: !owner && states?.[provider]?.mode === 'subscription',
     defaultModel: states?.[provider]?.defaultModel ?? '',
     models: lists[provider],
   }));
-  const connected = providers.filter((provider) => provider.connected);
+  const connected = providers.filter((provider) => provider.connected && !provider.reserved);
   const chosen = settings.data?.agent.defaultProvider;
   const fallback = connected.find((provider) => provider.provider === chosen) ?? connected[0];
   return { providers, fallback, ready: status.data !== undefined };

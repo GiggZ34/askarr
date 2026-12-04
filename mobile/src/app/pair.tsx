@@ -1,19 +1,12 @@
 import Constants from 'expo-constants';
-import { Redirect, useLocalSearchParams } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, AppState, Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
 
-import {
-  type ApiClient,
-  ApiError,
-  SERVER_UNREACHABLE,
-  UNEXPECTED_RESPONSE,
-  createApiClient,
-  revokeOwnDevice,
-  unwrap,
-} from '@/api/client';
+import { ApiError, UNEXPECTED_RESPONSE, createApiClient, revokeOwnDevice, unwrap } from '@/api/client';
 import { Button, ButtonRow, Field, Notice, Screen, Section, Title } from '@/components/ui';
+import { reachServer } from '@/features/access/reach';
 import { errorText } from '@/i18n';
 import {
   formatPairingCode,
@@ -24,44 +17,9 @@ import {
 } from '@/lib/server-address';
 import { APP_VERSION, useSession } from '@/session/session';
 
-const wait = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
-
-/** Resolves when the app is in the foreground again, or after a while if it never left. */
-async function backInForeground(): Promise<void> {
-  await wait(700);
-  if (AppState.currentState === 'active') return;
-  await new Promise<void>((resolve) => {
-    const timeout = setTimeout(done, 60_000);
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') done();
-    });
-    function done() {
-      clearTimeout(timeout);
-      subscription.remove();
-      resolve();
-    }
-  });
-  await wait(300);
-}
-
-/**
- * Checks that the address is an Askarr server.
- *
- * On iOS the very first request to the local network fails while the system asks the
- * person for permission; it is tried once more when they have answered.
- */
-async function reachServer(api: ApiClient) {
-  try {
-    return await unwrap(api.GET('/api/v1/server'));
-  } catch (error) {
-    if (Platform.OS !== 'ios' || !(error instanceof ApiError) || error.code !== SERVER_UNREACHABLE) throw error;
-    await backInForeground();
-    return await unwrap(api.GET('/api/v1/server'));
-  }
-}
-
 export default function PairScreen() {
   const { t } = useTranslation();
+  const router = useRouter();
   const { state, pair } = useSession();
   const link = useLocalSearchParams<{ url?: string; code?: string }>();
   const [address, setAddress] = useState('');
@@ -120,6 +78,7 @@ export default function PairScreen() {
           serverId: paired.server.serverId,
           token: paired.token,
           deviceId: paired.device.id,
+          role: 'owner',
         });
       } catch (error) {
         // The token could not be kept, so the device the server just registered is unusable.
@@ -165,6 +124,9 @@ export default function PairScreen() {
         </ButtonRow>
         {problem ? <Notice tone="error">{problem}</Notice> : null}
       </Section>
+      <ButtonRow>
+        <Button title={t('pair.jellyfin')} variant="ghost" onPress={() => router.replace('/sign-in')} />
+      </ButtonRow>
       {Platform.OS === 'ios' ? <Notice>{t('pair.localNetwork')}</Notice> : null}
     </Screen>
   );

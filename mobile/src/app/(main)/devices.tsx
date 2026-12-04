@@ -8,7 +8,8 @@ import { useCreatePairingCode, useDevices, useRenameDevice, useRevokeDevice } fr
 import { Button, ButtonRow, Divider, Field, LoadError, Loading, Notice, Paragraph, Row, Screen, Section } from '@/components/ui';
 import { currentLanguage, errorText } from '@/i18n';
 import { pairingLink } from '@/lib/server-address';
-import { usePairedSession, useSession } from '@/session/session';
+import { profileName } from '@/features/profiles/name';
+import { useIsOwner, usePairedSession, useSession } from '@/session/session';
 import { fonts, spacing, useColors } from '@/theme';
 
 type Device = Schemas['Device'];
@@ -17,12 +18,18 @@ export default function DevicesScreen() {
   const { t } = useTranslation();
   const session = usePairedSession();
   const devices = useDevices();
+  const owner = useIsOwner();
   const [selected, setSelected] = useState<string | null>(null);
 
   if (devices.isPending) return <Loading />;
   if (devices.isError) return <LoadError error={devices.error} onRetry={() => void devices.refetch()} />;
 
   const selectedDevice = devices.data.items.find((device) => device.id === selected);
+  const mine = devices.data.items.find((device) => device.current)?.profileId;
+  const seen = (device: Device) =>
+    device.current
+      ? t('devices.thisDevice')
+      : t('devices.lastSeen', { date: new Date(device.lastSeenAt).toLocaleDateString(currentLanguage()) });
   return (
     <Screen refreshing={devices.isRefetching} onRefresh={() => void devices.refetch()}>
       <Section title={t('devices.paired')} rows>
@@ -32,11 +39,8 @@ export default function DevicesScreen() {
             <Row
               icon="phone"
               label={device.name}
-              detail={
-                device.current
-                  ? t('devices.thisDevice')
-                  : t('devices.lastSeen', { date: new Date(device.lastSeenAt).toLocaleDateString(currentLanguage()) })
-              }
+              // The owner sees everyone's phones: those of another profile say whose.
+              detail={device.profileId === mine ? seen(device) : `${profileName(t, { name: device.profileName })} · ${seen(device)}`}
               value={device.platform === 'ios' ? 'iOS' : 'Android'}
               onPress={() => setSelected(device.id === selected ? null : device.id)}
             />
@@ -44,7 +48,8 @@ export default function DevicesScreen() {
         ))}
       </Section>
       {selectedDevice ? <DeviceActions key={selectedDevice.id} device={selectedDevice} onDone={() => setSelected(null)} /> : null}
-      <AddDevice serverUrl={session.serverUrl} />
+      {/* A code makes a phone the owner's: only they create one. */}
+      {owner ? <AddDevice serverUrl={session.serverUrl} /> : null}
       <Section rows>
         <Row label={t('devices.serverAddress')} detail={session.serverUrl} mono />
       </Section>

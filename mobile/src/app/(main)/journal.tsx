@@ -2,8 +2,9 @@ import { useRouter } from 'expo-router';
 import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useAdditions, useManualRefresh } from '@/api/hooks';
+import { useAdditions, useManualRefresh, useMe } from '@/api/hooks';
 import { Button, ButtonRow, Divider, LoadError, Loading, Paragraph, Screen, Section } from '@/components/ui';
+import { profileName } from '@/features/profiles/name';
 import { AdditionRow } from '@/features/titles/addition-row';
 
 /** Everything Askarr added or tried to add, newest first. */
@@ -11,6 +12,7 @@ export default function JournalScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const additions = useAdditions();
+  const me = useMe();
   const { refreshing, refresh } = useManualRefresh(additions.refetch);
 
   if (additions.isPending) return <Loading />;
@@ -29,6 +31,12 @@ export default function JournalScreen() {
               <AdditionRow
                 addition={addition}
                 show="outcome"
+                // The library is shared: an addition made by someone else says by whom.
+                by={
+                  me.data && addition.addedBy !== undefined && addition.addedBy !== me.data.profile.name
+                    ? profileName(t, { name: addition.addedBy })
+                    : undefined
+                }
                 onPress={() =>
                   router.push({
                     pathname: '/title/[mediaType]/[tmdbId]',
