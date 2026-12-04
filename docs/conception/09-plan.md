@@ -334,6 +334,11 @@ Terminé quand : une demande comme « un film dans le ton de ce que j'ai écrit 
 l'outil n'est pas déclaré et l'application l'indique ; activé sans clé, le serveur
 refuse de démarrer.
 
+Fait côté serveur : vecteurs en base, mise à jour à chaque avis écrit, réindexation,
+outil `search_reviews`, état de l'option ; testé avec un faux fournisseur. Reste : dans
+l'application, le nombre d'avis indexés, l'erreur et le bouton « Réindexer » ; un essai
+avec un vrai fournisseur.
+
 ### Étape 7 — Publication
 
 Contenu : README en anglais, mention TMDB, `SECURITY.md`, image multi-architecture,

@@ -16,7 +16,7 @@ use axum::{
 };
 use serde_json::{Value, json};
 
-use super::{ToolBox, definitions};
+use super::ToolBox;
 
 pub const PATH: &str = "/mcp";
 /// Name of the server in the agent program's configuration: tools appear to the model as
@@ -95,7 +95,8 @@ async fn handle(State(tools): State<Arc<ToolBox>>, request: Request) -> Response
         }
         "ping" => result(id, json!({})),
         "tools/list" => {
-            let listed: Vec<Value> = definitions()
+            let listed: Vec<Value> = tools
+                .declared()
                 .into_iter()
                 .map(|tool| {
                     json!({

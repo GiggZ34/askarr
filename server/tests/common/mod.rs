@@ -40,6 +40,12 @@ pub struct Response {
 
 impl TestApp {
     pub async fn new() -> Self {
+        Self::with(&[]).await
+    }
+
+    /// A server started with these variables on top of the usual ones.
+    #[allow(dead_code)]
+    pub async fn with(variables: &[(&str, &str)]) -> Self {
         let dir = tempfile::tempdir().expect("temp dir");
         let database_url = test_database_url(&dir).await;
         let data_dir = dir.path().to_string_lossy().into_owned();
@@ -48,7 +54,10 @@ impl TestApp {
             "ASKARR_DATABASE_URL" => Some(database_url.clone()),
             // Lets tests choose the client address with X-Forwarded-For.
             "ASKARR_TRUST_PROXY" => Some("true".into()),
-            _ => None,
+            _ => variables
+                .iter()
+                .find(|(variable, _)| *variable == name)
+                .map(|(_, value)| (*value).to_owned()),
         })
         .expect("config");
         let fakes = devfakes::start().await.expect("fake services");

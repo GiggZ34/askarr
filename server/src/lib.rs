@@ -17,6 +17,7 @@ pub mod http;
 pub mod jellyfin_import;
 pub mod library;
 pub mod proposals;
+pub mod reviews_index;
 pub mod secrets;
 pub mod settings;
 pub mod store;

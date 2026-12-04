@@ -1460,6 +1460,46 @@
         }
       }
     },
+    "/api/v1/rag/reindex": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "description": "Computes the vector of every review again. Waits for the end.",
+        "operationId": "reindex",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReindexReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`option_disabled`: the search in reviews is not enabled on this server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`rag_unauthorized`, `rag_unreachable`, `rag_invalid_response`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/server": {
       "get": {
         "tags": [
@@ -3334,6 +3374,19 @@
             }
           }
         ]
+      },
+      "ReindexReport": {
+        "type": "object",
+        "required": [
+          "indexed"
+        ],
+        "properties": {
+          "indexed": {
+            "type": "integer",
+            "description": "Reviews that can be found now.",
+            "minimum": 0
+          }
+        }
       },
       "RenameBody": {
         "type": "object",

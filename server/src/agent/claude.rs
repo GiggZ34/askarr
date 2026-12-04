@@ -131,6 +131,14 @@ fn expected_tools() -> Vec<String> {
     names
 }
 
+/// Whether the model sees Askarr's tools and no other. The search in reviews is there
+/// or not, as the server's option says.
+fn are_askarrs(tools: &[String]) -> bool {
+    let optional = format!("mcp__{}__{}", mcp::SERVER_NAME, tools::SEARCH_REVIEWS);
+    let always: Vec<&String> = tools.iter().filter(|tool| **tool != optional).collect();
+    always.into_iter().eq(expected_tools().iter())
+}
+
 /// What Askarr reads in the program's output. Everything else is ignored, including the
 /// events later versions will add.
 #[derive(Debug, PartialEq)]
@@ -470,7 +478,7 @@ impl ClaudeBackend {
                 Line::Init { session_id, tools } => {
                     // The model must have Askarr's tools and no other: anything else
                     // means the program was not started the way it should be.
-                    if tools != expected_tools() {
+                    if !are_askarrs(&tools) {
                         return Err(unavailable(format!("unexpected tools: {tools:?}")));
                     }
                     started = true;
@@ -687,6 +695,18 @@ mod tests {
         ] {
             assert_eq!(parse_line(ignored), Line::Other, "{ignored}");
         }
+    }
+
+    #[test]
+    fn the_search_in_reviews_may_be_there_or_not() {
+        let mut tools = expected_tools();
+        assert!(are_askarrs(&tools));
+        tools.push("mcp__askarr__search_reviews".into());
+        tools.sort();
+        assert!(are_askarrs(&tools));
+        tools.push("Bash".into());
+        assert!(!are_askarrs(&tools));
+        assert!(!are_askarrs(&["mcp__askarr__search_titles".to_owned()]));
     }
 
     #[test]

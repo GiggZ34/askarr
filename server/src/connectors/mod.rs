@@ -1,10 +1,11 @@
-//! Clients for TMDB, Radarr, Sonarr and Jellyfin.
+//! Clients for TMDB, Radarr, Sonarr, Jellyfin and the embeddings providers.
 //!
 //! Connectors hold no business rule. Each one translates the service's answers into
 //! Askarr types and turns failures into a typed [`ConnectorError`] named after the
 //! service (docs/conception/06-connecteurs.md, section 1).
 
 pub mod arr;
+pub mod embeddings;
 pub mod jellyfin;
 pub mod tmdb;
 

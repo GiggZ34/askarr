@@ -7,7 +7,8 @@ use utoipa::{
 };
 
 use super::{
-    conversations, fiches, jellyfin, library, pairing, proposals, providers, settings, status, titles,
+    conversations, fiches, jellyfin, library, pairing, proposals, providers, reviews, settings, status,
+    titles,
 };
 
 #[derive(OpenApi)]
@@ -51,6 +52,7 @@ use super::{
         fiches::delete_fiche,
         library::list_library,
         jellyfin::sync,
+        reviews::reindex,
         providers::models,
         providers::start_login,
         providers::login_state,

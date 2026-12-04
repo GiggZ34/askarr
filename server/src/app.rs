@@ -17,14 +17,16 @@ use crate::{
     agent::Agent,
     auth::Auth,
     catalog::Catalog,
-    config::Config,
+    config::{Config, RagConfig},
     connections::{Connections, ServicesStatus},
     connectors,
+    connectors::embeddings::Embedder,
     fiches::Fiches,
     http,
     jellyfin_import::{ImportError, JellyfinImport},
     library::Library,
     proposals::Proposals,
+    reviews_index::ReviewsIndex,
     secrets::{CryptoError, MasterKey},
     settings::SettingsStore,
     store::{self, DatabaseKind, Db, entities::server_identity},
@@ -62,6 +64,8 @@ pub struct AppInner {
     pub proposals: Proposals,
     pub fiches: Fiches,
     pub jellyfin_import: Arc<JellyfinImport>,
+    /// The search in reviews, when the option is enabled on the server.
+    pub reviews: Option<Arc<ReviewsIndex>>,
     pub tools: Arc<ToolBox>,
     pub agent: Arc<Agent>,
     pub server_id: String,
@@ -111,6 +115,26 @@ impl AppState {
             proposals.clone(),
             fiches.clone(),
         ));
+        let reviews = match &config.rag {
+            RagConfig::Disabled => None,
+            RagConfig::Enabled {
+                provider,
+                model,
+                api_key,
+                base_url,
+            } => {
+                let embedder = Embedder::new(
+                    import_http.clone(),
+                    *provider,
+                    model.clone(),
+                    api_key.clone(),
+                    base_url.clone(),
+                );
+                let index = Arc::new(ReviewsIndex::new(db.clone(), fiches.clone(), embedder));
+                tools.set_reviews(index.clone());
+                Some(index)
+            }
+        };
         let agent = Arc::new(Agent::new(
             db.clone(),
             settings.clone(),
@@ -130,6 +154,7 @@ impl AppState {
                 fiches.clone(),
             )),
             fiches,
+            reviews,
             proposals,
             tools,
             agent,
@@ -214,6 +239,10 @@ pub async fn load_or_create_server_id(db: &Db) -> Result<String, sea_orm::DbErr>
 pub async fn serve(state: AppState, listener: TcpListener) -> std::io::Result<()> {
     tokio::spawn(purge_daily(state.catalog.clone(), state.agent.clone()));
     tokio::spawn(import_watch_history(state.jellyfin_import.clone()));
+    if let Some(reviews) = state.reviews.clone() {
+        // Computes what is missing at start-up, then follows the reviews as they change.
+        tokio::spawn(async move { reviews.run().await });
+    }
     serve_tools(&state).await?;
     let app = http::router(state).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app)

@@ -202,6 +202,7 @@ async fn every_other_route_requires_a_device_token() {
         (Method::GET, "/api/v1/fiches"),
         (Method::GET, "/api/v1/library"),
         (Method::POST, "/api/v1/jellyfin/sync"),
+        (Method::POST, "/api/v1/rag/reindex"),
         (Method::GET, "/api/v1/providers/openai/models"),
         (Method::POST, "/api/v1/providers/openai/login"),
         (Method::GET, "/api/v1/providers/openai/login"),

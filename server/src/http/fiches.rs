@@ -93,7 +93,12 @@ pub async fn put_fiche(
         review: body.review,
         watched_at: body.watched_at,
     };
-    Ok(Json(state.fiches.put(media_type, tmdb_id, input).await?))
+    let fiche = state.fiches.put(media_type, tmdb_id, input).await?;
+    // The review may have changed: the search in reviews follows.
+    if let Some(reviews) = &state.reviews {
+        reviews.request();
+    }
+    Ok(Json(fiche))
 }
 
 #[utoipa::path(
@@ -202,5 +207,8 @@ pub async fn delete_fiche(
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
     state.fiches.delete(&id).await?;
+    if let Some(reviews) = &state.reviews {
+        reviews.request();
+    }
     Ok(StatusCode::NO_CONTENT)
 }

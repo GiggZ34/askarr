@@ -295,7 +295,7 @@ profil ou le dossier au moment de confirmer.
 | `PUT /titles/{mediaType}/{tmdbId}/fiche` | Crée ou met à jour. Corps : `rating` (entier de 1 à 10, ou `null`), `review`, `watchedAt` |
 | `DELETE /fiches/{id}` | Supprime |
 | `POST /jellyfin/sync` | Lance un import et attend sa fin. Rend `{ "created", "updated", "ignored", "lastSyncAt" }` : fiches créées, fiches mises à jour, éléments vus laissés de côté faute d'identifiant connu de TMDB. `422 setting_missing` si Jellyfin n'est pas connecté, `502 jellyfin_unauthorized` si le jeton n'est plus valable |
-| `POST /rag/reindex` | Recalcule tous les vecteurs. `422 option_disabled` si le RAG n'est pas activé sur le serveur |
+| `POST /rag/reindex` | Recalcule tous les vecteurs et rend `{ "indexed": n }`. `422 option_disabled` si le RAG n'est pas activé sur le serveur ; `502` avec `rag_unauthorized`, `rag_unreachable` ou `rag_invalid_response` si le fournisseur ne répond pas comme attendu |
 
 `GET /library` rend `{ "items", "page", "totalPages", "total", "unread" }` :
 
