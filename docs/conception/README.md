@@ -1,7 +1,8 @@
 # Askarr — conception
 
-Conception complète d'Askarr, arrêtée le 2026-12-02 avant tout développement. Aucun code
-n'existe encore.
+Conception d'Askarr, arrêtée le 2026-12-02 avant tout développement, puis tenue à jour
+avec le code. L'installation et l'usage sont décrits en anglais dans le
+[README](../../README.md) du dépôt.
 
 **Askarr en une phrase** : on écrit « trouve-moi un anime de SF court, dans l'esprit de
 Cowboy Bebop » ; un agent IA propose au plus 5 titres qui collent à la demande et à ses

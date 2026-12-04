@@ -84,7 +84,8 @@ ni ajouter, ni lire un secret, ni écrire dans une fiche, ni joindre un autre se
 
 ## 4. Abonnements : ce que disent les fournisseurs
 
-Textes relus le 2026-12-02. Ce qui suit est une lecture de documents publics, pas un
+Textes relus le 2026-12-02, puis le 2026-12-04 avant la publication (voir « Avant de
+publier le dépôt »). Ce qui suit est une lecture de documents publics, pas un
 avis juridique.
 
 ### Anthropic
@@ -160,9 +161,11 @@ Sources : <https://developers.openai.com/siwc/quickstart>,
 - « Sign in with ChatGPT » permet d'utiliser un forfait dans une application tierce :
   « ChatGPT plan usage is available to all open-source partners and selected private
   clients. »
-- « The ChatGPT plan usage integration described here is available for open-source tools
-  and personal projects that run locally. » Une application payante ou hébergée à
-  distance doit demander l'accès.
+- « Sign in with ChatGPT is currently available to selected commercial partners through
+  a limited trial. » Une application payante ou hébergée à distance doit demander
+  l'accès. (Le 2026-12-02, un article du même site ajoutait : « available for open-source
+  tools and personal projects that run locally » ; la page de démarrage ne le dit plus
+  en ces termes.)
 - Rien n'est écrit sur un serveur domestique utilisé à distance par son propriétaire.
 
 Source pour le protocole de Codex : <https://developers.openai.com/codex/app-server>.
@@ -181,6 +184,24 @@ restent dans le dossier de Codex. Cette lecture est à refaire avant la publicat
 Relire ces pages : elles ont changé plusieurs fois en 2026. Si une règle interdit le mode
 abonnement tel qu'il est construit, il est retiré de la version publiée et le mode clé
 d'API reste.
+
+**Relecture du 2026-12-04.**
+
+- Anthropic : les phrases citées plus haut sont inchangées, y compris celle qui laisse
+  l'utilisateur se connecter au programme non modifié avec son propre abonnement. Rien
+  n'interdit le mode abonnement tel qu'il est construit.
+- OpenAI : la phrase sur l'authentification de `codex app-server` est inchangée ; la
+  connexion par code (`chatgptDeviceCode`) est toujours décrite.
+- **Point ouvert : livrer Claude Code dans une image publiée.** La page d'Anthropic dit
+  que préinstaller ou faire tourner Claude Code dans un produit « requires agreeing to
+  our Commercial Terms of Service », sans modifier le binaire et en laissant chaque
+  utilisateur s'authentifier lui-même. Les deux dernières conditions sont tenues. La
+  première engage celui qui publie l'image. Tant que ce point n'est pas tranché, aucune
+  image n'est publiée : l'image se construit chez soi, où c'est l'installateur
+  d'Anthropic qui télécharge son programme. Deux issues : accepter ces conditions et
+  publier l'image complète, ou publier une image sans Claude Code, qui l'installe au
+  premier démarrage par l'installateur d'Anthropic. Codex est sous licence Apache 2.0
+  et ne pose pas cette question.
 
 ## 5. Magasins d'applications
 
