@@ -161,7 +161,7 @@ secret.
 | `GET /titles/{mediaType}/{tmdbId}/sources` | Ce que les indexeurs ont pour un titre, lu par Prowlarr : `status` (`not_configured`, `not_released`, `checked`), `found`, `underLimit` et `limitGb` (films, si une taille maximale est réglée), `bestSeeders`, les cinq `releases` les plus partagées. Une estimation, gardée une demi-heure |
 | `POST /library/additions` | Ajout à la main. Corps : `mediaType`, `tmdbId`, et `force` pour ajouter un titre que les indexeurs n'ont pas (sans lui : `422 no_source`, avec `found`, `underLimit`, `limitGb` en détails) |
 | `GET /library/additions?page=` | Journal des ajouts |
-| `GET /sharing` | Ce que le serveur partage, lu dans qBittorrent : `status` (`not_configured`, `read`), `uploadedGb` (depuis l'installation de qBittorrent), `uploadSpeed`, `ratio`, et `files`, les fichiers complets, ceux où le partage compte le plus d'abord : `name`, `mediaType?`, `sizeGb`, `seeders?`, `leechers?`, `fewSources`, `ratio`, `uploadedGb`. `502 qbittorrent_…` s'il ne répond pas |
+| `GET /sharing` | Ce que le serveur partage, lu dans qBittorrent : `status` (`not_configured`, `read`), `uploadedGb` et `ratio` (ceux des fichiers listés), `allTimeUploadedGb` et `allTimeRatio` (depuis l'installation de qBittorrent, torrents supprimés compris), `uploadSpeed`, et `files`, les fichiers complets, ceux où le partage compte le plus d'abord : `name`, `mediaType?`, `sizeGb`, `seeders?`, `leechers?`, `fewSources`, `ratio`, `uploadedGb`. `502 qbittorrent_…` s'il ne répond pas |
 
 Forme d'un titre dans les réponses :
 

@@ -57,6 +57,9 @@ pub struct Torrent {
     /// Bytes sent.
     #[serde(default)]
     pub uploaded: f64,
+    /// Bytes received.
+    #[serde(default)]
+    pub downloaded: f64,
 }
 
 fn unknown() -> i64 {

@@ -65,10 +65,11 @@ async fn main_data(headers: HeaderMap) -> Response {
         "full_update": true,
         "server_state": {
             "alltime_dl": 96.0 * GB,
-            "alltime_ul": 41.5 * GB,
+            // More than its torrents sent: some were removed since.
+            "alltime_ul": 62.0 * GB,
             "up_info_speed": 184_320,
             "dl_info_speed": 0,
-            "global_ratio": "0.43",
+            "global_ratio": "0.65",
             "connection_status": "connected",
         },
     }))
@@ -96,6 +97,7 @@ fn torrent(
         "num_leechs": 0,
         "ratio": ratio,
         "uploaded": gb * GB * ratio,
+        "downloaded": gb * GB * progress,
         "state": if progress < 1.0 { "downloading" } else { "stalledUP" },
     })
 }

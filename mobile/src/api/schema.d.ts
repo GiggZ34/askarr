@@ -1455,11 +1455,22 @@ export interface components {
             uploadedGb: number;
         };
         SharingReport: {
+            /**
+             * Format: double
+             * @description Sent over received since qBittorrent was installed.
+             */
+            allTimeRatio?: number | null;
+            /**
+             * Format: double
+             * @description Sent since qBittorrent was installed, torrents since removed included: it can be
+             *     far above what the files listed sent.
+             */
+            allTimeUploadedGb: number;
             /** @description The files in full, those where sharing counts most first. */
             files: components["schemas"]["SharedFile"][];
             /**
              * Format: double
-             * @description Sent over received, for everything.
+             * @description Sent over received, for the files listed.
              */
             ratio?: number | null;
             status: components["schemas"]["SharingStatus"];
@@ -1470,7 +1481,7 @@ export interface components {
             uploadSpeed: number;
             /**
              * Format: double
-             * @description Sent since qBittorrent was installed.
+             * @description Sent for the files listed.
              */
             uploadedGb: number;
         };

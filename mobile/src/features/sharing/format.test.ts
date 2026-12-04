@@ -1,4 +1,4 @@
-import { formatGb, formatNumber } from './format';
+import { formatNumber, sizeParts } from './format';
 
 describe('formatNumber', () => {
   it('writes a comma in French and a point in English', () => {
@@ -8,14 +8,20 @@ describe('formatNumber', () => {
   });
 });
 
-describe('formatGb', () => {
-  it('keeps one decimal under 100 GB', () => {
-    expect(formatGb(2.84, 'fr')).toBe('2,8');
-    expect(formatGb(41.5, 'en')).toBe('41.5');
-    expect(formatGb(0, 'fr')).toBe('0,0');
+describe('sizeParts', () => {
+  it('counts in megabytes under 1 GB', () => {
+    expect(sizeParts(0.026, 'fr')).toEqual({ value: '27', unit: 'mb' });
+    expect(sizeParts(0, 'fr')).toEqual({ value: '0', unit: 'mb' });
+    expect(sizeParts(0.999, 'en')).toEqual({ value: '1023', unit: 'mb' });
+  });
+
+  it('keeps one decimal of a gigabyte up to 100 GB', () => {
+    expect(sizeParts(1, 'fr')).toEqual({ value: '1,0', unit: 'gb' });
+    expect(sizeParts(2.66, 'fr')).toEqual({ value: '2,7', unit: 'gb' });
+    expect(sizeParts(41.5, 'en')).toEqual({ value: '41.5', unit: 'gb' });
   });
 
   it('drops the decimal from 100 GB up', () => {
-    expect(formatGb(1234.56, 'fr')).toBe('1235');
+    expect(sizeParts(1234.56, 'fr')).toEqual({ value: '1235', unit: 'gb' });
   });
 });
