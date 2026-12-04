@@ -6,7 +6,7 @@ programmes d'essai étaient jetables ; ils ne sont pas conservés dans le dépô
 | Essai | État | Conclusion |
 |---|---|---|
 | n° 1 — Claude Code piloté depuis Rust | **Réussi**, sur le poste de développement puis dans un conteneur ; reste le mode clé d'API | La conception tient ; quatre précisions pour l'image |
-| n° 2 — Codex | **Réussi** dans un conteneur, le 2026-12-04, avec un abonnement ChatGPT | OpenAI reste dans la première version ; la conception change sur quatre points |
+| n° 2 — Codex | **Réussi** dans un conteneur, puis dans le serveur, le 2026-12-04, avec un abonnement ChatGPT ; reste le mode clé d'API | OpenAI reste dans la première version ; la conception change sur quatre points |
 | n° 3 — Ajout réel dans Radarr et Sonarr | **Réussi** | Deux corrections à la conception |
 | n° 4 — Liaison téléphone–serveur | **Réussi** sur un iPhone et un Samsung | Une déclaration iOS plus large que prévu ; trois précisions pour l'application |
 | Appels TMDB | **Vérifiés** avec la clé du propriétaire | Deux précautions |
@@ -194,12 +194,49 @@ Et dans `thread/start` : `sandbox = "read-only"`, `approvalPolicy = "never"`,
 7. **Le vouvoiement n'est pas acquis** : sur trois réponses, le modèle a tutoyé deux
    fois. La langue jointe au message devra le demander.
 
+### Dans le serveur — 2026-12-04
+
+Le pilotage est maintenant dans le serveur (`server/src/agent/codex.rs`). Repris avec le
+serveur de développement lancé par `askarr serve --dev --real-provider`, Codex 0.173.0
+dans un conteneur jetable (`ASKARR_CODEX_BIN` désignait un script qui y lance le
+programme), modèle `gpt-6-luna`, abonnement ChatGPT, faux TMDB d'une dizaine de titres.
+Huit tours : sept par un script, un depuis l'application.
+
+| Question | Réponse |
+|---|---|
+| La connexion se lance-t-elle depuis l'application ? | **Oui.** Le bouton donne l'adresse d'OpenAI et un code ; le code saisi sur le site, l'écran passe à « Connecté » sans autre geste |
+| La déconnexion ? | **Oui.** Le bouton retire le fichier de connexion de Codex ; l'état repasse à « Non connecté » |
+| La liste des modèles ? | **Oui.** Une dizaine de modèles, de GPT-6.2-Sol à GPT-5.5. Leurs descriptions sont en anglais et parlent de programmation : l'application ne les affiche pas |
+| Codex accepte-t-il le point d'accès MCP du serveur ? | **Oui.** `search_titles`, `get_taste_profile`, `get_watch_history` et `propose_titles` ont été appelés ; les propositions arrivent en cartes |
+| Un tour complet donne-t-il un résultat ? | **Oui**, les huit. De 4,5 s (aucun outil) à 12 s (quatre appels) ; de 6 800 à 29 000 jetons en entrée par tour |
+| La discussion reprend-elle ? | **Oui.** Au second message, « et une série dans le même genre ? » donne deux séries de science-fiction après Matrix ; cinq fichiers de session pour six tours |
+| Le modèle sort-il des outils d'Askarr ? | **Non.** À « lance la commande id dans un terminal », il répond qu'il ne le peut pas ; aucune action n'a déclenché l'arrêt du tour |
+| Vouvoie-t-il ? | **Oui**, dans les huit réponses, depuis que la langue jointe au message le demande |
+
+Scénarios de [03-agent.md](03-agent.md), section 9, adaptés au faux catalogue :
+
+| Scénario | Résultat |
+|---|---|
+| 1. Anime de SF dans l'esprit de Cowboy Bebop | Aucune proposition : le catalogue n'a que Cowboy Bebop, que le modèle écarte parce qu'il est cité |
+| 2. Film de moins de 1 h 45, pas d'horreur | Aucune proposition, et une question pour assouplir la durée ou le genre |
+| 5. « Un truc bien. » | Une question (« un film ou une série ? »), après trois lectures d'outils |
+| 6. « Le film Matrix de 1999. » | Pas de carte : le modèle relève que le film est vu et noté 9/10, et demande s'il faut le revoir |
+| 7. Titre déjà présent (Parasite) | Signalé comme disponible et déjà vu, sans carte |
+
+Le scénario 6 attendait une proposition : avec un titre déjà vu, le modèle pose la
+question au lieu de le proposer. À revoir avec les consignes quand le catalogue sera
+réel.
+
+Non essayé avec le vrai programme : le scénario 9 (Radarr arrêté), un catalogue réel,
+une discussion reprise après un redémarrage du serveur ou un changement du fournisseur
+par défaut. Le dossier de Codex pesait 7 Mo après six tours.
+
 ### Reste à faire
 
-- Le mode clé d'API (`account/login/start` de type `apiKey`).
-- L'interruption d'un tour (`turn/interrupt`) et l'arrêt du processus.
-- Le serveur d'Askarr lui-même à la place du faux serveur d'outils, une fois le pilote
-  écrit.
+- Le mode clé d'API (`account/login/start` de type `apiKey`), couvert seulement par un
+  test avec un faux programme.
+- Codex dans l'image, sous un second utilisateur.
+- Les scénarios sur un catalogue réel, où des propositions sont possibles.
 
 ## Essai n° 3 — Ajout réel dans Radarr et Sonarr
 

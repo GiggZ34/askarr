@@ -14,7 +14,7 @@ ou non.
 | Essai | État |
 |---|---|
 | n° 1 | Réussi, sur le poste de développement et dans un conteneur. Reste le mode clé d'API |
-| n° 2 | À faire à l'étape OpenAI |
+| n° 2 | Réussi, dans un conteneur puis dans le serveur. Reste le mode clé d'API |
 | n° 3 | Réussi |
 | n° 4 | Réussi sur un iPhone et un Samsung. Reste à confirmer : le jeton après un redémarrage complet du téléphone |
 
@@ -320,7 +320,8 @@ commencée avec un fournisseur ne casse pas si l'on change le fournisseur par d�
 
 Fait : pilote de Codex, modèles, connexion par code, tests avec un faux programme ;
 écrans Modèles, Claude et OpenAI, choix du modèle à la première question d'une
-discussion. Reste : Codex dans l'image, et les scénarios rejoués avec un vrai compte.
+discussion ; huit tours avec un vrai compte ([10-essais.md](10-essais.md)). Reste :
+Codex dans l'image, et les scénarios sur un catalogue réel.
 
 ### Étape 6 — Recherche dans les avis
 
