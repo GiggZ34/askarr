@@ -1,26 +1,44 @@
 # Keeps the pinned versions moving: the actions pinned by commit, the base images
 # pinned by digest, and the dependencies of the server and of the app.
+# One pull request per kind, once a month, so that they stay few.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
   - package-ecosystem: docker
     directory: /docker
     schedule:
-      interval: weekly
+      interval: monthly
+    groups:
+      images:
+        patterns: ["*"]
   - package-ecosystem: cargo
     directory: /server
     schedule:
-      interval: weekly
+      interval: monthly
     groups:
       rust:
         patterns: ["*"]
   - package-ecosystem: npm
     directory: /mobile
     schedule:
-      interval: weekly
+      interval: monthly
     groups:
       app:
         patterns: ["*"]
+    # Expo decides the versions of React Native and of its own modules: they move with
+    # an upgrade of Expo, done by hand, not one by one.
+    ignore:
+      - dependency-name: "expo"
+      - dependency-name: "expo-*"
+      - dependency-name: "react"
+      - dependency-name: "react-dom"
+      - dependency-name: "react-native"
+      - dependency-name: "react-native-*"
+      - dependency-name: "@expo/*"
+      - dependency-name: "jest-expo"
