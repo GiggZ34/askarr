@@ -186,6 +186,13 @@ l'a ajouté. Chacun ne voit que ses propres notes et ses propres discussions.
   propriétaire. Les autres profils discutent avec les fournisseurs payés à l'usage
   (OpenRouter, ou Claude et OpenAI par clé d'API), sur le compte du propriétaire. Sans
   fournisseur de ce type, ils cherchent et ajoutent à la main.
+- **Un second profil pour soi** : le propriétaire peut vouloir deux profils, par exemple
+  un pour ce qu'il regarde en famille et un pour lui seul, chacun avec ses notes, ses
+  avis et ses discussions. Dans Profils, il déclare l'autre profil comme le sien (« Ce
+  profil est le mien ») : ce profil utilise alors ses abonnements. Il reste un membre :
+  le compte (connexions, modèles, appareils, profils) ne se règle que depuis le profil
+  du propriétaire. C'est une déclaration, qu'Askarr ne peut pas vérifier ; l'écran
+  rappelle qu'un abonnement est personnel.
 
 ## 4. Écrans
 

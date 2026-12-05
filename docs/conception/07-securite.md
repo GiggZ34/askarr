@@ -158,7 +158,10 @@ Règles qu'Askarr s'impose en conséquence :
 4. **Un abonnement ne sert qu'à son titulaire.** C'est celui du propriétaire, pour ses
    demandes. Un fournisseur connecté par abonnement est refusé aux autres profils
    (`403 provider_reserved`), à la création d'une discussion comme à chaque message ;
-   ils passent par un fournisseur payé à l'usage. Le README le dit.
+   ils passent par un fournisseur payé à l'usage. Le README le dit. Seule exception :
+   un profil que le propriétaire déclare comme le sien, puisque c'est encore lui qui
+   demande. Seul le propriétaire fait cette déclaration, et l'écran rappelle qu'elle
+   ne vaut pas pour une autre personne.
 5. **Nom et logo** : l'interface écrit « Claude » ; elle n'utilise ni le nom
    « Claude Code » comme nom de fonction, ni les logos d'Anthropic.
 

@@ -82,7 +82,10 @@ pub fn router(state: AppState) -> Router {
         .route("/providers/{provider}/logout", post(providers::logout))
         .route("/rag/reindex", post(reviews::reindex))
         .route("/profiles", get(profiles::list_profiles))
-        .route("/profiles/{id}", delete(profiles::remove_profile))
+        .route(
+            "/profiles/{id}",
+            patch(profiles::change_profile).delete(profiles::remove_profile),
+        )
         .route("/profiles/{id}/restore", post(profiles::restore_profile))
         .route_layer(from_fn(extract::require_owner));
 

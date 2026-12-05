@@ -57,6 +57,7 @@ anglais destiné aux journaux et au débogage.
 | `PATCH /devices/{id}` | Renomme un appareil (un membre : un des siens) |
 | `DELETE /devices/{id}` | Retire un appareil ; son jeton cesse de fonctionner aussitôt (un membre : un des siens) |
 | `GET /profiles` | Propriétaire. Les profils, le sien d'abord, avec le nombre d'appareils de chacun ; les profils retirés y figurent |
+| `PATCH /profiles/{id}` | Propriétaire. Corps : `ownersOwn`. Déclare un membre comme un autre profil du propriétaire, ou revient dessus : ce profil utilise alors les fournisseurs en abonnement. `400` pour le profil du propriétaire |
 | `DELETE /profiles/{id}` | Propriétaire. Retire un membre : ses appareils cessent de fonctionner, son compte Jellyfin ne peut plus se connecter, ses fiches sont gardées |
 | `POST /profiles/{id}/restore` | Propriétaire. Rétablit un membre retiré |
 | `GET /health` | État du serveur. Sans authentification, sans détail sensible |

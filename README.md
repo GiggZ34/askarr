@@ -145,7 +145,9 @@ npx expo run:android    # needs the Android SDK
   (connections, models, devices). Everyone else signs in with their own account of your
   Jellyfin and gets a profile, with their own ratings, reviews, watch history and
   conversations; the library is shared. A subscription stays yours alone: the others
-  talk to the agent through OpenRouter or an API key, on your account.
+  talk to the agent through OpenRouter or an API key, on your account. If you keep a
+  second profile for yourself, mark it as yours in Settings → Profiles and it runs on
+  your subscriptions too; do not mark someone else's.
 - **Daily limit.** 50 messages a day by default, to protect your plan. Change it in
   Settings → General.
 - **Size limits.** In Settings → Connections, set the largest size of a film (Radarr)

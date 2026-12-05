@@ -79,6 +79,17 @@ async fn rate(app: &TestApp, token: &str, tmdb_id: i32, rating: i32) -> Response
     .await
 }
 
+/// Declares a profile as the owner's own, or takes that back.
+async fn declare(app: &TestApp, token: &str, path: &str, own: bool) -> Response {
+    app.call(
+        Method::PATCH,
+        path,
+        Some(token),
+        Some(json!({ "ownersOwn": own })),
+    )
+    .await
+}
+
 /// The record a profile has for a film, or `null`.
 async fn fiche(app: &TestApp, token: &str, tmdb_id: i32) -> Value {
     let title = app.get(&format!("/api/v1/titles/movie/{tmdb_id}"), token).await;
@@ -304,6 +315,105 @@ async fn conversations_belong_to_their_profile() {
         .post(&format!("{path}/messages"), &her, json!({ "text": "Bonjour" }))
         .await;
     assert_eq!(sent.status, StatusCode::OK, "{}", sent.text);
+}
+
+#[tokio::test]
+async fn a_profile_the_owner_declares_as_theirs_runs_on_their_subscriptions() {
+    let (app, owner) = ready().await;
+    let second = member(&app).await;
+    // The only provider runs on the owner's subscription.
+    app.state.agent.register(Arc::new(FakeBackend::playing(
+        app.state.tools.clone(),
+        Scenario {
+            steps: vec![Step::Text("Oui.".into())],
+        },
+    )));
+    let me = app.get("/api/v1/me", &second).await;
+    assert_eq!(me.body["profile"]["ownersOwn"], false);
+    let id = me.body["profile"]["id"].as_str().expect("id").to_owned();
+    let path = format!("/api/v1/profiles/{id}");
+    let refused = app.post("/api/v1/conversations", &second, json!({})).await;
+    assert_eq!(refused.body["error"]["code"], "provider_reserved");
+
+    // Nobody declares themselves the owner.
+    let alone = declare(&app, &second, &path, true).await;
+    assert_eq!(alone.status, StatusCode::FORBIDDEN, "{}", alone.text);
+    assert_eq!(alone.body["error"]["code"], "owner_only");
+
+    let declared = declare(&app, &owner, &path, true).await;
+    assert_eq!(declared.status, StatusCode::NO_CONTENT, "{}", declared.text);
+    let me = app.get("/api/v1/me", &second).await;
+    assert_eq!(me.body["profile"]["ownersOwn"], true);
+    assert_eq!(me.body["profile"]["role"], "member");
+    let listed = app.get("/api/v1/profiles", &owner).await;
+    let items = listed.body["items"].as_array().expect("items");
+    assert_eq!(
+        items[0]["ownersOwn"], false,
+        "the owner's profile needs no declaration"
+    );
+    assert_eq!(items[1]["ownersOwn"], true);
+
+    // The subscription now answers this profile, in a conversation that stays its own.
+    let created = app.post("/api/v1/conversations", &second, json!({})).await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
+    let conversation = format!(
+        "/api/v1/conversations/{}",
+        created.body["id"].as_str().expect("id")
+    );
+    let said = app
+        .post(
+            &format!("{conversation}/messages"),
+            &second,
+            json!({ "text": "Bonjour" }),
+        )
+        .await;
+    assert_eq!(said.status, StatusCode::OK, "{}", said.text);
+    assert!(said.text.contains("message.completed"), "{}", said.text);
+    assert_eq!(app.get(&conversation, &owner).await.status, StatusCode::NOT_FOUND);
+    // The account itself stays with the owner's profile.
+    let settings = app
+        .call(
+            Method::PATCH,
+            "/api/v1/settings/general",
+            Some(&second),
+            Some(json!({ "language": "en" })),
+        )
+        .await;
+    assert_eq!(settings.body["error"]["code"], "owner_only");
+
+    // Taken back: the conversation is still there, and answers no more.
+    let undone = declare(&app, &owner, &path, false).await;
+    assert_eq!(undone.status, StatusCode::NO_CONTENT, "{}", undone.text);
+    let said = app
+        .post(
+            &format!("{conversation}/messages"),
+            &second,
+            json!({ "text": "Encore ?" }),
+        )
+        .await;
+    assert_eq!(said.status, StatusCode::FORBIDDEN, "{}", said.text);
+    assert_eq!(said.body["error"]["code"], "provider_reserved");
+
+    // Not for the owner's profile, nor for one that does not exist.
+    let owners = format!("/api/v1/profiles/{}", askarr::profiles::OWNER_PROFILE_ID);
+    let own = app
+        .call(
+            Method::PATCH,
+            &owners,
+            Some(&owner),
+            Some(json!({ "ownersOwn": true })),
+        )
+        .await;
+    assert_eq!(own.status, StatusCode::BAD_REQUEST, "{}", own.text);
+    let unknown = app
+        .call(
+            Method::PATCH,
+            "/api/v1/profiles/nobody",
+            Some(&owner),
+            Some(json!({ "ownersOwn": true })),
+        )
+        .await;
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND, "{}", unknown.text);
 }
 
 #[tokio::test]

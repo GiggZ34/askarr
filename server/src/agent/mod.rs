@@ -342,7 +342,8 @@ pub(crate) fn with_context(input: &TurnInput, recap: Option<&str>) -> String {
 }
 
 /// Whether a provider is the owner's alone: it runs on a subscription, which only its
-/// holder may use. A provider paid by use serves every profile.
+/// holder may use, under any profile of theirs
+/// ([`Profile::holds_subscriptions`]). A provider paid by use serves every profile.
 pub fn reserved(status: BackendStatus) -> bool {
     status.mode == ProviderMode::Subscription
 }
@@ -743,13 +744,13 @@ impl Agent {
         Ok(u32::try_from(count).unwrap_or(u32::MAX))
     }
 
-    /// No default set: the first provider that is connected, Claude first. For a
-    /// member, the first one they may use.
-    async fn first_connected(&self, owner: bool) -> Option<Arc<dyn AgentBackend>> {
+    /// No default set: the first provider that is connected, Claude first. For someone
+    /// who does not hold the subscriptions, the first one they may use.
+    async fn first_connected(&self, holder: bool) -> Option<Arc<dyn AgentBackend>> {
         for id in [ProviderId::Claude, ProviderId::Openai, ProviderId::Openrouter] {
             if let Some(backend) = self.backend(id.as_str()) {
                 let status = backend.status().await;
-                if status.connected && (owner || !reserved(status)) {
+                if status.connected && (holder || !reserved(status)) {
                     return Some(backend);
                 }
             }
@@ -798,7 +799,7 @@ impl Agent {
         model: Option<String>,
         review_of: Option<&title::Model>,
     ) -> Result<Conversation, AgentError> {
-        let owner = profile.is_owner();
+        let holder = profile.holds_subscriptions();
         let asked = provider.is_some();
         let provider = match provider {
             Some(provider) => Some(provider),
@@ -806,18 +807,18 @@ impl Agent {
         };
         let found = match provider {
             Some(provider) => self.backend(provider.as_str()),
-            None => self.first_connected(owner).await,
+            None => self.first_connected(holder).await,
         };
         let mut backend = match found {
             Some(backend) => backend,
             // Providers are connected, but none a member may use.
-            None if !owner && self.first_connected(true).await.is_some() => {
+            None if !holder && self.first_connected(true).await.is_some() => {
                 return Err(AgentError::ProviderReserved);
             }
             None => return Err(AgentError::NoProvider),
         };
         let mut status = backend.status().await;
-        if !owner && reserved(status) {
+        if !holder && reserved(status) {
             // The default of the installation is the owner's: a member who named no
             // provider gets the first one they may use.
             if asked {
@@ -1165,7 +1166,7 @@ impl Agent {
             return Err(AgentError::NoProvider);
         }
         // The provider may have gone back to a subscription since the conversation began.
-        if !profile.is_owner() && reserved(status) {
+        if !profile.holds_subscriptions() && reserved(status) {
             return Err(AgentError::ProviderReserved);
         }
         let general = self.settings.load::<GeneralSettings>().await?;

@@ -65,6 +65,14 @@ pub struct ProfileList {
     pub items: Vec<ProfileEntry>,
 }
 
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProfileChange {
+    /// The owner declares this profile as another one of theirs: it may then run on
+    /// their subscriptions.
+    pub owners_own: bool,
+}
+
 #[utoipa::path(
     get, path = "/api/v1/me", tag = "pairing",
     description = "The profile and the device of the request. The owner's profile holds the account: connections, models, devices and profiles.",
@@ -199,6 +207,28 @@ pub async fn list_profiles(State(state): State<AppState>) -> ApiResult<Json<Prof
 pub async fn remove_profile(State(state): State<AppState>, Path(id): Path<String>) -> ApiResult<StatusCode> {
     state.profiles.remove(&id).await?;
     tracing::info!(profile_id = %id, "profile removed");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    patch, path = "/api/v1/profiles/{id}", tag = "pairing",
+    description = "Declares a member as another profile of the owner, or takes that back. Such a profile keeps its own records and conversations, and may use the providers that run on the owner's subscriptions: a subscription is its holder's alone, so this is for the owner's own profiles only. Owner only.",
+    params(("id" = String, Path)),
+    request_body = ProfileChange,
+    responses(
+        (status = 204),
+        (status = 400, body = ErrorBody, description = "`validation_failed`: the owner's profile"),
+        (status = 403, body = ErrorBody, description = "`owner_only`"),
+        (status = 404, body = ErrorBody),
+    )
+)]
+pub async fn change_profile(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    ApiJson(body): ApiJson<ProfileChange>,
+) -> ApiResult<StatusCode> {
+    state.profiles.set_owners_own(&id, body.owners_own).await?;
+    tracing::info!(profile_id = %id, owners_own = body.owners_own, "profile declared as the owner's own, or not");
     Ok(StatusCode::NO_CONTENT)
 }
 
