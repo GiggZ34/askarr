@@ -371,6 +371,16 @@ L'utilisateur peut interrompre un tour ; le serveur arrête le sous-processus. U
 sous-processus qui ne répond plus est tué à l'échéance de la durée limite, et aucun ne
 survit à l'arrêt du serveur.
 
+Claude Code n'est jamais coupé net. Il renouvelle sa connexion tout seul, surtout à son
+démarrage : tué à ce moment, il a consommé l'ancienne connexion sans écrire la nouvelle,
+et le propriétaire se retrouve déconnecté ([10-essais.md](10-essais.md), « Connexion de
+Claude perdue »). Un programme dont Askarr ne veut plus (tour interrompu, outils
+inattendus, état de connexion demandé puis abandonné) est donc laissé tranquille jusqu'à
+10 secondes après son démarrage, puis prié de finir, et tué 5 secondes plus tard s'il
+est encore là. Jusqu'à sa fin, ce qu'il écrit est encore lu, sans être utilisé, et les
+outils du tour lui sont déjà fermés. Codex est encore arrêté aussitôt **[À vérifier]** :
+le même risque n'y a pas été observé.
+
 | Situation | Code rendu à l'application | Réessai proposé |
 |---|---|---|
 | Fournisseur non connecté ou connexion expirée | `provider_not_connected` | Non : raccourci vers les réglages |

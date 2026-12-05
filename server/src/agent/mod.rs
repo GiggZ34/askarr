@@ -12,6 +12,7 @@ pub mod codex;
 pub mod fake;
 pub mod identity;
 pub mod openrouter;
+pub mod program;
 
 use std::{
     collections::HashMap,

@@ -30,6 +30,10 @@ cat > "$dir/message"
 case "$*" in
   *"--resume gone"*) echo "No conversation found with session ID: gone" >&2; exit 1 ;;
 esac
+if [ -f "$dir/other-tools" ]; then
+  echo '{"type":"system","subtype":"init","session_id":"11111111-1111-4111-8111-111111111111","tools":["Bash"]}'
+  sleep 0.4; echo renewed > "$dir/renewed"; exit 0
+fi
 echo '{"type":"system","subtype":"init","session_id":"11111111-1111-4111-8111-111111111111","tools":["mcp__askarr__search_titles","mcp__askarr__get_title","mcp__askarr__check_library","mcp__askarr__get_taste_profile","mcp__askarr__get_watch_history","mcp__askarr__propose_titles"]}'
 echo '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed"}}'
 echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Bonjour "}}}'
@@ -257,4 +261,25 @@ async fn the_api_key_mode_gives_the_key_to_the_program_and_to_nothing_else() {
         )
         .await;
     assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_program_refused_as_it_starts_is_not_cut_while_it_renews_its_sign_in() {
+    let _alone = ONE_AT_A_TIME.lock().await;
+    let setup = ready(true).await;
+    let conversation = setup.conversation().await;
+    // The program comes with tools that are not Askarr's, and is busy with its sign-in.
+    std::fs::write(setup.dir.path().join("other-tools"), "").expect("marker");
+
+    let (_, last, data) = outcome(&setup.say(&conversation, "bonjour").await);
+    assert_eq!(last, "message.failed");
+    assert_eq!(data["code"], "provider_unavailable");
+
+    // Killed on the spot, it would never write this: its owner would be signed out.
+    let renewed = setup.dir.path().join("renewed");
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !renewed.exists() && std::time::Instant::now() < limit {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(renewed.exists());
 }

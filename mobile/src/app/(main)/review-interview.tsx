@@ -13,7 +13,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useSaveFiche } from '@/api/hooks';
+import { ApiError } from '@/api/client';
+import { useRefreshServerStatus, useSaveFiche } from '@/api/hooks';
 import { Icon } from '@/components/icons';
 import { Button, ButtonRow, Failure, Notice } from '@/components/ui';
 import { Composer } from '@/features/discussion/composer';
@@ -50,6 +51,13 @@ export default function ReviewInterviewScreen() {
   const { exchanges, draft, live, failure, questions } = interview;
   const save = useSaveFiche(mediaType, tmdbId);
   const { providers } = useProviders();
+  // The provider the app believed connected is not: the server says so when asked.
+  const noProvider = failure instanceof ApiError && failure.code === 'setting_missing';
+  const { mutate: readStatus } = useRefreshServerStatus();
+  useEffect(() => {
+    // Read again, so that the other screens stop offering an agent that cannot answer.
+    if (noProvider) readStatus();
+  }, [noProvider, readStatus]);
   const [message, setMessage] = useState('');
   /** The proposed review as the person changed it; null while they have not. */
   const [edited, setEdited] = useState<string | null>(null);
@@ -222,7 +230,9 @@ export default function ReviewInterviewScreen() {
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.m }]}>
-        {failure ? <Notice tone="error">{errorText(t, failure)}</Notice> : null}
+        {failure ? (
+          <Notice tone="error">{noProvider ? t('discussion.noProvider') : errorText(t, failure)}</Notice>
+        ) : null}
         <Composer
           value={message}
           onChange={setMessage}

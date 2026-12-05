@@ -521,3 +521,22 @@ Trois constats :
 
 Non essayé : le fichier Android d'EAS installé sur un téléphone ; l'application reçue
 par TestFlight ; l'image `arm64` publiée.
+
+## Connexion de Claude perdue
+
+Le 2026-12-05, sur l'installation de test, le propriétaire s'est retrouvé déconnecté de
+Claude sans l'avoir demandé. Ce qui a été constaté :
+
+- Deux tours d'entretien d'avis ont échoué sur le contrôle des outils (corrigé depuis) :
+  Askarr tuait le programme dès sa première ligne.
+- Le dossier du programme gardait un verrou de renouvellement de connexion daté de ces
+  tours, et son fichier de connexion n'avait pas changé.
+- Au redémarrage suivant, le programme se disait déconnecté. L'ancien fichier, remis en
+  place, a été refusé de la même façon.
+
+Explication retenue, non prouvée : le programme renouvelait sa connexion quand il a été
+tué ; l'ancienne connexion était consommée, la nouvelle n'a pas été écrite. Depuis, le
+programme n'est plus coupé net ([03-agent.md](03-agent.md), section 8). Après une telle
+perte, il faut se reconnecter : `docker compose exec -u agent askarr claude auth login`.
+
+Non essayé : un renouvellement de connexion réel pendant un arrêt de tour.
