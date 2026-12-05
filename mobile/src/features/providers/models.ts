@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 
 import type { Schemas } from '@/api/client';
-import { PROVIDERS, type ProviderId, useProviderModels, useServerStatus, useSettings } from '@/api/hooks';
+import { PROVIDERS, type ProviderId, useMe, useProviderModels, useServerStatus, useSettings } from '@/api/hooks';
 import { useIsOwner } from '@/session/session';
 
 export type Model = Schemas['ModelChoice'];
@@ -89,6 +89,9 @@ export function useProviders(): { providers: ProviderModels[]; fallback: Provide
   const status = useServerStatus();
   const settings = useSettings();
   const owner = useIsOwner();
+  const me = useMe();
+  // A subscription is its holder's: the owner, under this profile or another of theirs.
+  const holder = owner || me.data?.profile.ownersOwn === true;
   const states = status.data?.providers;
   const claude = useProviderModels('claude', states?.claude.connected === true);
   const openai = useProviderModels('openai', states?.openai.connected === true);
@@ -99,7 +102,7 @@ export function useProviders(): { providers: ProviderModels[]; fallback: Provide
   const providers = PROVIDERS.map((provider) => ({
     provider,
     connected: states?.[provider]?.connected === true,
-    reserved: !owner && states?.[provider]?.mode === 'subscription',
+    reserved: !holder && states?.[provider]?.mode === 'subscription',
     defaultModel: states?.[provider]?.defaultModel ?? '',
     models: lists[provider],
   }));

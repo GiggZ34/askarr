@@ -3,8 +3,20 @@ import { useTranslation } from 'react-i18next';
 import { Alert } from 'react-native';
 
 import type { Schemas } from '@/api/client';
-import { useProfiles, useSetProfileRemoved } from '@/api/hooks';
-import { Button, ButtonRow, Divider, LoadError, Loading, Notice, Paragraph, Row, Screen, Section } from '@/components/ui';
+import { PROVIDERS, useProfiles, useServerStatus, useSetProfileOwnersOwn, useSetProfileRemoved } from '@/api/hooks';
+import {
+  Button,
+  ButtonRow,
+  Divider,
+  LoadError,
+  Loading,
+  Notice,
+  Paragraph,
+  Row,
+  Screen,
+  Section,
+  Toggle,
+} from '@/components/ui';
 import { profileName } from '@/features/profiles/name';
 import { errorText } from '@/i18n';
 
@@ -34,7 +46,9 @@ export default function ProfilesScreen() {
                   ? t('profiles.removed')
                   : profile.role === 'owner'
                     ? t('profiles.owner')
-                    : t('profiles.devices', { count: profile.devices })
+                    : profile.ownersOwn
+                      ? `${t('profiles.yours')} · ${t('profiles.devices', { count: profile.devices })}`
+                      : t('profiles.devices', { count: profile.devices })
               }
               status={profile.removed ? 'warning' : undefined}
               onPress={profile.role === 'member' ? () => setSelected(profile.id === selected ? null : profile.id) : undefined}
@@ -51,6 +65,14 @@ export default function ProfilesScreen() {
 function ProfileActions({ profile, onDone }: { profile: Profile; onDone: () => void }) {
   const { t } = useTranslation();
   const change = useSetProfileRemoved();
+  const declare = useSetProfileOwnersOwn();
+  const status = useServerStatus();
+  // While the server is asked, the switch shows what was just chosen.
+  const ownersOwn = declare.isPending ? declare.variables.ownersOwn : profile.ownersOwn;
+  const subscriptions = PROVIDERS.filter((provider) => {
+    const state = status.data?.providers[provider];
+    return state?.connected === true && state.mode === 'subscription';
+  });
 
   const remove = () => {
     Alert.alert(t('profiles.removeConfirmTitle'), t('profiles.removeConfirmBody', { name: profile.name }), [
@@ -64,7 +86,25 @@ function ProfileActions({ profile, onDone }: { profile: Profile; onDone: () => v
   };
 
   return (
-    <Section title={profile.name}>
+    <>
+      {profile.removed ? null : (
+        <Section title={profile.name} rows footer={t('profiles.ownersOwnNote')}>
+          <Toggle
+            label={t('profiles.ownersOwn')}
+            value={ownersOwn}
+            onChange={(value) => declare.mutate({ id: profile.id, ownersOwn: value })}
+          />
+          {ownersOwn
+            ? subscriptions.map((provider) => (
+                <Fragment key={provider}>
+                  <Divider />
+                  <Row label={t(`provider.${provider}`)} value={t('profiles.mySubscription')} />
+                </Fragment>
+              ))
+            : null}
+        </Section>
+      )}
+      {declare.isError ? <Notice tone="error">{errorText(t, declare.error)}</Notice> : null}
       <ButtonRow>
         {profile.removed ? (
           <Button
@@ -78,6 +118,6 @@ function ProfileActions({ profile, onDone }: { profile: Profile; onDone: () => v
         )}
       </ButtonRow>
       {change.isError ? <Notice tone="error">{errorText(t, change.error)}</Notice> : null}
-    </Section>
+    </>
   );
 }
