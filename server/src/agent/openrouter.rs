@@ -19,8 +19,8 @@ use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
 use super::{
-    AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, LoginError, LoginState, ModelChoice,
-    SYSTEM_PROMPT, TurnInput, Usage, with_context,
+    AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, LoginError, LoginState, ModelChoice, TurnInput,
+    Usage, with_context,
 };
 use crate::{
     settings::{MAX_MODEL_CHARS, OpenRouterSettings, ProviderId, ProviderMode, SettingsStore, secret_names},
@@ -404,14 +404,14 @@ impl OpenRouterBackend {
             Some(_) => None,
             None => input.recap.as_deref(),
         };
-        let mut messages = vec![json!({ "role": "system", "content": SYSTEM_PROMPT })];
+        let mut messages = vec![json!({ "role": "system", "content": input.instructions() })];
         messages.extend(remembered.unwrap_or_default());
         let before = messages.len();
         messages.push(json!({ "role": "user", "content": with_context(input, recap) }));
 
         let tools: Vec<Value> = self
             .tools
-            .declared()
+            .offered(&input.tools_token)
             .into_iter()
             .map(|tool| {
                 json!({
@@ -429,12 +429,15 @@ impl OpenRouterBackend {
         let mut text_so_far = false;
         let mut rounds = 0;
         loop {
-            let body = json!({
+            let mut body = json!({
                 "model": input.model,
                 "messages": messages,
-                "tools": tools,
                 "stream": true,
             });
+            // A review interview has no tools, and an empty list is refused by some models.
+            if !tools.is_empty() {
+                body["tools"] = json!(tools);
+            }
             let reply = self.ask(&key, &body, events, &mut text_so_far).await?;
             let add = |total: Option<i32>, more: Option<i32>| match (total, more) {
                 (Some(total), Some(more)) => Some(total.saturating_add(more)),

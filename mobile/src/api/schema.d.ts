@@ -79,7 +79,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description History of the conversations, the most recently active first, 20 per page. Each one says what it proposed. */
+        /** @description History of the conversations, the most recently active first, 20 per page. Each one says what it proposed. Review interviews are not listed. */
         get: operations["list_conversations"];
         put?: never;
         /** @description Creates an empty conversation. The body is optional. */
@@ -134,8 +134,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Sends a message. The answer is a stream of server-sent events: `message.started`, `text.delta`, `tool.started`, `tool.finished`, `proposals`, then `message.completed` or `message.failed`. The turn goes on if the connection drops: read the conversation again to get its result. */
+        /** @description Sends a message. The answer is a stream of server-sent events: `message.started`, `text.delta`, `tool.started`, `tool.finished`, `proposals`, then `message.completed` or `message.failed`. The turn goes on if the connection drops: read the conversation again to get its result. In a review interview, `message.started` says with `reviewDraft` whether the answer is a question or the review itself. */
         post: operations["send_message"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/review-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Review interview: asks for the review now, from what was said so far, without waiting for the questions left. The answer is the same stream of events as for a message, with `reviewDraft` true in `message.started`. */
+        post: operations["draft_review"];
         delete?: never;
         options?: never;
         head?: never;
@@ -722,6 +739,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/titles/{media_type}/{tmdb_id}/review-interview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Starts a review interview about a title: a conversation in which the agent asks up to three short questions about what the person thought of it, then writes the review, which the person saves with `PUT /titles/{media_type}/{tmdb_id}/fiche`. Messages are sent as in any conversation. It is not listed in the history and is deleted a day after its last message. The body is optional. */
+        post: operations["start_review_interview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -827,10 +861,14 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             id: string;
+            kind: components["schemas"]["ConversationKind"];
             model: string;
             /** @description `claude` or `openai`. */
             provider: string;
-            /** @description Start of the first message; empty for a conversation not started. */
+            /**
+             * @description Start of the first message; empty for a conversation not started. For a review
+             *     interview, the name of the title.
+             */
             title: string;
             /**
              * Format: date-time
@@ -841,6 +879,8 @@ export interface components {
         ConversationDetail: components["schemas"]["Conversation"] & {
             messages: components["schemas"]["Message"][];
         };
+        /** @enum {string} */
+        ConversationKind: "discussion" | "review";
         ConversationList: {
             items: components["schemas"]["ConversationSummary"][];
             /** Format: int64 */
@@ -1144,6 +1184,8 @@ export interface components {
             id: string;
             /** @description The proposals of this answer, with the present state of each title. */
             proposals: components["schemas"]["Proposal"][];
+            /** @description Review interview: this answer is the review written for the person, not a question. */
+            reviewDraft: boolean;
             role: components["schemas"]["MessageRole"];
             status: components["schemas"]["MessageStatus"];
             text: string;
@@ -2141,6 +2183,80 @@ export interface operations {
                 };
             };
             /** @description `validation_failed` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `provider_reserved`: the provider runs on the owner's subscription */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `turn_in_progress` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `setting_missing`: the provider of the conversation is not available */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `daily_limit_reached` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    draft_review: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description `validation_failed`: not a review interview */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3720,6 +3836,69 @@ export interface operations {
             };
             /** @description `prowlarr_unreachable`, `prowlarr_unauthorized`, … */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start_review_interview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `movie` or `tv` */
+                media_type: string;
+                tmdb_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["NewConversation"] | null;
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description `validation_failed` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `provider_reserved`: the provider runs on the owner's subscription */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description TMDB has no such title */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `setting_missing`: no model provider is available, or no TMDB key */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -227,6 +227,10 @@ pub mod conversation {
         pub backend_session_id: Option<String>,
         /// The profile it belongs to.
         pub profile_id: String,
+        /// `discussion`, or `review` for a review interview.
+        pub kind: String,
+        /// Review interview: the title it is about.
+        pub title_id: Option<String>,
         pub created_at: DateTime,
         /// Last activity: what the purge looks at.
         pub updated_at: DateTime,
@@ -257,6 +261,8 @@ pub mod message {
         pub input_tokens: Option<i32>,
         pub output_tokens: Option<i32>,
         pub duration_ms: Option<i32>,
+        /// Review interview: this answer is the review itself, not a question.
+        pub review_draft: bool,
         pub created_at: DateTime,
     }
 

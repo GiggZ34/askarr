@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use super::{
-    AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, LoginError, LoginState, ModelChoice, TurnInput,
-    Usage,
+    AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, LoginError, LoginState, ModelChoice, ReviewStep,
+    TurnInput, Usage, with_context,
 };
 use crate::{
     catalog::MAX_QUERY_CHARS,
@@ -48,6 +48,8 @@ const FAKE_LOGIN_VALIDITY: Duration = Duration::from_secs(15 * 60);
 pub enum Step {
     /// A piece of the answer, sent word by word.
     Text(String),
+    /// Answers with the message as the model receives it, notes included.
+    EchoMessage,
     /// Calls a tool with this input.
     Tool { name: String, input: Value },
     /// Searches for the message of the person, then by rating when nothing matches.
@@ -184,7 +186,25 @@ impl FakeBackend {
     }
 }
 
-fn development_steps(language: Language) -> Vec<Step> {
+fn development_steps(language: Language, review: Option<ReviewStep>) -> Vec<Step> {
+    // A review interview: one question, then a review, without any tool.
+    if let Some(step) = review {
+        let text = match (step, language) {
+            (ReviewStep::Question, Language::Fr) => {
+                "Qu'est-ce qui vous a le plus marqué : l'histoire, l'ambiance ou les personnages ?"
+            }
+            (ReviewStep::Question, Language::En) => {
+                "What stayed with you the most: the story, the mood or the characters?"
+            }
+            (ReviewStep::Draft, Language::Fr) => {
+                "Avis écrit par le faux fournisseur du serveur de développement : j'ai aimé ce titre pour son ambiance et son rythme, et je le recommanderais."
+            }
+            (ReviewStep::Draft, Language::En) => {
+                "Review written by the fake provider of the development server: I liked this title for its mood and its pace, and I would recommend it."
+            }
+        };
+        return vec![Step::Text(text.into())];
+    }
     let (opening, reason, closing) = match language {
         Language::Fr => (
             "Je regarde ce qui correspond à votre demande. ",
@@ -294,7 +314,7 @@ impl AgentBackend for FakeBackend {
     async fn run_turn(&self, input: TurnInput, events: mpsc::UnboundedSender<AgentEvent>) {
         let steps = match &self.scenario {
             Some(scenario) => scenario.steps.clone(),
-            None => development_steps(input.language),
+            None => development_steps(input.language, input.review.as_ref().map(|review| review.step)),
         };
         let token = input.tools_token.as_str();
         let mut found: Vec<(String, i64)> = Vec::new();
@@ -309,6 +329,11 @@ impl AgentBackend for FakeBackend {
                             tokio::time::sleep(self.pause).await;
                         }
                     }
+                }
+                Step::EchoMessage => {
+                    let _ = events.send(AgentEvent::TextDelta {
+                        text: with_context(&input, None),
+                    });
                 }
                 Step::Tool { name, input } => self.call(token, &name, input, &mut found).await,
                 Step::SearchMessage => {

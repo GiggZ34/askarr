@@ -139,6 +139,7 @@ impl Setup {
             profile_id: askarr::profiles::OWNER_PROFILE_ID.into(),
             message_id: "message".into(),
             language: Language::Fr,
+            interview: false,
             events: Box::new(|_| {}),
         });
         let address: std::net::SocketAddr = "127.0.0.1:40000".parse().expect("address");

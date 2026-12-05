@@ -1,0 +1,255 @@
+//! API tests for review interviews: the agent asks a few questions about a title the
+//! person watched, then writes the review. The provider is the fake one; it answers with
+//! the message as a model would receive it, so that what each turn asks can be read.
+//! Run on SQLite by default, and on PostgreSQL or MySQL with ASKARR_TEST_DATABASE_URL.
+
+mod common;
+
+use std::{net::SocketAddr, sync::Arc};
+
+use askarr::{
+    agent::fake::{FakeBackend, Scenario, Step},
+    devfakes,
+    settings::Language,
+    store::entities::conversation,
+    tools::{self, Turn},
+};
+use axum::{
+    body::Body,
+    extract::ConnectInfo,
+    http::{Method, Request, StatusCode},
+};
+use common::{Response, TestApp};
+use http_body_util::BodyExt;
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+const MATRIX: i32 = 603;
+
+/// A server with a paired phone, every service set to the fakes, and a provider that
+/// plays these steps at every turn.
+async fn ready(steps: Vec<Step>) -> (TestApp, String) {
+    let app = TestApp::new().await;
+    let token = app.pair("Pixel").await;
+    devfakes::configure(&app.state.settings, &app.fakes)
+        .await
+        .expect("settings");
+    app.state.agent.register(Arc::new(FakeBackend::playing(
+        app.state.tools.clone(),
+        Scenario { steps },
+    )));
+    (app, token)
+}
+
+async fn interview(app: &TestApp, token: &str) -> String {
+    let started = app
+        .call(
+            Method::POST,
+            &format!("/api/v1/titles/movie/{MATRIX}/review-interview"),
+            Some(token),
+            None,
+        )
+        .await;
+    assert_eq!(started.status, StatusCode::CREATED, "{}", started.text);
+    assert_eq!(started.body["kind"], "review");
+    assert_ne!(started.body["title"], "");
+    started.body["id"].as_str().expect("id").to_owned()
+}
+
+async fn say(app: &TestApp, token: &str, conversation: &str, text: &str) -> Response {
+    app.post(
+        &format!("/api/v1/conversations/{conversation}/messages"),
+        token,
+        json!({ "text": text }),
+    )
+    .await
+}
+
+/// What `message.started` says of the turn.
+fn started(response: &Response) -> Value {
+    assert_eq!(response.status, StatusCode::OK, "{}", response.text);
+    response
+        .text
+        .split("\n\n")
+        .find_map(|block| {
+            block
+                .lines()
+                .find_map(|line| line.strip_prefix("event: "))
+                .filter(|name| *name == "message.started")?;
+            let data = block.lines().find_map(|line| line.strip_prefix("data: "))?;
+            Some(serde_json::from_str(data).expect("event data"))
+        })
+        .expect("message.started")
+}
+
+async fn messages(app: &TestApp, token: &str, conversation: &str) -> Vec<Value> {
+    let found = app
+        .get(&format!("/api/v1/conversations/{conversation}"), token)
+        .await;
+    assert_eq!(found.status, StatusCode::OK, "{}", found.text);
+    found.body["messages"].as_array().expect("messages").clone()
+}
+
+#[tokio::test]
+async fn an_interview_asks_three_questions_then_writes_the_review() {
+    let (app, token) = ready(vec![Step::EchoMessage]).await;
+    let rated = app
+        .call(
+            Method::PUT,
+            &format!("/api/v1/titles/movie/{MATRIX}/fiche"),
+            Some(&token),
+            Some(json!({ "rating": 8, "review": null, "watchedAt": null })),
+        )
+        .await;
+    assert_eq!(rated.status, StatusCode::OK, "{}", rated.text);
+    let conversation = interview(&app, &token).await;
+
+    for answer in ["I loved it.", "The mood.", "Slow, and better for it."] {
+        let turn = say(&app, &token, &conversation, answer).await;
+        assert_eq!(started(&turn)["reviewDraft"], false);
+    }
+    let asked = messages(&app, &token, &conversation).await;
+    assert_eq!(asked.len(), 6);
+    let question = asked[1]["text"].as_str().expect("text");
+    assert!(
+        question.contains("[Review interview about the film \""),
+        "{question}"
+    );
+    assert!(question.contains("The person rated it 8/10."), "{question}");
+    assert!(question.contains("[Ask one question.]"), "{question}");
+    assert!(question.ends_with("I loved it."), "{question}");
+    assert_eq!(asked[1]["reviewDraft"], false);
+
+    // Three questions were asked: the fourth answer gets the review.
+    let turn = say(&app, &token, &conversation, "Everyone should see it.").await;
+    assert_eq!(started(&turn)["reviewDraft"], true);
+    // And what comes after changes the review: no more questions.
+    let turn = say(&app, &token, &conversation, "Say that the ending is great.").await;
+    assert_eq!(started(&turn)["reviewDraft"], true);
+    let all = messages(&app, &token, &conversation).await;
+    assert_eq!(all.len(), 10);
+    assert_eq!(all[7]["reviewDraft"], true);
+    assert!(
+        all[7]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("[Write the review.]")),
+        "{}",
+        all[7]
+    );
+    assert_eq!(all[9]["reviewDraft"], true);
+}
+
+#[tokio::test]
+async fn the_review_can_be_asked_for_before_the_questions_end() {
+    let (app, token) = ready(vec![Step::EchoMessage]).await;
+    let conversation = interview(&app, &token).await;
+    let turn = say(&app, &token, &conversation, "A classic.").await;
+    assert_eq!(started(&turn)["reviewDraft"], false);
+
+    let path = format!("/api/v1/conversations/{conversation}/review-draft");
+    let turn = app.call(Method::POST, &path, Some(&token), None).await;
+    let begun = started(&turn);
+    assert_eq!(begun["reviewDraft"], true);
+    // No message of the person in this turn.
+    assert_eq!(begun["userMessageId"], Value::Null);
+    let all = messages(&app, &token, &conversation).await;
+    assert_eq!(all.len(), 3);
+    assert_eq!(all[2]["role"], "assistant");
+    assert_eq!(all[2]["reviewDraft"], true);
+    // A title that was not rated is said so.
+    assert!(
+        all[2]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("The person has not rated it.")),
+        "{}",
+        all[2]
+    );
+
+    // A conversation to find something to watch has no review to write.
+    let created = app
+        .call(Method::POST, "/api/v1/conversations", Some(&token), None)
+        .await;
+    let discussion = created.body["id"].as_str().expect("id");
+    assert_eq!(created.body["kind"], "discussion");
+    let refused = app
+        .call(
+            Method::POST,
+            &format!("/api/v1/conversations/{discussion}/review-draft"),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{}", refused.text);
+}
+
+#[tokio::test]
+async fn an_interview_has_no_tools_and_is_not_in_the_history() {
+    let search = Step::Tool {
+        name: tools::SEARCH_TITLES.to_owned(),
+        input: json!({ "mode": "search", "query": "matrix" }),
+    };
+    let (app, token) = ready(vec![search, Step::Text("And then?".into())]).await;
+    let conversation = interview(&app, &token).await;
+    let turn = say(&app, &token, &conversation, "A classic.").await;
+    assert_eq!(turn.status, StatusCode::OK, "{}", turn.text);
+    // The tool the provider tried was refused: nothing ran, nothing is recorded.
+    assert!(!turn.text.contains("tool.started"), "{}", turn.text);
+    let all = messages(&app, &token, &conversation).await;
+    assert_eq!(all[1]["text"], "And then?");
+    assert_eq!(all[1]["toolCalls"], json!([]));
+
+    // An agent program that lists the tools of such a turn finds none.
+    let turn = app.state.tools.open_turn(Turn {
+        conversation_id: conversation.clone(),
+        profile_id: askarr::profiles::OWNER_PROFILE_ID.into(),
+        message_id: all[1]["id"].as_str().expect("id").to_owned(),
+        language: Language::En,
+        interview: true,
+        events: Box::new(|_| {}),
+    });
+    let address: SocketAddr = "127.0.0.1:40000".parse().expect("address");
+    let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    let response = tools::mcp::router(app.state.tools.clone())
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(tools::mcp::PATH)
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {turn}"))
+                .extension(ConnectInfo(address))
+                .body(Body::from(list.to_string()))
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.expect("body").to_bytes();
+    let listed: Value = serde_json::from_slice(&bytes).expect("json");
+    assert_eq!(listed["result"]["tools"], json!([]));
+    app.state.tools.close_turn(&turn);
+
+    let history = app.get("/api/v1/conversations", &token).await;
+    assert_eq!(history.body["items"], json!([]));
+}
+
+#[tokio::test]
+async fn an_interview_is_deleted_a_day_after_its_last_message() {
+    let (app, token) = ready(vec![Step::EchoMessage]).await;
+    let conversation = interview(&app, &token).await;
+    say(&app, &token, &conversation, "A classic.").await;
+    assert_eq!(app.state.agent.purge().await.expect("purge"), 0);
+
+    let two_days_ago = chrono::Utc::now().naive_utc() - chrono::Duration::days(2);
+    conversation::Entity::update_many()
+        .col_expr(conversation::Column::UpdatedAt, Expr::value(two_days_ago))
+        .filter(conversation::Column::Id.eq(conversation.clone()))
+        .exec(&app.state.db)
+        .await
+        .expect("backdated");
+    assert_eq!(app.state.agent.purge().await.expect("purge"), 1);
+    let gone = app
+        .get(&format!("/api/v1/conversations/{conversation}"), &token)
+        .await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
+}

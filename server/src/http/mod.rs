@@ -126,6 +126,14 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/conversations/{id}/messages", post(conversations::send_message))
         .route("/conversations/{id}/cancel", post(conversations::cancel_turn))
+        .route(
+            "/conversations/{id}/review-draft",
+            post(conversations::draft_review),
+        )
+        .route(
+            "/titles/{media_type}/{tmdb_id}/review-interview",
+            post(conversations::start_review_interview),
+        )
         .route("/proposals/{id}", get(proposals::get_proposal))
         .route("/proposals/{id}/confirm", post(proposals::confirm_proposal))
         .route("/proposals/{id}/dismiss", post(proposals::dismiss_proposal))

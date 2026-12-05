@@ -234,6 +234,8 @@ Précisions :
 | `DELETE /conversations/{id}` | Supprime la discussion et sa session d'agent |
 | `POST /conversations/{id}/messages` | Envoie un message. **La réponse est un flux d'événements** |
 | `POST /conversations/{id}/cancel` | Interrompt le tour en cours |
+| `POST /titles/{mediaType}/{tmdbId}/review-interview` | Démarre un entretien d'avis sur ce titre. Corps optionnel : `provider`, `model`, comme pour une discussion. Rend une discussion de `kind: "review"` |
+| `POST /conversations/{id}/review-draft` | Entretien d'avis : demande l'avis tout de suite. **La réponse est un flux d'événements** |
 
 ### Flux d'un tour
 
@@ -242,7 +244,7 @@ Précisions :
 
 | Événement | Données | Sens |
 |---|---|---|
-| `message.started` | `userMessageId`, `assistantMessageId` | Le tour commence |
+| `message.started` | `userMessageId`, `assistantMessageId`, `reviewDraft` | Le tour commence. `userMessageId` est nul quand le tour n'a pas de message de la personne |
 | `text.delta` | `text` | Morceau de texte à ajouter à la réponse |
 | `tool.started` | `callId`, `name` | Un outil démarre ; l'application affiche un libellé traduit selon `name` |
 | `tool.finished` | `callId`, `ok`, `summary` | L'outil a fini |
@@ -262,6 +264,22 @@ Refus avant le flux : `409 turn_in_progress`, `429 daily_limit_reached`,
 
 Un tour interrompu par l'utilisateur se termine par `message.failed` avec le code
 `turn_cancelled`.
+
+### Entretien d'avis
+
+Un entretien d'avis est une discussion de `kind: "review"`, attachée à un titre. Les
+messages s'y envoient comme ailleurs. Le serveur décide de ce que fait chaque tour, et
+`message.started` le dit avec `reviewDraft` :
+
+- `false` : la réponse est une question. Trois au plus.
+- `true` : la réponse est l'avis rédigé. C'est le cas après trois questions, après
+  `POST …/review-draft`, puis pour tout message suivant, qui fait réécrire l'avis.
+
+Chaque message de `GET /conversations/{id}` porte aussi `reviewDraft`. L'avis ne
+s'enregistre que par `PUT /titles/{mediaType}/{tmdbId}/fiche`, sur appui de la
+personne. Un entretien n'est pas listé par `GET /conversations` et est supprimé un jour
+après son dernier message. `POST …/review-draft` sur une autre discussion rend
+`400 validation_failed`.
 
 Dans `GET /conversations`, chaque discussion porte un résumé de ce qu'elle a proposé :
 `proposals: { "count", "added", "titles" }`, les trois premiers titres. L'historique

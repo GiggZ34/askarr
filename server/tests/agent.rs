@@ -763,6 +763,7 @@ async fn the_tools_server_wants_a_local_caller_and_a_turn_in_progress() {
         profile_id: askarr::profiles::OWNER_PROFILE_ID.into(),
         message_id: "message".into(),
         language: Language::Fr,
+        interview: false,
         events: Box::new(|_| {}),
     });
     let (status, _) = tools_call(&app, "192.168.1.20:40000", Some(&turn), list.clone()).await;
@@ -813,6 +814,7 @@ async fn run_tool(app: &TestApp, token: &str, name: &str, input: Value) -> (bool
         profile_id: askarr::profiles::OWNER_PROFILE_ID.into(),
         message_id: "message".into(),
         language: Language::Fr,
+        interview: false,
         events: Box::new(|_| {}),
     });
     let output = app.state.tools.call(&turn, name, input).await.expect("turn");

@@ -254,6 +254,8 @@ CREATE TABLE conversations (
   provider           TEXT NOT NULL,           -- 'claude' | 'openai'
   model              TEXT NOT NULL,
   backend_session_id TEXT,                    -- session du programme d'agent
+  kind               TEXT NOT NULL DEFAULT 'discussion', -- 'discussion' | 'review' (entretien d'avis)
+  title_id           TEXT,                    -- entretien d'avis : le titre dont on parle
   created_at         TEXT NOT NULL,
   updated_at         TEXT NOT NULL            -- sert à la purge
 );
@@ -268,6 +270,7 @@ CREATE TABLE messages (
   input_tokens    INTEGER,
   output_tokens   INTEGER,
   duration_ms     INTEGER,
+  review_draft    INTEGER NOT NULL DEFAULT 0, -- entretien d'avis : cette réponse est l'avis rédigé
   created_at      TEXT NOT NULL
 );
 

@@ -87,6 +87,8 @@ pub struct Turn {
     pub message_id: String,
     /// Language of the few words shown by the app.
     pub language: Language,
+    /// A review interview: the model is offered no tool there.
+    pub interview: bool,
     /// Where the tools report what they do.
     pub events: Box<dyn Fn(ToolEvent) + Send + Sync>,
 }
@@ -489,6 +491,12 @@ impl ToolBox {
         tools
     }
 
+    /// The tools offered to the turn a token names: none in a review interview.
+    pub fn offered(&self, token: &str) -> Vec<ToolDefinition> {
+        let interview = self.turns().get(token).is_some_and(|turn| turn.interview);
+        if interview { Vec::new() } else { self.declared() }
+    }
+
     fn turns(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Turn>>> {
         // A panic while the map was held leaves it usable: it only holds whole entries.
         self.turns
@@ -518,6 +526,12 @@ impl ToolBox {
     /// marked as an error, with a message the model can act on: the turn goes on.
     pub async fn call(&self, token: &str, name: &str, input: Value) -> Result<ToolOutput, UnknownTurn> {
         let turn = self.turns().get(token).cloned().ok_or(UnknownTurn)?;
+        if turn.interview {
+            return Ok(ToolOutput {
+                ok: false,
+                text: "No tool is available in a review interview.".into(),
+            });
+        }
         let call_id = store::new_id();
         let started = Instant::now();
         (turn.events)(ToolEvent::Started {

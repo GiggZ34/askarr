@@ -96,7 +96,7 @@ async fn handle(State(tools): State<Arc<ToolBox>>, request: Request) -> Response
         "ping" => result(id, json!({})),
         "tools/list" => {
             let listed: Vec<Value> = tools
-                .declared()
+                .offered(&token)
                 .into_iter()
                 .map(|tool| {
                     json!({

@@ -24,8 +24,8 @@ use tokio::{
 };
 
 use super::{
-    AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, LoginError, LoginState, ModelChoice,
-    SYSTEM_PROMPT, TurnInput, Usage, identity::AgentUser, with_context,
+    AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, LoginError, LoginState, ModelChoice, TurnInput,
+    Usage, identity::AgentUser, with_context,
 };
 use crate::{
     settings::{OpenAiSettings, ProviderId, ProviderMode, SettingsStore, secret_names},
@@ -621,7 +621,7 @@ impl CodexBackend {
             "cwd": self.work_dir(),
             "sandbox": "read-only",
             "approvalPolicy": "never",
-            "baseInstructions": SYSTEM_PROMPT,
+            "baseInstructions": input.instructions(),
         });
         if !input.model.is_empty() {
             settings["model"] = json!(input.model);
