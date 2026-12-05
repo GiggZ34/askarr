@@ -64,7 +64,10 @@ export function useTurn() {
               if (!turn) return turn;
               switch (event.type) {
                 case 'message.started':
-                  return { ...turn, ids: [event.userMessageId, event.assistantMessageId] };
+                  return {
+                    ...turn,
+                    ids: [event.userMessageId, event.assistantMessageId].filter((id) => id !== null),
+                  };
                 case 'text.delta':
                   return { ...turn, text: turn.text + event.text };
                 case 'tool.started':

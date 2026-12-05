@@ -546,6 +546,20 @@ export function useCreateConversation() {
   });
 }
 
+/** Starts a review interview about a title, with the default provider and model. */
+export function useStartReviewInterview(mediaType: Schemas['MediaType'], tmdbId: number) {
+  const call = useApiCall();
+  return useMutation({
+    mutationFn: () =>
+      call((api) =>
+        api.POST('/api/v1/titles/{mediaType}/{tmdbId}/review-interview', {
+          params: { path: { mediaType, tmdbId } },
+          body: null,
+        }),
+      ),
+  });
+}
+
 export function useDeleteConversation() {
   const call = useApiCall();
   const queryClient = useQueryClient();

@@ -52,6 +52,7 @@ const ICONS = {
   shelf: [{ path: 'M4 4v16' }, { path: 'M8 8v12' }, { path: 'M12 6v14' }, { path: 'M16 6l4 14' }],
   add: [{ path: 'M12 5v14' }, { path: 'M5 12h14' }],
   send: [{ path: 'M12 19V5' }, { path: 'M6 11l6-6 6 6' }],
+  mic: [{ rect: [9, 3, 6, 12, 3] }, { path: 'M5.5 11.5a6.5 6.5 0 0 0 13 0' }, { path: 'M12 18v3' }],
   tick: [{ path: 'M5 12.5l4.5 4.5L19 7.5' }],
   film: [{ rect: [3, 4, 18, 16, 2] }, { path: 'M3 9h18' }, { path: 'M8 4v5' }, { path: 'M16 4v5' }],
   offline: [

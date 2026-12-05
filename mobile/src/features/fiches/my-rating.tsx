@@ -1,13 +1,16 @@
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 
 import type { Schemas } from '@/api/client';
 import { useDeleteFiche, useFiche, useSaveFiche } from '@/api/hooks';
 import { Button, ButtonRow, Failure, Notice } from '@/components/ui';
+import { useProviders } from '@/features/providers/models';
 import { fonts, radius, spacing, useColors } from '@/theme';
 
 import { type Rating, RatingWheel } from './rating-wheel';
+import { ReviewField } from './review-field';
 
 type Fiche = Schemas['Fiche'];
 
@@ -20,10 +23,13 @@ const MAX_REVIEW_CHARS = 5000;
 export function MyRating({
   mediaType,
   tmdbId,
+  name,
   summary,
 }: {
   mediaType: Schemas['MediaType'];
   tmdbId: number;
+  /** Name of the title, shown by the review interview. */
+  name: string;
   summary: Schemas['FicheSummary'] | null | undefined;
 }) {
   const colors = useColors();
@@ -54,6 +60,7 @@ export function MyRating({
       key={id ?? 'new'}
       mediaType={mediaType}
       tmdbId={tmdbId}
+      name={name}
       fiche={fiche ?? null}
       justSaved={justSaved}
       onSaved={(saved) => {
@@ -73,6 +80,7 @@ export function MyRating({
 function RatingForm({
   mediaType,
   tmdbId,
+  name,
   fiche,
   justSaved,
   onSaved,
@@ -80,6 +88,7 @@ function RatingForm({
 }: {
   mediaType: Schemas['MediaType'];
   tmdbId: number;
+  name: string;
   fiche: Fiche | null;
   justSaved: boolean;
   onSaved: (fiche: Fiche) => void;
@@ -89,8 +98,30 @@ function RatingForm({
   const colors = useColors();
   const save = useSaveFiche(mediaType, tmdbId);
   const remove = useDeleteFiche();
+  const router = useRouter();
+  // The agent helps with the review when a model can answer this profile.
+  const { fallback } = useProviders();
   const [rating, setRating] = useState<Rating>(fiche?.rating ?? null);
   const [review, setReview] = useState(fiche?.review ?? '');
+  // A review saved from the interview with the agent replaces what the field shows.
+  const storedReview = fiche?.review ?? '';
+  const [shownStored, setShownStored] = useState(storedReview);
+  if (shownStored !== storedReview) {
+    setShownStored(storedReview);
+    setReview(storedReview);
+  }
+  const deepen = () =>
+    router.push({
+      pathname: '/review-interview',
+      params: {
+        mediaType,
+        tmdbId: String(tmdbId),
+        name,
+        rating: rating === null ? '' : String(rating),
+        watchedAt: fiche?.watchedAt ?? '',
+        text: review.trim(),
+      },
+    });
 
   const dirty = rating !== (fiche?.rating ?? null) || review.trim() !== (fiche?.review ?? '');
   const submit = () =>
@@ -129,16 +160,11 @@ function RatingForm({
         <Text nativeID="review-label" style={[styles.label, { color: colors.muted }]}>
           {t('fiche.review')}
         </Text>
-        <TextInput
-          accessibilityLabelledBy="review-label"
-          accessibilityLabel={t('fiche.review')}
+        <ReviewField
           value={review}
-          onChangeText={setReview}
-          multiline
+          onChange={setReview}
           maxLength={MAX_REVIEW_CHARS}
-          placeholder={t('fiche.reviewPlaceholder')}
-          placeholderTextColor={colors.faint}
-          style={[styles.review, { color: colors.text, backgroundColor: colors.field, borderColor: colors.border }]}
+          onDeepen={fallback ? deepen : undefined}
         />
         {save.isError ? <Failure error={save.error} onRetry={submit} /> : null}
         {justSaved && !dirty && !save.isError ? <Notice tone="success">{t('common.saved')}</Notice> : null}
@@ -170,15 +196,4 @@ const styles = StyleSheet.create({
   name: { fontFamily: fonts.title, fontSize: 18, lineHeight: 24, textAlign: 'center' },
   meaning: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, textAlign: 'center' },
   label: { fontFamily: fonts.semibold, fontSize: 13 },
-  review: {
-    minHeight: 132,
-    borderWidth: 1,
-    borderRadius: radius.control,
-    paddingVertical: 10,
-    paddingHorizontal: spacing.m,
-    fontFamily: fonts.regular,
-    fontSize: 16,
-    lineHeight: 22,
-    textAlignVertical: 'top',
-  },
 });
