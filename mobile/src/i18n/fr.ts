@@ -103,7 +103,6 @@ export const fr = {
     restore: 'Rétablir',
     removeConfirmTitle: 'Retirer ce profil ?',
     removeConfirmBody: '« {{name}} » ne pourra plus se connecter. Ses notes sont gardées.',
-    note: 'Un profil se crée quand la personne se connecte avec son compte Jellyfin. À chacun ses notes, ses avis et ses discussions.',
     managed: 'Le compte est géré par le propriétaire : connexions, modèles, profils.',
   },
   setup: {
