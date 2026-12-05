@@ -64,6 +64,8 @@ pub mod profile {
         /// Removed by the owner: its devices are revoked and it cannot sign in.
         pub removed_at: Option<DateTime>,
         pub created_at: DateTime,
+        /// Declared by the owner as another profile of theirs.
+        pub owners_own: bool,
     }
 
     #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

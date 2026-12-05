@@ -1310,6 +1310,65 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "Declares a member as another profile of the owner, or takes that back. Such a profile keeps its own records and conversations, and may use the providers that run on the owner's subscriptions: a subscription is its holder's alone, so this is for the owner's own profiles only. Owner only.",
+        "operationId": "change_profile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "400": {
+            "description": "`validation_failed`: the owner's profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`owner_only`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/profiles/{id}/restore": {
@@ -4120,6 +4179,7 @@
           "name",
           "role",
           "removed",
+          "ownersOwn",
           "createdAt"
         ],
         "properties": {
@@ -4134,6 +4194,10 @@
             "type": "string",
             "description": "The name of the Jellyfin account. Empty: an owner who linked none."
           },
+          "ownersOwn": {
+            "type": "boolean",
+            "description": "Declared by the owner as another profile of theirs: it may run on their\nsubscriptions. Always false for the owner's profile."
+          },
           "removed": {
             "type": "boolean",
             "description": "Removed by the owner: it cannot sign in until restored."
@@ -4142,6 +4206,19 @@
             "$ref": "#/components/schemas/Role"
           }
         }
+      },
+      "ProfileChange": {
+        "type": "object",
+        "required": [
+          "ownersOwn"
+        ],
+        "properties": {
+          "ownersOwn": {
+            "type": "boolean",
+            "description": "The owner declares this profile as another one of theirs: it may then run on\ntheir subscriptions."
+          }
+        },
+        "additionalProperties": false
       },
       "ProfileEntry": {
         "allOf": [

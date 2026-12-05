@@ -29,6 +29,7 @@ use super::{
         profiles::me,
         profiles::jellyfin_session,
         profiles::list_profiles,
+        profiles::change_profile,
         profiles::remove_profile,
         profiles::restore_profile,
         settings::get_settings,

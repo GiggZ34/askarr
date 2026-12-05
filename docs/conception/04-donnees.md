@@ -80,7 +80,8 @@ CREATE TABLE profiles (
   jellyfin_user_id   TEXT UNIQUE,                     -- compte Jellyfin d'un membre
   jellyfin_synced_at TEXT,                            -- dernier import de l'historique d'un membre
   removed_at         TEXT,                            -- retiré par le propriétaire
-  created_at         TEXT NOT NULL
+  created_at         TEXT NOT NULL,
+  owners_own         INTEGER NOT NULL DEFAULT 0       -- déclaré par le propriétaire comme un autre profil à lui
 );
 
 CREATE TABLE devices (

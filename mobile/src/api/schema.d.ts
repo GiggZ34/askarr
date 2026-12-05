@@ -379,7 +379,8 @@ export interface paths {
         delete: operations["remove_profile"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** @description Declares a member as another profile of the owner, or takes that back. Such a profile keeps its own records and conversations, and may use the providers that run on the owner's subscriptions: a subscription is its holder's alone, so this is for the owner's own profiles only. Owner only. */
+        patch: operations["change_profile"];
         trace?: never;
     };
     "/api/v1/profiles/{id}/restore": {
@@ -1307,9 +1308,21 @@ export interface components {
             id: string;
             /** @description The name of the Jellyfin account. Empty: an owner who linked none. */
             name: string;
+            /**
+             * @description Declared by the owner as another profile of theirs: it may run on their
+             *     subscriptions. Always false for the owner's profile.
+             */
+            ownersOwn: boolean;
             /** @description Removed by the owner: it cannot sign in until restored. */
             removed: boolean;
             role: components["schemas"]["Role"];
+        };
+        ProfileChange: {
+            /**
+             * @description The owner declares this profile as another one of theirs: it may then run on
+             *     their subscriptions.
+             */
+            ownersOwn: boolean;
         };
         /** @description A profile and how many of its devices still work. */
         ProfileEntry: components["schemas"]["Profile"] & {
@@ -2834,6 +2847,55 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `validation_failed`: the owner's profile */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `owner_only` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    change_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileChange"];
+            };
+        };
         responses: {
             204: {
                 headers: {

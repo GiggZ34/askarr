@@ -44,12 +44,21 @@ pub struct Profile {
     pub role: Role,
     /// Removed by the owner: it cannot sign in until restored.
     pub removed: bool,
+    /// Declared by the owner as another profile of theirs: it may run on their
+    /// subscriptions. Always false for the owner's profile.
+    pub owners_own: bool,
     pub created_at: DateTime<Utc>,
 }
 
 impl Profile {
     pub fn is_owner(&self) -> bool {
         self.role == Role::Owner
+    }
+
+    /// Whether this person holds the subscriptions of the installation: the owner,
+    /// under this profile or another one they declared as theirs.
+    pub fn holds_subscriptions(&self) -> bool {
+        self.is_owner() || self.owners_own
     }
 }
 
@@ -62,6 +71,8 @@ impl From<profile::Model> for Profile {
                 Role::Member
             },
             removed: row.removed_at.is_some(),
+            // The owner's profile needs no declaration.
+            owners_own: row.owners_own && row.role != ROLE_OWNER,
             created_at: row.created_at.and_utc(),
             id: row.id,
             name: row.name,
@@ -85,7 +96,7 @@ pub enum ProfileError {
     NotFound,
     #[error("this profile was removed by the owner")]
     Removed,
-    #[error("the owner's profile cannot be removed")]
+    #[error("the owner's profile cannot be changed this way")]
     Owner,
     #[error(transparent)]
     Db(#[from] DbErr),
@@ -159,6 +170,7 @@ impl Profiles {
                     jellyfin_synced_at: Set(None),
                     removed_at: Set(None),
                     created_at: Set(store::now()),
+                    owners_own: Set(false),
                 }
                 .insert(&self.db)
                 .await?
@@ -217,6 +229,21 @@ impl Profiles {
             .exec(&txn)
             .await?;
         txn.commit().await?;
+        Ok(())
+    }
+
+    /// Declares a member as another profile of the owner, or takes that back.
+    pub async fn set_owners_own(&self, id: &str, owners_own: bool) -> Result<(), ProfileError> {
+        if id == OWNER_PROFILE_ID {
+            return Err(ProfileError::Owner);
+        }
+        let row = profile::Entity::find_by_id(id)
+            .one(&self.db)
+            .await?
+            .ok_or(ProfileError::NotFound)?;
+        let mut row: profile::ActiveModel = row.into();
+        row.owners_own = Set(owners_own);
+        row.update(&self.db).await?;
         Ok(())
     }
 

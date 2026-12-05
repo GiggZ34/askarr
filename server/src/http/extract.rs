@@ -221,7 +221,9 @@ impl From<ProfileError> for ApiError {
                 "profile_removed",
                 "This profile was removed by the owner of the installation.",
             ),
-            ProfileError::Owner => ApiError::validation("id", "the owner's profile cannot be removed"),
+            ProfileError::Owner => {
+                ApiError::validation("id", "the owner's profile cannot be changed this way")
+            }
             ProfileError::Db(e) => e.into(),
         }
     }
