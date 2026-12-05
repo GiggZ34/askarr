@@ -722,6 +722,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/titles/{mediaType}/{tmdbId}/review-interview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Starts a review interview about a title: a conversation in which the agent asks up to three short questions about what the person thought of it, then writes the review, which the person saves with `PUT /titles/{mediaType}/{tmdbId}/fiche`. Messages are sent as in any conversation. It is not listed in the history and is deleted a day after its last message. The body is optional. */
+        post: operations["start_review_interview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/titles/{mediaType}/{tmdbId}/sources": {
         parameters: {
             query?: never;
@@ -733,23 +750,6 @@ export interface paths {
         get: operations["title_sources"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/titles/{media_type}/{tmdb_id}/review-interview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Starts a review interview about a title: a conversation in which the agent asks up to three short questions about what the person thought of it, then writes the review, which the person saves with `PUT /titles/{media_type}/{tmdb_id}/fiche`. Messages are sent as in any conversation. It is not listed in the history and is deleted a day after its last message. The body is optional. */
-        post: operations["start_review_interview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3804,7 +3804,7 @@ export interface operations {
             };
         };
     };
-    title_sources: {
+    start_review_interview: {
         parameters: {
             query?: never;
             header?: never;
@@ -3813,46 +3813,6 @@ export interface operations {
                 mediaType: string;
                 /** @description TMDB id */
                 tmdbId: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SourcesReport"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description `prowlarr_unreachable`, `prowlarr_unauthorized`, … */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    start_review_interview: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description `movie` or `tv` */
-                media_type: string;
-                tmdb_id: number;
             };
             cookie?: never;
         };
@@ -3899,6 +3859,47 @@ export interface operations {
             };
             /** @description `setting_missing`: no model provider is available, or no TMDB key */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    title_sources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `movie` or `tv` */
+                mediaType: string;
+                /** @description TMDB id */
+                tmdbId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourcesReport"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `prowlarr_unreachable`, `prowlarr_unauthorized`, … */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
