@@ -7,21 +7,21 @@
 
 use std::{
     path::{Path, PathBuf},
-    process::Stdio,
     time::{Duration, Instant},
 };
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::Command,
     sync::{Mutex, mpsc},
 };
 
 use super::{
     AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, ModelChoice, TurnInput, Usage,
-    identity::AgentUser, with_context,
+    identity::AgentUser,
+    program::{Patience, Program},
+    with_context,
 };
 use crate::{
     settings::{ClaudeSettings, ProviderId, ProviderMode, SettingsStore, secret_names},
@@ -341,24 +341,27 @@ impl ClaudeBackend {
         let mode = self.mode().await;
         let mut command = Command::new(&self.program);
         self.user.apply(&mut command);
-        let asked = command
-            .args(["auth", "status"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .output();
-        let output = match tokio::time::timeout(STATUS_TIMEOUT, asked).await {
-            Ok(Ok(output)) => output,
-            // Not there, or not answering.
-            Ok(Err(_)) | Err(_) => {
-                return BackendStatus {
-                    installed: false,
-                    connected: false,
-                    mode,
-                };
+        command.args(["auth", "status"]);
+        let asked = async {
+            let mut program = Program::start(&mut command, 0, Patience::default()).ok()?;
+            program.say_nothing();
+            let mut said = String::new();
+            while let Some(line) = program.line().await {
+                said.push_str(&line);
+                said.push('\n');
             }
+            program.ended().await;
+            Some(said)
         };
-        let signed_in = serde_json::from_slice::<Value>(&output.stdout)
+        // Not there, or not answering.
+        let Ok(Some(said)) = tokio::time::timeout(STATUS_TIMEOUT, asked).await else {
+            return BackendStatus {
+                installed: false,
+                connected: false,
+                mode,
+            };
+        };
+        let signed_in = serde_json::from_str::<Value>(&said)
             .ok()
             .and_then(|status| status["loggedIn"].as_bool())
             .unwrap_or(false);
@@ -457,44 +460,28 @@ impl ClaudeBackend {
                 input.max_tool_rounds,
                 session,
             ))
-            .current_dir(&self.work_dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            // Stopping the turn drops this future: the program must not outlive it.
-            .kill_on_drop(true);
+            .current_dir(&self.work_dir);
         match api_key {
             Some(key) => command.env(API_KEY_VARIABLE, key),
             // A key lying in the server's environment must not replace the subscription.
             None => command.env_remove(API_KEY_VARIABLE),
         };
-        let mut child = command
-            .spawn()
+        // Stopping the turn drops this future, and the program with it: it is then
+        // stopped without being cut short (see `Program`).
+        let mut program = Program::start(&mut command, MAX_STDERR_BYTES, Patience::default())
             .map_err(|error| unavailable(format!("cannot start the program: {error}")))?;
 
         // The message goes through the standard input, never as an argument: it does not
         // show in the list of processes.
-        if let Some(mut stdin) = child.stdin.take() {
-            let written = stdin.write_all(message.as_bytes()).await;
-            drop(stdin);
-            written.map_err(|error| unavailable(format!("cannot send the message: {error}")))?;
-        }
-        let errors = child.stderr.take().map(|stderr| {
-            tokio::spawn(async move {
-                let mut text = String::new();
-                let _ = stderr.take(MAX_STDERR_BYTES).read_to_string(&mut text).await;
-                text
-            })
-        });
-        let Some(stdout) = child.stdout.take() else {
-            return Err(unavailable("no output from the program".into()));
-        };
+        program
+            .say(message)
+            .await
+            .map_err(|error| unavailable(format!("cannot send the message: {error}")))?;
 
         let mut started = false;
         let mut rate_limited = false;
         let mut result = None;
-        let mut lines = BufReader::new(stdout).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
+        while let Some(line) = program.line().await {
             match parse_line(&line) {
                 Line::Init { session_id, tools } => {
                     // The model must have Askarr's tools and no other: anything else
@@ -520,11 +507,7 @@ impl ClaudeBackend {
                 Line::Other => {}
             }
         }
-        let _ = child.wait().await;
-        let errors = match errors {
-            Some(reading) => reading.await.unwrap_or_default(),
-            None => String::new(),
-        };
+        let (_, errors) = program.ended().await;
 
         let Some((is_error, subtype, text, usage)) = result else {
             if !started && matches!(session, Session::Resume(_)) {
