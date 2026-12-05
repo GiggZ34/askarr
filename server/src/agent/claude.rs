@@ -132,8 +132,11 @@ fn expected_tools() -> Vec<String> {
 }
 
 /// Whether the model sees Askarr's tools and no other. The search in reviews is there
-/// or not, as the server's option says.
-fn are_askarrs(tools: &[String]) -> bool {
+/// or not, as the server's option says. In a review interview it must see none at all.
+fn are_askarrs(tools: &[String], interview: bool) -> bool {
+    if interview {
+        return tools.is_empty();
+    }
     let optional = format!("mcp__{}__{}", mcp::SERVER_NAME, tools::SEARCH_REVIEWS);
     let always: Vec<&String> = tools.iter().filter(|tool| **tool != optional).collect();
     always.into_iter().eq(expected_tools().iter())
@@ -496,7 +499,7 @@ impl ClaudeBackend {
                 Line::Init { session_id, tools } => {
                     // The model must have Askarr's tools and no other: anything else
                     // means the program was not started the way it should be.
-                    if !are_askarrs(&tools) {
+                    if !are_askarrs(&tools, input.review.is_some()) {
                         return Err(unavailable(format!("unexpected tools: {tools:?}")));
                     }
                     started = true;
@@ -722,13 +725,22 @@ mod tests {
     #[test]
     fn the_search_in_reviews_may_be_there_or_not() {
         let mut tools = expected_tools();
-        assert!(are_askarrs(&tools));
+        assert!(are_askarrs(&tools, false));
         tools.push("mcp__askarr__search_reviews".into());
         tools.sort();
-        assert!(are_askarrs(&tools));
+        assert!(are_askarrs(&tools, false));
         tools.push("Bash".into());
-        assert!(!are_askarrs(&tools));
-        assert!(!are_askarrs(&["mcp__askarr__search_titles".to_owned()]));
+        assert!(!are_askarrs(&tools, false));
+        assert!(!are_askarrs(&["mcp__askarr__search_titles".to_owned()], false));
+    }
+
+    #[test]
+    fn a_review_interview_has_no_tools_at_all() {
+        assert!(are_askarrs(&[], true));
+        assert!(!are_askarrs(&expected_tools(), true));
+        assert!(!are_askarrs(&["Bash".to_owned()], true));
+        // A conversation to find something to watch needs its tools.
+        assert!(!are_askarrs(&[], false));
     }
 
     #[test]
