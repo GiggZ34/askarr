@@ -31,6 +31,8 @@ export default function MainLayout() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       {/* The page of a title runs under the status bar and draws its own back button. */}
       <Stack.Screen name="title/[mediaType]/[tmdbId]" options={{ headerShown: false }} />
+      {/* The review interview draws its own bar, like the discussion. */}
+      <Stack.Screen name="review-interview" options={{ headerShown: false }} />
       <Stack.Screen name="library/[type]" options={{ title: '' }} />
       <Stack.Screen name="shelf/[shelf]" options={{ title: '' }} />
       <Stack.Screen name="journal" options={{ title: t('journal.title') }} />

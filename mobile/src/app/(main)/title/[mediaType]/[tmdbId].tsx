@@ -251,7 +251,7 @@ export default function TitleScreen() {
             style={styles.section}
           >
             <Heading>{t('fiche.title')}</Heading>
-            <MyRating mediaType={mediaType} tmdbId={tmdbId} summary={data.fiche} />
+            <MyRating mediaType={mediaType} tmdbId={tmdbId} name={data.title} summary={data.fiche} />
           </View>
 
           {data.tagline || data.overview ? (

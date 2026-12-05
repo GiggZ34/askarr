@@ -43,7 +43,14 @@
           }
         }
       ],
-      "expo-font"
+      "expo-font",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Askarr listens only while you dictate a review or a message.",
+          "speechRecognitionPermission": "Askarr turns what you dictate into text with the speech recognition of your phone."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

@@ -2,15 +2,17 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Icon } from '@/components/icons';
+import { DictationProblemText, Listening, MicButton } from '@/features/dictation/mic';
+import { useDictation } from '@/features/dictation/use-dictation';
 import { fonts, useColors } from '@/theme';
 
 /** Longest message the server accepts. */
 const MAX_MESSAGE_CHARS = 4000;
 
 /**
- * Where the person writes: one rounded block, the text on top, the model and the send
- * button under it. While an answer is being written, the field gives way to the button
- * that stops it.
+ * Where the person writes: one rounded block, the text on top, the model, the microphone
+ * and the send button under it. While an answer is being written, the field gives way to
+ * the button that stops it.
  */
 export function Composer({
   value,
@@ -36,6 +38,8 @@ export function Composer({
   const { t } = useTranslation();
   const colors = useColors();
   const empty = value.trim() === '';
+  const dictation = useDictation({ value, onChange, maxLength: MAX_MESSAGE_CHARS });
+  const { listening } = dictation;
   return (
     <View style={[styles.box, { backgroundColor: colors.field, borderColor: colors.border }]}>
       {answering ? (
@@ -49,9 +53,12 @@ export function Composer({
           onChangeText={onChange}
           multiline
           maxLength={MAX_MESSAGE_CHARS}
+          // What is heard is written here: typing at the same time would be lost.
+          editable={!listening}
           style={[styles.input, { color: colors.text }]}
         />
       )}
+      <DictationProblemText dictation={dictation} />
       <View style={styles.bar}>
         {model ? (
           <Pressable
@@ -67,6 +74,8 @@ export function Composer({
           </Pressable>
         ) : null}
         <View style={styles.space} />
+        {listening ? <Listening seconds={dictation.seconds} /> : null}
+        {answering ? null : <MicButton dictation={dictation} />}
         {answering ? (
           <Pressable
             accessibilityRole="button"
@@ -85,10 +94,14 @@ export function Composer({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('discussion.send')}
-            accessibilityState={{ disabled: empty }}
-            disabled={empty}
+            accessibilityState={{ disabled: empty || listening }}
+            disabled={empty || listening}
             onPress={onSend}
-            style={({ pressed }) => [styles.button, { backgroundColor: colors.accent }, (pressed || empty) && styles.pressed]}
+            style={({ pressed }) => [
+              styles.button,
+              { backgroundColor: colors.accent },
+              (pressed || empty || listening) && styles.pressed,
+            ]}
           >
             <Icon name="send" color={colors.onAccent} size={20} strokeWidth={2.4} />
           </Pressable>
