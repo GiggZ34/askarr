@@ -204,7 +204,11 @@ export function useRefreshServerStatus() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => call((api) => api.GET('/api/v1/server/status', { params: { query: { refresh: true } } })),
-    onSuccess: (status) => queryClient.setQueryData(keys.status, status),
+    onSuccess: (status) => {
+      queryClient.setQueryData(keys.status, status);
+      // What this profile may use can have changed too: the owner may have declared it theirs.
+      void queryClient.invalidateQueries({ queryKey: keys.me });
+    },
   });
 }
 
@@ -330,6 +334,17 @@ export function useSetProfileRemoved() {
       void queryClient.invalidateQueries({ queryKey: keys.profiles });
       void queryClient.invalidateQueries({ queryKey: keys.devices });
     },
+  });
+}
+
+/** Declares a member as another profile of the owner, or takes that back. */
+export function useSetProfileOwnersOwn() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ownersOwn }: { id: string; ownersOwn: boolean }) =>
+      call((api) => api.PATCH('/api/v1/profiles/{id}', { params: { path: { id } }, body: { ownersOwn } })),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.profiles }),
   });
 }
 
