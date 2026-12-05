@@ -20,7 +20,7 @@ use tokio::{
 };
 
 use super::{
-    AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, ModelChoice, SYSTEM_PROMPT, TurnInput, Usage,
+    AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, ModelChoice, TurnInput, Usage,
     identity::AgentUser, with_context,
 };
 use crate::{
@@ -212,7 +212,13 @@ struct TurnFiles {
 }
 
 impl TurnFiles {
-    fn write(run_dir: &Path, tools_url: &str, tools_token: &str, user: &AgentUser) -> std::io::Result<Self> {
+    fn write(
+        run_dir: &Path,
+        tools_url: &str,
+        tools_token: &str,
+        instructions: &str,
+        user: &AgentUser,
+    ) -> std::io::Result<Self> {
         let directory = run_dir.join(store::new_id());
         create_private_dir(&directory)?;
         // A second user reads these files without owning them.
@@ -232,7 +238,7 @@ impl TurnFiles {
             }
         });
         write_private(&files.mcp_config, config.to_string().as_bytes())?;
-        write_private(&files.system_prompt, SYSTEM_PROMPT.as_bytes())?;
+        write_private(&files.system_prompt, instructions.as_bytes())?;
         user.let_read(&files.mcp_config)?;
         user.let_read(&files.system_prompt)?;
         Ok(files)
@@ -386,8 +392,14 @@ impl ClaudeBackend {
         if let Some(temp_dir) = std::env::var_os(TEMP_DIR_VARIABLE) {
             self.user.make_dir(Path::new(&temp_dir)).map_err(io_failure)?;
         }
-        let files =
-            TurnFiles::write(&self.run_dir, tools_url, &input.tools_token, &self.user).map_err(io_failure)?;
+        let files = TurnFiles::write(
+            &self.run_dir,
+            tools_url,
+            &input.tools_token,
+            input.instructions(),
+            &self.user,
+        )
+        .map_err(io_failure)?;
 
         let session = match &input.backend_session_id {
             Some(id) => Session::Resume(id.clone()),

@@ -200,7 +200,7 @@
         "tags": [
           "conversations"
         ],
-        "description": "History of the conversations, the most recently active first, 20 per page. Each one says what it proposed.",
+        "description": "History of the conversations, the most recently active first, 20 per page. Each one says what it proposed. Review interviews are not listed.",
         "operationId": "list_conversations",
         "parameters": [
           {
@@ -405,7 +405,7 @@
         "tags": [
           "conversations"
         ],
-        "description": "Sends a message. The answer is a stream of server-sent events: `message.started`, `text.delta`, `tool.started`, `tool.finished`, `proposals`, then `message.completed` or `message.failed`. The turn goes on if the connection drops: read the conversation again to get its result.",
+        "description": "Sends a message. The answer is a stream of server-sent events: `message.started`, `text.delta`, `tool.started`, `tool.finished`, `proposals`, then `message.completed` or `message.failed`. The turn goes on if the connection drops: read the conversation again to get its result. In a review interview, `message.started` says with `reviewDraft` whether the answer is a question or the review itself.",
         "operationId": "send_message",
         "parameters": [
           {
@@ -439,6 +439,95 @@
           },
           "400": {
             "description": "`validation_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`provider_reserved`: the provider runs on the owner's subscription",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`turn_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`setting_missing`: the provider of the conversation is not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`daily_limit_reached`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/conversations/{id}/review-draft": {
+      "post": {
+        "tags": [
+          "conversations"
+        ],
+        "description": "Review interview: asks for the review now, from what was said so far, without waiting for the questions left. The answer is the same stream of events as for a message, with `reviewDraft` true in `message.started`.",
+        "operationId": "draft_review",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`: not a review interview",
             "content": {
               "application/json": {
                 "schema": {
@@ -2423,6 +2512,103 @@
         }
       }
     },
+    "/api/v1/titles/{mediaType}/{tmdbId}/review-interview": {
+      "post": {
+        "tags": [
+          "conversations"
+        ],
+        "description": "Starts a review interview about a title: a conversation in which the agent asks up to three short questions about what the person thought of it, then writes the review, which the person saves with `PUT /titles/{mediaType}/{tmdbId}/fiche`. Messages are sent as in any conversation. It is not listed in the history and is deleted a day after its last message. The body is optional.",
+        "operationId": "start_review_interview",
+        "parameters": [
+          {
+            "name": "mediaType",
+            "in": "path",
+            "description": "`movie` or `tv`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tmdbId",
+            "in": "path",
+            "description": "TMDB id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NewConversation"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`provider_reserved`: the provider runs on the owner's subscription",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TMDB has no such title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`setting_missing`: no model provider is available, or no TMDB key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/titles/{mediaType}/{tmdbId}/sources": {
       "get": {
         "tags": [
@@ -2773,6 +2959,7 @@
         "type": "object",
         "required": [
           "id",
+          "kind",
           "title",
           "provider",
           "model",
@@ -2787,6 +2974,9 @@
           "id": {
             "type": "string"
           },
+          "kind": {
+            "$ref": "#/components/schemas/ConversationKind"
+          },
           "model": {
             "type": "string"
           },
@@ -2796,7 +2986,7 @@
           },
           "title": {
             "type": "string",
-            "description": "Start of the first message; empty for a conversation not started."
+            "description": "Start of the first message; empty for a conversation not started. For a review\ninterview, the name of the title."
           },
           "updatedAt": {
             "type": "string",
@@ -2824,6 +3014,13 @@
               }
             }
           }
+        ]
+      },
+      "ConversationKind": {
+        "type": "string",
+        "enum": [
+          "discussion",
+          "review"
         ]
       },
       "ConversationList": {
@@ -3582,6 +3779,7 @@
           "role",
           "text",
           "status",
+          "reviewDraft",
           "createdAt",
           "toolCalls",
           "proposals"
@@ -3607,6 +3805,10 @@
               "$ref": "#/components/schemas/Proposal"
             },
             "description": "The proposals of this answer, with the present state of each title."
+          },
+          "reviewDraft": {
+            "type": "boolean",
+            "description": "Review interview: this answer is the review written for the person, not a question."
           },
           "role": {
             "$ref": "#/components/schemas/MessageRole"

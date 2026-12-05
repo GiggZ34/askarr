@@ -50,6 +50,8 @@ use super::{
         conversations::delete_conversation,
         conversations::send_message,
         conversations::cancel_turn,
+        conversations::start_review_interview,
+        conversations::draft_review,
         proposals::get_proposal,
         proposals::confirm_proposal,
         proposals::dismiss_proposal,

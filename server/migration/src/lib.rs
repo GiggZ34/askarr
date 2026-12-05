@@ -14,6 +14,7 @@ mod m20261203_000004_fiches;
 mod m20261203_000005_whole_ratings;
 mod m20261204_000006_review_embeddings;
 mod m20261204_000007_profiles;
+mod m20261205_000008_review_interviews;
 
 pub use m20261204_000007_profiles::OWNER_PROFILE_ID;
 
@@ -30,6 +31,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261203_000005_whole_ratings::Migration),
             Box::new(m20261204_000006_review_embeddings::Migration),
             Box::new(m20261204_000007_profiles::Migration),
+            Box::new(m20261205_000008_review_interviews::Migration),
         ]
     }
 }

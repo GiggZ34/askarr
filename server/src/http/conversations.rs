@@ -16,8 +16,9 @@ use utoipa::ToSchema;
 
 use super::extract::{ApiJson, CurrentProfile};
 use crate::{
-    agent::{AgentError, Conversation, ConversationDetail, ConversationSummary},
+    agent::{AgentError, Conversation, ConversationDetail, ConversationSummary, TurnEvent},
     app::AppState,
+    connectors::tmdb::MediaType,
     error::{ApiError, ApiResult, ErrorBody},
     settings::ProviderId,
 };
@@ -80,9 +81,32 @@ impl From<AgentError> for ApiError {
     }
 }
 
+/// The body of a conversation to create: optional, so an empty one or `null` is the
+/// defaults.
+fn wanted(body: &Bytes) -> Result<NewConversation, ApiError> {
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return Ok(NewConversation::default());
+    }
+    serde_json::from_slice::<Option<NewConversation>>(body)
+        .map(Option::unwrap_or_default)
+        .map_err(|error| ApiError::validation("body", error.to_string()))
+}
+
+/// The events of a turn, as server-sent events.
+fn turn_stream(
+    events: tokio::sync::mpsc::UnboundedReceiver<TurnEvent>,
+) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let stream = UnboundedReceiverStream::new(events).map(|event| {
+        Ok(Event::default()
+            .event(event.name())
+            .data(event.data().to_string()))
+    });
+    Sse::new(stream).keep_alive(KeepAlive::new().interval(KEEP_ALIVE))
+}
+
 #[utoipa::path(
     get, path = "/api/v1/conversations", tag = "conversations",
-    description = "History of the conversations, the most recently active first, 20 per page. Each one says what it proposed.",
+    description = "History of the conversations, the most recently active first, 20 per page. Each one says what it proposed. Review interviews are not listed.",
     params(("page" = Option<u64>, Query, description = "From 1")),
     responses((status = 200, body = ConversationList), (status = 400, body = ErrorBody))
 )]
@@ -119,11 +143,7 @@ pub async fn create_conversation(
     CurrentProfile(profile): CurrentProfile,
     body: Bytes,
 ) -> ApiResult<(StatusCode, Json<Conversation>)> {
-    let wanted: NewConversation = if body.iter().all(u8::is_ascii_whitespace) {
-        NewConversation::default()
-    } else {
-        serde_json::from_slice(&body).map_err(|error| ApiError::validation("body", error.to_string()))?
-    };
+    let wanted = wanted(&body)?;
     let conversation = state
         .agent
         .create(&profile, wanted.provider, wanted.model)
@@ -166,7 +186,7 @@ pub async fn delete_conversation(
 
 #[utoipa::path(
     post, path = "/api/v1/conversations/{id}/messages", tag = "conversations",
-    description = "Sends a message. The answer is a stream of server-sent events: `message.started`, `text.delta`, `tool.started`, `tool.finished`, `proposals`, then `message.completed` or `message.failed`. The turn goes on if the connection drops: read the conversation again to get its result.",
+    description = "Sends a message. The answer is a stream of server-sent events: `message.started`, `text.delta`, `tool.started`, `tool.finished`, `proposals`, then `message.completed` or `message.failed`. The turn goes on if the connection drops: read the conversation again to get its result. In a review interview, `message.started` says with `reviewDraft` whether the answer is a question or the review itself.",
     params(("id" = String, Path)),
     request_body = NewMessage,
     responses(
@@ -187,12 +207,69 @@ pub async fn send_message(
 ) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
     let events = state.agent.send(&profile, &id, &body.text).await?;
     tracing::info!(conversation_id = %id, profile_id = %profile.id, "turn started");
-    let stream = UnboundedReceiverStream::new(events).map(|event| {
-        Ok(Event::default()
-            .event(event.name())
-            .data(event.data().to_string()))
-    });
-    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(KEEP_ALIVE)))
+    Ok(turn_stream(events))
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/titles/{mediaType}/{tmdbId}/review-interview", tag = "conversations",
+    description = "Starts a review interview about a title: a conversation in which the agent asks up to three short questions about what the person thought of it, then writes the review, which the person saves with `PUT /titles/{mediaType}/{tmdbId}/fiche`. Messages are sent as in any conversation. It is not listed in the history and is deleted a day after its last message. The body is optional.",
+    params(
+        ("mediaType" = String, Path, description = "`movie` or `tv`"),
+        ("tmdbId" = i32, Path, description = "TMDB id"),
+    ),
+    request_body(content = Option<NewConversation>),
+    responses(
+        (status = 201, body = Conversation),
+        (status = 400, body = ErrorBody, description = "`validation_failed`"),
+        (status = 403, body = ErrorBody, description = "`provider_reserved`: the provider runs on the owner's subscription"),
+        (status = 404, body = ErrorBody, description = "TMDB has no such title"),
+        (status = 422, body = ErrorBody, description = "`setting_missing`: no model provider is available, or no TMDB key"),
+    )
+)]
+pub async fn start_review_interview(
+    State(state): State<AppState>,
+    CurrentProfile(profile): CurrentProfile,
+    Path((media_type, tmdb_id)): Path<(String, String)>,
+    body: Bytes,
+) -> ApiResult<(StatusCode, Json<Conversation>)> {
+    let media_type = MediaType::parse(&media_type).ok_or_else(|| ApiError::not_found("Title"))?;
+    let tmdb_id: i32 = tmdb_id
+        .parse()
+        .ok()
+        .filter(|id| *id > 0)
+        .ok_or_else(|| ApiError::not_found("Title"))?;
+    let wanted = wanted(&body)?;
+    let details = state.catalog.details(media_type, tmdb_id).await?;
+    let about = state.catalog.remember(&details).await?;
+    let conversation = state
+        .agent
+        .start_review(&profile, &about, wanted.provider, wanted.model)
+        .await?;
+    Ok((StatusCode::CREATED, Json(conversation)))
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/conversations/{id}/review-draft", tag = "conversations",
+    description = "Review interview: asks for the review now, from what was said so far, without waiting for the questions left. The answer is the same stream of events as for a message, with `reviewDraft` true in `message.started`.",
+    params(("id" = String, Path)),
+    responses(
+        (status = 200, content_type = "text/event-stream", body = String),
+        (status = 400, body = ErrorBody, description = "`validation_failed`: not a review interview"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "`turn_in_progress`"),
+        (status = 403, body = ErrorBody, description = "`provider_reserved`: the provider runs on the owner's subscription"),
+        (status = 422, body = ErrorBody, description = "`setting_missing`: the provider of the conversation is not available"),
+        (status = 429, body = ErrorBody, description = "`daily_limit_reached`"),
+    )
+)]
+pub async fn draft_review(
+    State(state): State<AppState>,
+    CurrentProfile(profile): CurrentProfile,
+    Path(id): Path<String>,
+) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
+    let events = state.agent.draft_review(&profile, &id).await?;
+    tracing::info!(conversation_id = %id, profile_id = %profile.id, "review asked for");
+    Ok(turn_stream(events))
 }
 
 #[utoipa::path(
