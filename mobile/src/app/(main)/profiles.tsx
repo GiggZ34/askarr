@@ -11,7 +11,6 @@ import {
   LoadError,
   Loading,
   Notice,
-  Paragraph,
   Row,
   Screen,
   Section,
@@ -57,7 +56,6 @@ export default function ProfilesScreen() {
         ))}
       </Section>
       {chosen ? <ProfileActions key={chosen.id} profile={chosen} onDone={() => setSelected(null)} /> : null}
-      <Paragraph>{t('profiles.note')}</Paragraph>
     </Screen>
   );
 }

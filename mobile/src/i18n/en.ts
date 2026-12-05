@@ -105,7 +105,6 @@ export const en: Translations = {
     restore: 'Restore',
     removeConfirmTitle: 'Remove this profile?',
     removeConfirmBody: '“{{name}}” will no longer be able to sign in. Their ratings are kept.',
-    note: 'A profile is created when the person signs in with their Jellyfin account. Each one has their own ratings, reviews and discussions.',
     managed: 'The account is managed by the owner: connections, models, profiles.',
   },
   setup: {
