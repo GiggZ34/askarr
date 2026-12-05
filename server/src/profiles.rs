@@ -179,6 +179,19 @@ impl Profiles {
         Ok(())
     }
 
+    /// Names the owner's profile if it has no name yet: an installation whose Jellyfin
+    /// account was linked before profiles existed.
+    pub async fn name_owner_if_unnamed(&self, name: &str) -> Result<(), DbErr> {
+        let name: String = name.trim().chars().take(MAX_NAME_CHARS).collect();
+        profile::Entity::update_many()
+            .col_expr(profile::Column::Name, Expr::value(name))
+            .filter(profile::Column::Id.eq(OWNER_PROFILE_ID))
+            .filter(profile::Column::Name.eq(""))
+            .exec(&self.db)
+            .await?;
+        Ok(())
+    }
+
     /// Removes a member: its devices stop working at once and its Jellyfin account
     /// cannot sign in. Its records and conversations are kept, for a restore.
     pub async fn remove(&self, id: &str) -> Result<(), ProfileError> {

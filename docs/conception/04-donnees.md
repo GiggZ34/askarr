@@ -75,6 +75,7 @@ CREATE TABLE pairing_codes (
 CREATE TABLE profiles (
   id                 TEXT PRIMARY KEY,                -- celui du propriétaire est fixe
   name               TEXT NOT NULL,                   -- nom du compte Jellyfin ; vide : propriétaire sans compte relié
+                                                      -- (au démarrage, un nom vide reprend celui du compte déjà relié)
   role               TEXT NOT NULL CHECK (role IN ('owner','member')),
   jellyfin_user_id   TEXT UNIQUE,                     -- compte Jellyfin d'un membre
   jellyfin_synced_at TEXT,                            -- dernier import de l'historique d'un membre
