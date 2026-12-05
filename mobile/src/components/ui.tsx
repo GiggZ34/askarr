@@ -460,6 +460,7 @@ export function Toggle({ label, value, onChange }: { label: string; value: boole
         value={value}
         onValueChange={onChange}
         trackColor={{ true: colors.accent, false: colors.border }}
+        style={styles.toggleSwitch}
       />
     </View>
   );
@@ -649,6 +650,8 @@ const styles = StyleSheet.create({
   radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   radioDot: { width: 10, height: 10, borderRadius: 5 },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: spacing.m, minHeight: 44 },
+  // On iOS the switch places itself at the top of its row unless told otherwise.
+  toggleSwitch: { alignSelf: 'center' },
   stepBar: { gap: 10 },
   stepLabel: { fontFamily: fonts.semibold, fontSize: 13 },
   stepSegments: { flexDirection: 'row', gap: 6 },
