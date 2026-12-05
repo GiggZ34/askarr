@@ -81,13 +81,15 @@ impl From<AgentError> for ApiError {
     }
 }
 
-/// The body of a conversation to create: optional, so an empty one is the defaults.
+/// The body of a conversation to create: optional, so an empty one or `null` is the
+/// defaults.
 fn wanted(body: &Bytes) -> Result<NewConversation, ApiError> {
     if body.iter().all(u8::is_ascii_whitespace) {
-        Ok(NewConversation::default())
-    } else {
-        serde_json::from_slice(body).map_err(|error| ApiError::validation("body", error.to_string()))
+        return Ok(NewConversation::default());
     }
+    serde_json::from_slice::<Option<NewConversation>>(body)
+        .map(Option::unwrap_or_default)
+        .map_err(|error| ApiError::validation("body", error.to_string()))
 }
 
 /// The events of a turn, as server-sent events.

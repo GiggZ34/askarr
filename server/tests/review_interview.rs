@@ -166,10 +166,17 @@ async fn the_review_can_be_asked_for_before_the_questions_end() {
         all[2]
     );
 
-    // A conversation to find something to watch has no review to write.
+    // A conversation to find something to watch has no review to write. Its body may be
+    // `null`, as the app sends it when it asks for the defaults.
     let created = app
-        .call(Method::POST, "/api/v1/conversations", Some(&token), None)
+        .call(
+            Method::POST,
+            "/api/v1/conversations",
+            Some(&token),
+            Some(Value::Null),
+        )
         .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
     let discussion = created.body["id"].as_str().expect("id");
     assert_eq!(created.body["kind"], "discussion");
     let refused = app
