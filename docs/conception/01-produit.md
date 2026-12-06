@@ -97,8 +97,9 @@ mentionne dans son message : « Ce soir je regarde un film avec @Camille ». En 
   personnes au plus, et elle seule la supprime.
 - La discussion garde son fournisseur. Une personne invitée y écrit donc aussi quand
   ce fournisseur est l'abonnement du propriétaire : voir la section 3.7.
-- L'écran ne se met pas à jour tout seul quand l'autre écrit : il faut rouvrir la
-  discussion.
+- Quand l'autre écrit, l'écran d'une discussion partagée se met à jour seul, en la
+  relisant toutes les quelques secondes tant qu'elle est affichée. La réponse de l'agent
+  à l'autre personne n'y arrive donc pas mot à mot.
 
 ### 3.3 Chercher à la main
 

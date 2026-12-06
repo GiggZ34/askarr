@@ -45,6 +45,8 @@ export async function streamTurn(options: {
   appVersion: string;
   conversationId: string;
   text: string | null;
+  /** The profiles the message invites to the conversation. */
+  mentions?: string[];
   onEvent: (event: TurnEvent) => void;
 }): Promise<void> {
   let response: Awaited<ReturnType<typeof streamingFetch>>;
@@ -61,7 +63,7 @@ export async function streamTurn(options: {
         : await streamingFetch(`${conversation}/messages`, {
             method: 'POST',
             headers: { ...headers, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: options.text }),
+            body: JSON.stringify({ text: options.text, mentions: options.mentions ?? [] }),
           });
   } catch (cause) {
     throw new ApiError(0, SERVER_UNREACHABLE, cause instanceof Error ? cause.message : String(cause));

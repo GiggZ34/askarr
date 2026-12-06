@@ -4,10 +4,11 @@ import { useTranslation } from 'react-i18next';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Schemas } from '@/api/client';
-import { useConversations, useDeleteConversation, useManualRefresh } from '@/api/hooks';
+import { useConversations, useDeleteConversation, useManualRefresh, useMe } from '@/api/hooks';
 import { Icon } from '@/components/icons';
 import { Button, ButtonRow, Divider, LoadError, Loading, Notice, Paragraph, Screen, Section } from '@/components/ui';
 import { useCurrentConversation } from '@/features/discussion/current';
+import { profileName } from '@/features/profiles/name';
 import { currentLanguage, errorText } from '@/i18n';
 import { fonts, useColors } from '@/theme';
 
@@ -29,6 +30,7 @@ export default function HistoryScreen() {
   const { id: current, open } = useCurrentConversation();
   const conversations = useConversations();
   const remove = useDeleteConversation();
+  const me = useMe();
   const { refreshing, refresh } = useManualRefresh(conversations.refetch);
 
   const show = (id: string | null) => {
@@ -78,6 +80,8 @@ export default function HistoryScreen() {
                 <ConversationRow
                   item={item}
                   period={period}
+                  // Only the person who opened a conversation deletes it.
+                  mine={item.openedBy.id === me.data?.profile.id}
                   onPress={() => show(item.id)}
                   onLongPress={() => confirmRemoval(item)}
                 />
@@ -104,11 +108,13 @@ export default function HistoryScreen() {
 function ConversationRow({
   item,
   period,
+  mine,
   onPress,
   onLongPress,
 }: {
   item: Summary;
   period: Period;
+  mine: boolean;
   onPress: () => void;
   onLongPress: () => void;
 }) {
@@ -124,19 +130,34 @@ function ConversationRow({
         : date.toLocaleDateString(language, { day: 'numeric', month: 'short' });
   const { count, added, titles } = item.proposals;
   const counted = (key: 'proposals' | 'added', n: number) => t(`history.${key}${n > 1 ? 'Many' : 'One'}`, { n });
+  // A conversation for several people says with whom, or who shared it.
+  const shared =
+    item.participants.length === 0
+      ? null
+      : mine
+        ? t('history.with', { names: item.participants.map((person) => profileName(t, person)).join(', ') })
+        : t('history.sharedBy', { name: profileName(t, item.openedBy) });
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityHint={t('history.deleteHint')}
+      accessibilityHint={mine ? t('history.deleteHint') : undefined}
       onPress={onPress}
-      onLongPress={onLongPress}
+      onLongPress={mine ? onLongPress : undefined}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
       <View style={styles.text}>
         <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
           {item.title}
         </Text>
+        {shared ? (
+          <View style={styles.shared}>
+            <Icon name="people" color={colors.accentText} size={14} strokeWidth={2.2} />
+            <Text numberOfLines={1} style={[styles.sharedText, { color: colors.accentText }]}>
+              {shared}
+            </Text>
+          </View>
+        ) : null}
         {count === 0 ? (
           <Text style={[styles.detail, { color: colors.muted }]}>{t('history.none')}</Text>
         ) : (
@@ -158,6 +179,8 @@ const styles = StyleSheet.create({
   text: { flex: 1, gap: 2 },
   title: { fontFamily: fonts.regular, fontSize: 16 },
   detail: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18 },
+  shared: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  sharedText: { flexShrink: 1, fontFamily: fonts.semibold, fontSize: 13, lineHeight: 18 },
   when: { fontFamily: fonts.regular, fontSize: 13 },
   pressed: { opacity: 0.55 },
 });
