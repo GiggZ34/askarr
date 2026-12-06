@@ -2,7 +2,7 @@
 //! (docs/conception/04-donnees.md, "Propositions et ajouts").
 //!
 //! A proposal only names a title. Confirming it is a tap of the user, handled by an HTTP
-//! route; nothing here writes to Radarr or Sonarr.
+//! route through `additions::AddFlow`; nothing here writes to Radarr or Sonarr.
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -37,6 +37,26 @@ pub const SUPERSEDED: &str = "superseded";
 
 /// The states a proposal can be confirmed or dismissed from.
 const OPEN: [&str; 2] = [PROPOSED, FAILED];
+
+/// Whether a proposal is in a state it can be confirmed or dismissed from.
+pub fn is_open(status: &str) -> bool {
+    OPEN.contains(&status)
+}
+
+/// Whether a proposal is too old to be confirmed.
+pub fn is_expired(row: &proposal::Model) -> bool {
+    row.expires_at <= store::now()
+}
+
+/// What became of an attempt to take a proposal for an addition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Claim {
+    Taken,
+    /// Open, but too old.
+    Expired,
+    /// Already taken, added, dismissed or superseded.
+    NotOpen,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -219,17 +239,23 @@ impl Proposals {
     }
 
     /// Takes a proposal for an addition: `proposed` or `failed`, and not expired, becomes
-    /// `adding`. False when it is in another state, so that two confirmations sent
-    /// together give one addition.
-    pub async fn claim(&self, id: &str) -> Result<bool, DbErr> {
+    /// `adding`. Only one of two confirmations sent together takes it, so they give one
+    /// addition. `row` is the proposal as read before: it tells why it was not taken.
+    pub async fn claim(&self, row: &proposal::Model) -> Result<Claim, DbErr> {
         let claimed = proposal::Entity::update_many()
             .col_expr(proposal::Column::Status, Expr::value(ADDING))
-            .filter(proposal::Column::Id.eq(id))
+            .filter(proposal::Column::Id.eq(row.id.as_str()))
             .filter(proposal::Column::Status.is_in(OPEN))
             .filter(proposal::Column::ExpiresAt.gt(store::now()))
             .exec(&self.db)
             .await?;
-        Ok(claimed.rows_affected == 1)
+        Ok(if claimed.rows_affected == 1 {
+            Claim::Taken
+        } else if is_open(&row.status) && is_expired(row) {
+            Claim::Expired
+        } else {
+            Claim::NotOpen
+        })
     }
 
     /// Writes what the addition gave.
@@ -301,7 +327,7 @@ fn view(row: proposal::Model, title: Title) -> Proposal {
         ADDED => ProposalStatus::Added,
         DISMISSED => ProposalStatus::Dismissed,
         SUPERSEDED => ProposalStatus::Superseded,
-        _ if row.expires_at <= store::now() => ProposalStatus::Expired,
+        _ if is_expired(&row) => ProposalStatus::Expired,
         FAILED => ProposalStatus::Failed,
         _ => ProposalStatus::Proposed,
     };
