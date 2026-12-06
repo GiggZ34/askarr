@@ -262,19 +262,7 @@ impl AgentBackend for FakeBackend {
     }
 
     async fn models(&self) -> Result<Vec<ModelChoice>, String> {
-        Ok(self
-            .listed()
-            .iter()
-            .enumerate()
-            .map(|(position, (id, name, description))| ModelChoice {
-                id: (*id).to_owned(),
-                name: (*name).to_owned(),
-                description: Some((*description).to_owned()),
-                is_default: position == 0,
-                input_price_per_million: None,
-                output_price_per_million: None,
-            })
-            .collect())
+        Ok(ModelChoice::fixed(self.listed()))
     }
 
     async fn start_login(&self) -> Result<LoginState, LoginError> {

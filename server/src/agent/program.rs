@@ -82,6 +82,20 @@ impl Program {
         }
     }
 
+    /// Writes one line to the program's input, and keeps it open for the next.
+    pub async fn write_line(&mut self, line: &str) -> std::io::Result<()> {
+        let Some(stdin) = &mut self.stdin else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "the input of the program is closed",
+            ));
+        };
+        let mut line = line.to_owned();
+        line.push('\n');
+        stdin.write_all(line.as_bytes()).await?;
+        stdin.flush().await
+    }
+
     /// Closes the program's input without a word.
     pub fn say_nothing(&mut self) {
         self.stdin = None;
@@ -210,6 +224,19 @@ mod tests {
         let (status, errors) = program.ended().await;
         assert_eq!(status.and_then(|status| status.code()), Some(3));
         assert_eq!(errors.trim(), "oops");
+    }
+
+    #[tokio::test]
+    async fn line_by_line_its_input_stays_open() {
+        let mut program = shell("while read word; do echo \"got $word\"; done; echo closed");
+        program.write_line("one").await.unwrap();
+        assert_eq!(program.line().await.as_deref(), Some("got one"));
+        program.write_line("two").await.unwrap();
+        assert_eq!(program.line().await.as_deref(), Some("got two"));
+        program.say_nothing();
+        assert_eq!(program.line().await.as_deref(), Some("closed"));
+        assert_eq!(program.line().await, None);
+        assert!(program.write_line("three").await.is_err());
     }
 
     #[tokio::test]
