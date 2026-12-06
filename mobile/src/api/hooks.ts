@@ -63,6 +63,7 @@ const keys = {
   devices: ['devices'] as const,
   me: ['me'] as const,
   people: ['people'] as const,
+  preferences: ['preferences'] as const,
   profiles: ['profiles'] as const,
   models: (provider: ProviderId) => ['providers', provider, 'models'] as const,
   catalogue: (provider: ProviderId) => ['providers', provider, 'catalogue'] as const,
@@ -316,6 +317,22 @@ export function useProviderLogout(provider: ProviderId) {
 export function useMe() {
   const call = useApiCall();
   return useQuery({ queryKey: keys.me, queryFn: () => call((api) => api.GET('/api/v1/me')) });
+}
+
+/** What the profile of this phone stated of its own taste. */
+export function usePreferences() {
+  const call = useApiCall();
+  return useQuery({ queryKey: keys.preferences, queryFn: () => call((api) => api.GET('/api/v1/me/preferences')) });
+}
+
+/** Replaces what the profile of this phone stated of its own taste. */
+export function useSavePreferences() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Schemas['Preferences']) => call((api) => api.PUT('/api/v1/me/preferences', { body })),
+    onSuccess: (saved) => queryClient.setQueryData(keys.preferences, saved),
+  });
 }
 
 /** The other people of the household: those a conversation can be shared with. */

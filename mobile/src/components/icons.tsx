@@ -23,6 +23,8 @@ const ICONS = {
   chevronLeft: [{ path: 'M15 5l-7 7 7 7' }],
   play: [{ path: 'M8 5l11 7-11 7z' }],
   person: [{ circle: [12, 8, 3.5] }, { path: 'M5 20c.8-3.5 3.5-5.5 7-5.5s6.2 2 7 5.5' }],
+  heart: [{ path: 'M12 20s-7-4.4-7-9.5A4 4 0 0 1 12 8a4 4 0 0 1 7 2.5C19 15.6 12 20 12 20z' }],
+  ban: [{ circle: [12, 12, 8.5] }, { path: 'M6 18L18 6' }],
   people: [
     { circle: [9, 8, 3.5] },
     { path: 'M2.5 20a6.5 6.5 0 0 1 13 0' },

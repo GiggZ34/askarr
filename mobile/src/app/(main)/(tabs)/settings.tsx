@@ -45,6 +45,13 @@ export default function SettingsScreen() {
         label={me.data ? profileName(t, me.data.profile) : t('status.checking')}
         detail={t(owner ? 'profiles.ownerDetail' : 'profiles.memberDetail')}
       />
+      <Divider />
+      <Row
+        icon="heart"
+        label={t('preferences.title')}
+        detail={t('preferences.rowDetail')}
+        onPress={() => router.push('/preferences')}
+      />
     </Section>
   );
 
