@@ -70,6 +70,10 @@ struct Item {
     queued_as: (String, String, String),
     /// Its torrent in qBittorrent: its state, and how many people it receives from.
     torrent: (String, i64),
+    /// The indexers its downloads came from, the latest first.
+    indexers: Vec<String>,
+    /// Held from the start: its download is not one qBittorrent still lists.
+    seeded: bool,
 }
 
 impl Item {
@@ -87,12 +91,19 @@ impl Item {
         format!("{kind}{:039x}", self.id)
     }
 
-    /// Its download as qBittorrent lists it, when it has one.
+    /// Its download as qBittorrent lists it, when it has one: under way, or complete and
+    /// shared for a title added since the start.
     fn torrent(&self) -> Option<Value> {
-        let Stage::Downloading(percent) = self.stage() else {
-            return None;
+        let percent = match self.stage() {
+            Stage::Downloading(percent) => percent,
+            Stage::Available if !self.seeded => 100,
+            _ => return None,
         };
-        let (state, sources) = &self.torrent;
+        let complete = percent == 100;
+        let (state, sources) = match complete {
+            true => (&"stalledUP".to_owned(), &0),
+            false => (&self.torrent.0, &self.torrent.1),
+        };
         let running = state == "downloading";
         Some(json!({
             "hash": self.hash(),
@@ -251,6 +262,8 @@ impl ArrState {
             searching_at: 3,
             queued_as: ("downloading".into(), "downloading".into(), "ok".into()),
             torrent: ("downloading".into(), TORRENT_SOURCES),
+            indexers: vec!["IdIndexer (Prowlarr)".into()],
+            seeded: false,
         });
         id
     }
@@ -325,6 +338,7 @@ impl ArrFake {
             state.insert(title, Stage::Available, false, "standard");
             if let Some(item) = state.items.last_mut() {
                 item.added = Utc::now() - chrono::Duration::days(days);
+                item.seeded = true;
             }
         }
     }
@@ -375,6 +389,16 @@ impl ArrFake {
         for item in &mut self.state().items {
             if item.title.tmdb_id == tmdb_id {
                 item.queued_as = (status.into(), tracked_state.into(), tracked_status.into());
+            }
+        }
+    }
+
+    /// The indexers the downloads of a title came from, the latest first, as the
+    /// service names them.
+    pub fn set_indexers(&self, tmdb_id: i32, names: &[&str]) {
+        for item in &mut self.state().items {
+            if item.title.tmdb_id == tmdb_id {
+                item.indexers = names.iter().map(|name| (*name).to_owned()).collect();
             }
         }
     }
@@ -480,7 +504,10 @@ pub(super) fn router(fake: ArrFake) -> Router {
         .route("/api/v3/qualityprofile", get(quality_profiles))
         .route("/api/v3/rootfolder", get(root_folders))
         .route("/api/v3/queue", get(queue))
-        .route("/api/v3/command", get(commands));
+        .route("/api/v3/command", get(commands))
+        .route("/api/v3/history", get(history))
+        .route("/api/v3/history/movie", get(history_of))
+        .route("/api/v3/history/series", get(history_of));
     let router = match media_type {
         MediaType::Movie => router
             .route("/api/v3/movie", get(list).post(add))
@@ -732,6 +759,98 @@ async fn queue(State(fake): State<ArrFake>, headers: HeaderMap) -> Response {
         .collect();
     let total = records.len();
     Json(json!({ "page": 1, "pageSize": 1000, "totalRecords": total, "records": records })).into_response()
+}
+
+/// The downloads taken for an item, the latest first, each with the import that
+/// followed: the history holds more than downloads. A title that is only wanted has none.
+fn grabs(media_type: MediaType, item: &Item) -> Vec<Value> {
+    if item.stage() == Stage::Wanted {
+        return Vec::new();
+    }
+    let owner = match media_type {
+        MediaType::Movie => "movieId",
+        MediaType::Tv => "seriesId",
+    };
+    let mut events = Vec::new();
+    for (age, indexer) in item.indexers.iter().enumerate() {
+        let date = (item.added - chrono::Duration::hours(i64::try_from(age).unwrap_or(0))).to_rfc3339();
+        // Only the latest download is the one qBittorrent holds.
+        let download = if age == 0 {
+            item.hash().to_uppercase()
+        } else {
+            format!("{:040X}", item.id * 1000 + i32::try_from(age).unwrap_or(0))
+        };
+        events.push(json!({
+            owner: item.id,
+            "eventType": "downloadFolderImported",
+            "downloadId": download,
+            "date": date,
+            "data": {},
+        }));
+        events.push(json!({
+            owner: item.id,
+            "eventType": "grabbed",
+            "downloadId": download,
+            "date": date,
+            "data": { "indexer": indexer, "downloadClient": "qBittorrent" },
+        }));
+    }
+    events
+}
+
+/// Keeps the events of the kind asked for: `eventType=1` is a download taken.
+fn of_kind(events: Vec<Value>, params: &HashMap<String, String>) -> Vec<Value> {
+    match params.get("eventType").map(String::as_str) {
+        Some("1") => events
+            .into_iter()
+            .filter(|event| event["eventType"] == "grabbed")
+            .collect(),
+        _ => events,
+    }
+}
+
+/// `GET /history`: one page of the history of every title.
+async fn history(
+    State(fake): State<ArrFake>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    let events: Vec<Value> = state
+        .items
+        .iter()
+        .flat_map(|item| grabs(state.media_type, item))
+        .collect();
+    let records = of_kind(events, &params);
+    Json(json!({ "page": 1, "pageSize": 1000, "totalRecords": records.len(), "records": records }))
+        .into_response()
+}
+
+/// `GET /history/movie?movieId=` and `GET /history/series?seriesId=`: the whole history
+/// of one title, as a plain list.
+async fn history_of(
+    State(fake): State<ArrFake>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    let id: Option<i32> = params
+        .get("movieId")
+        .or_else(|| params.get("seriesId"))
+        .and_then(|raw| raw.parse().ok());
+    let events: Vec<Value> = state
+        .items
+        .iter()
+        .filter(|item| Some(item.id) == id)
+        .flat_map(|item| grabs(state.media_type, item))
+        .collect();
+    Json(of_kind(events, &params)).into_response()
 }
 
 /// `GET /command`: a housekeeping command that ended, and the search of each title the

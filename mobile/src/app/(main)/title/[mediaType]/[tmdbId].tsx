@@ -227,10 +227,15 @@ export default function TitleScreen() {
             </ButtonRow>
           </View>
 
-          {/* A title on its way has more to say than one line: its progress, or what blocks it. */}
-          {status === 'wanted' || status === 'downloading' || status === 'unknown' ? (
+          {/* A title on its way has more to say than one line: its progress, or what blocks it.
+              One that is there says where it was downloaded from, when that is known. */}
+          {status === 'wanted' ||
+          status === 'downloading' ||
+          status === 'unknown' ||
+          (status === 'available' && data.indexers.length > 0) ? (
             <LibraryCard
               title={data}
+              indexers={data.indexers}
               onAdd={() => setConfirming(true)}
               onRetry={() => void title.refetch()}
               retrying={title.isRefetching}

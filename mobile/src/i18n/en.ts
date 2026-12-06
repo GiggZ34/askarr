@@ -2,6 +2,7 @@ import type { Translations } from './fr';
 
 export const en: Translations = {
   common: {
+    and: 'and',
     continue: 'Continue',
     back: 'Back',
     skip: 'Skip',
@@ -463,6 +464,9 @@ export const en: Translations = {
     },
     speed: { mb: '{{value}} MB/s', kb: '{{value}} KB/s' },
     left: { minutes: '{{minutes}} min left', hours: '{{hours}} h {{minutes}} left' },
+    via: 'From {{names}}.',
+    downloadedVia: 'Downloaded from {{names}}.',
+    downloadedViaTv: 'Downloaded from {{names}}.',
     sourcesOne: '1 source',
     sourcesMany: '{{count}} sources',
     percent: '{{percent}}%',
@@ -511,6 +515,7 @@ export const en: Translations = {
     wellShared: 'Well shared',
     counts: 'Sources: {{seeders}} · Waiting: {{leechers}}',
     sent: 'Sent: {{size}} · ratio {{ratio}}',
+    via: 'from {{indexer}}',
     empty: 'No file shared yet.',
     notConfigured: 'qBittorrent is not set.',
     setUp: 'Set up qBittorrent',

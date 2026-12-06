@@ -131,6 +131,7 @@ function FileRow({ file, language }: { file: Schemas['SharedFile']; language: st
       {facts ? <Text style={[styles.detail, { color: colors.muted }]}>{facts}</Text> : null}
       <Text style={[styles.detail, { color: colors.muted }]}>
         {t('sharing.sent', { size: size(file.uploadedGb), ratio: formatNumber(file.ratio, 2, language) })}
+        {file.indexer ? ` · ${t('sharing.via', { indexer: file.indexer })}` : ''}
       </Text>
     </View>
   );

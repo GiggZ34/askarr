@@ -1,5 +1,6 @@
 export const fr = {
   common: {
+    and: 'et',
     continue: 'Continuer',
     back: 'Retour',
     skip: 'Passer',
@@ -461,6 +462,9 @@ export const fr = {
     },
     speed: { mb: '{{value}} Mo/s', kb: '{{value}} Ko/s' },
     left: { minutes: 'reste {{minutes}} min', hours: 'reste {{hours}} h {{minutes}}' },
+    via: 'Via {{names}}.',
+    downloadedVia: 'Téléchargé via {{names}}.',
+    downloadedViaTv: 'Téléchargés via {{names}}.',
     sourcesOne: '1 source',
     sourcesMany: '{{count}} sources',
     percent: '{{percent}} %',
@@ -509,6 +513,7 @@ export const fr = {
     wellShared: 'Bien partagé',
     counts: 'Sources : {{seeders}} · En attente : {{leechers}}',
     sent: 'Envoyé : {{size}} · ratio {{ratio}}',
+    via: 'via {{indexer}}',
     empty: "Aucun fichier partagé pour l'instant.",
     notConfigured: "qBittorrent n'est pas réglé.",
     setUp: 'Régler qBittorrent',

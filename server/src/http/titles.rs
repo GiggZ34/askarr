@@ -22,7 +22,7 @@ use crate::{
     catalog::{self, CastMember, CatalogError, TitleDetails, TitleInfo, Trailer},
     connectors::{ConnectorError, tmdb::MediaType},
     error::{ApiError, ApiResult, ErrorBody},
-    library::{self, AddError, AddRequest, Title, TitleRef},
+    library::{self, AddError, AddRequest, LibraryStatus, Title, TitleRef},
     profiles::Profile,
     sources::{SourceQuery, SourcesError, SourcesReport, SourcesStatus},
     store::entities::addition,
@@ -53,6 +53,9 @@ pub struct TitleDetail {
     pub cast: Vec<CastMember>,
     /// Directors of a film; creators of a series, or its directors when it has none.
     pub directors: Vec<String>,
+    /// The indexers what the title has, or is downloading, came from, the latest first:
+    /// one for a film, each one once for a series. Empty when nothing is known.
+    pub indexers: Vec<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -417,6 +420,13 @@ pub async fn title_detail(
         .ok_or_else(|| ApiError::not_found("Title"))?;
     let details = state.catalog.details(media_type, tmdb_id).await?;
     let library = state.library.state(reference(&details)).await;
+    // Something was downloaded for it, or is being: where from.
+    let indexers = match library.status {
+        LibraryStatus::Downloading | LibraryStatus::Available => {
+            state.library.indexers(reference(&details)).await
+        }
+        _ => Vec::new(),
+    };
     let key = (media_type, tmdb_id);
     let fiche = state.fiches.summaries(&profile.id, &[key]).await?.remove(&key);
     Ok(Json(TitleDetail {
@@ -436,6 +446,7 @@ pub async fn title_detail(
         images: details.images,
         cast: details.cast,
         directors: details.directors,
+        indexers,
     }))
 }
 

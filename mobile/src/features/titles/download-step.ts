@@ -61,3 +61,9 @@ export function timeLeft(seconds: number): { hours: number; minutes: number } {
   const minutes = Math.ceil(seconds / 60);
   return { hours: Math.floor(minutes / 60), minutes: minutes % 60 };
 }
+
+/** A few names in a sentence: `A`, `A and B`, `A, B and C`. `and` is the word between the last two. */
+export function listed(names: string[], and: string): string {
+  if (names.length <= 1) return names.join('');
+  return `${names.slice(0, -1).join(', ')} ${and} ${names[names.length - 1]}`;
+}

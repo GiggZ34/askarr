@@ -1,6 +1,8 @@
 //! What the server shares, read in qBittorrent, in the order where its sharing counts
 //! most: few people have the file, and some wait for it.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -39,6 +41,9 @@ pub struct SharedFile {
     /// Sent over received.
     pub ratio: f64,
     pub uploaded_gb: f64,
+    /// The indexer Radarr or Sonarr took it from. `null` for a file they did not
+    /// download, or took too long ago to remember.
+    pub indexer: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -140,8 +145,13 @@ fn need(file: &SharedFile) -> f64 {
 }
 
 /// What qBittorrent holds, as the app shows it. Downloads still under way are not
-/// shared files yet.
-pub fn report(state: &ServerState, torrents: &[Torrent]) -> SharingReport {
+/// shared files yet. `indexers` are those of the downloads Radarr and Sonarr took, by
+/// the hash of the torrent in lower case.
+pub fn report(
+    state: &ServerState,
+    torrents: &[Torrent],
+    indexers: &HashMap<String, String>,
+) -> SharingReport {
     let known = |count: i64| (count >= 0).then_some(count);
     let complete = || torrents.iter().filter(|torrent| torrent.progress >= 1.0);
     let sent: f64 = complete().map(|torrent| torrent.uploaded).sum();
@@ -158,6 +168,7 @@ pub fn report(state: &ServerState, torrents: &[Torrent]) -> SharingReport {
                 few_sources: seeders.is_some_and(|seeders| seeders <= FEW_SEEDERS),
                 ratio: rounded(torrent.ratio, 2),
                 uploaded_gb: rounded(torrent.uploaded / BYTES_PER_GB, 3),
+                indexer: indexers.get(&torrent.hash.to_lowercase()).cloned(),
             }
         })
         .collect();
@@ -239,6 +250,7 @@ mod tests {
                 torrent("Unknown.2015.1080p", "", -1, -1, 1.0),
                 torrent("Still.Coming.2024.1080p", "radarr", 5, 50, 0.4),
             ],
+            &HashMap::new(),
         );
         assert_eq!(shared.status, SharingStatus::Read);
         // The totals are those of the four files listed, not of the download under way.
@@ -264,5 +276,30 @@ mod tests {
         assert_eq!(shared.files[3].seeders, None);
         assert!(!shared.files[3].few_sources);
         assert_eq!(shared.files[3].media_type, None);
+    }
+
+    #[test]
+    fn a_file_says_the_indexer_it_was_taken_from() {
+        let from_radarr = Torrent {
+            hash: "ABC123".into(),
+            ..torrent("Rare.2010.1080p", "radarr", 13, 6, 1.0)
+        };
+        let by_hand = Torrent {
+            hash: "def456".into(),
+            ..torrent("Added.By.Hand.2015.1080p", "", 40, 2, 1.0)
+        };
+        // The services write the hash in upper case, qBittorrent in lower case.
+        let indexers = HashMap::from([("abc123".to_owned(), "C411".to_owned())]);
+        let shared = report(&ServerState::default(), &[from_radarr, by_hand], &indexers);
+        let of = |name: &str| {
+            shared
+                .files
+                .iter()
+                .find(|file| file.name == name)
+                .and_then(|file| file.indexer.clone())
+        };
+        assert_eq!(of("Rare (2010)"), Some("C411".to_owned()));
+        // What neither Radarr nor Sonarr downloaded has no indexer to name.
+        assert_eq!(of("Added By Hand (2015)"), None);
     }
 }

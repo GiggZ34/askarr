@@ -2329,7 +2329,7 @@
         "tags": [
           "library"
         ],
-        "description": "What the server shares, read in qBittorrent: the totals, and the files it has in full, those where sharing counts most first (few people have them, some wait for them). Without qBittorrent, `status` is `not_configured`.",
+        "description": "What the server shares, read in qBittorrent: the totals, and the files it has in full, those where sharing counts most first (few people have them, some wait for them), each with the indexer Radarr or Sonarr took it from. Without qBittorrent, `status` is `not_configured`.",
         "operationId": "sharing",
         "responses": {
           "200": {
@@ -5409,6 +5409,13 @@
             "type": "boolean",
             "description": "Few people have it: sharing it matters."
           },
+          "indexer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The indexer Radarr or Sonarr took it from. `null` for a file they did not\ndownload, or took too long ago to remember."
+          },
           "leechers": {
             "type": [
               "integer",
@@ -5753,7 +5760,8 @@
               "countries",
               "images",
               "cast",
-              "directors"
+              "directors",
+              "indexers"
             ],
             "properties": {
               "backdropUrl": {
@@ -5790,6 +5798,13 @@
                   "type": "string"
                 },
                 "description": "Wide pictures of the title, without its backdrop; at most 10."
+              },
+              "indexers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The indexers what the title has, or is downloading, came from, the latest first:\none for a film, each one once for a series. Empty when nothing is known."
               },
               "originalLanguage": {
                 "type": [

@@ -23,7 +23,7 @@ use crate::{
     catalog::{Catalog, TitleInfo},
     connectors::{
         ConnectorError, Service,
-        arr::{ArrAddError, ArrClient, ArrKind, LibraryMovie, LibrarySeries, QueueRecord},
+        arr::{ArrAddError, ArrClient, ArrKind, Grab, LibraryMovie, LibrarySeries, QueueRecord},
         qbittorrent::{QbittorrentClient, Torrent},
         tmdb::MediaType,
     },
@@ -467,12 +467,17 @@ impl Snapshot {
         }
     }
 
-    fn series_state(&self, tmdb_id: i32, tvdb_id: Option<i32>) -> LibraryState {
+    /// The series with this TMDB id, or else with this TVDB id.
+    fn series_of(&self, tmdb_id: i32, tvdb_id: Option<i32>) -> Option<&LibrarySeries> {
         let position = self
             .series_by_tmdb
             .get(&tmdb_id)
             .or_else(|| tvdb_id.and_then(|id| self.series_by_tvdb.get(&id)));
-        let Some(series) = position.and_then(|p| self.series.get(*p)) else {
+        position.and_then(|p| self.series.get(*p))
+    }
+
+    fn series_state(&self, tmdb_id: i32, tvdb_id: Option<i32>) -> LibraryState {
+        let Some(series) = self.series_of(tmdb_id, tvdb_id) else {
             return LibraryState::plain(LibraryStatus::Absent);
         };
         let download = self.downloads.get(&series.id);
@@ -869,6 +874,68 @@ impl Library {
             return Ok(None);
         };
         Ok(Some(ArrClient::new(self.http.clone(), kind, &url, &key)))
+    }
+
+    /// The indexers the downloads of a title came from, the latest first: one for a
+    /// film, whose latest download is the one it has or is getting; each one once for
+    /// a series. Empty when the title is not in the library or the service cannot tell.
+    pub async fn indexers(&self, title: TitleRef) -> Vec<String> {
+        let kind = match title.media_type {
+            MediaType::Movie => ArrKind::Radarr,
+            MediaType::Tv => ArrKind::Sonarr,
+        };
+        let Some(snapshot) = self.snapshot(kind).await else {
+            return Vec::new();
+        };
+        let id = match title.media_type {
+            MediaType::Movie => snapshot.movies.get(&title.tmdb_id).map(|movie| movie.id),
+            MediaType::Tv => snapshot
+                .series_of(title.tmdb_id, title.tvdb_id)
+                .map(|series| series.id),
+        };
+        let (Some(id), Ok(Some(client))) = (id, self.client(kind).await) else {
+            return Vec::new();
+        };
+        let grabs = match client.grabs_of(id).await {
+            Ok(grabs) => grabs,
+            Err(error) => {
+                tracing::warn!(%error, "could not read where a title was downloaded from");
+                return Vec::new();
+            }
+        };
+        let mut names: Vec<String> = Vec::new();
+        for name in grabs.iter().filter_map(Grab::indexer) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        if title.media_type == MediaType::Movie {
+            names.truncate(1);
+        }
+        names
+    }
+
+    /// The indexer of each download Radarr and Sonarr took lately, by the hash of its
+    /// torrent in lower case. A service that is not set or does not answer gives none.
+    pub async fn indexers_by_download(&self) -> HashMap<String, String> {
+        let of = |kind| async move {
+            let Ok(Some(client)) = self.client(kind).await else {
+                return Vec::new();
+            };
+            client.grabs().await.unwrap_or_else(|error| {
+                tracing::warn!(%error, "could not read the downloads a service took");
+                Vec::new()
+            })
+        };
+        let (films, series) = tokio::join!(of(ArrKind::Radarr), of(ArrKind::Sonarr));
+        let mut indexers = HashMap::new();
+        // The newest come first: a download taken twice keeps its latest indexer.
+        for grab in films.iter().chain(&series) {
+            if let (Some(hash), Some(name)) = (&grab.download_id, grab.indexer()) {
+                indexers.entry(hash.to_lowercase()).or_insert(name);
+            }
+        }
+        indexers
     }
 
     /// Whether another film has the name and the year of this one. False when Radarr is

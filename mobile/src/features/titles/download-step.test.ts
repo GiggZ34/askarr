@@ -1,6 +1,6 @@
 import type { Schemas } from '@/api/client';
 
-import { speed, stepLook, timeLeft } from './download-step';
+import { listed, speed, stepLook, timeLeft } from './download-step';
 
 const state = (status: Schemas['LibraryStatus'], step: Schemas['LibraryState']['step'] = null): Schemas['LibraryState'] => ({
   status,
@@ -52,5 +52,14 @@ describe('timeLeft', () => {
     expect(timeLeft(480)).toEqual({ hours: 0, minutes: 8 });
     expect(timeLeft(20)).toEqual({ hours: 0, minutes: 1 });
     expect(timeLeft(4801)).toEqual({ hours: 1, minutes: 21 });
+  });
+});
+
+describe('listed', () => {
+  it('writes names as a sentence does', () => {
+    expect(listed([], 'et')).toBe('');
+    expect(listed(['C411'], 'et')).toBe('C411');
+    expect(listed(['C411', 'YggReborn (API)'], 'et')).toBe('C411 et YggReborn (API)');
+    expect(listed(['A', 'B', 'C'], 'and')).toBe('A, B and C');
   });
 });
