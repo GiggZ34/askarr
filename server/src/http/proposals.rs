@@ -15,6 +15,7 @@ use utoipa::ToSchema;
 use super::{
     UserAction,
     extract::{CurrentDevice, CurrentProfile},
+    to_the_end,
 };
 use crate::{
     app::AppState,
@@ -101,9 +102,19 @@ pub async fn confirm_proposal(
         .0
         .force
         .unwrap_or(false);
+    to_the_end(confirmed(state, device.id, profile.id, id, force)).await
+}
+
+async fn confirmed(
+    state: AppState,
+    device_id: String,
+    profile_id: String,
+    id: String,
+    force: bool,
+) -> ApiResult<Json<Confirmation>> {
     let (row, title) = state
         .proposals
-        .stored(&profile.id, &id)
+        .stored(&profile_id, &id)
         .await?
         .ok_or_else(unknown)?;
     // Before the proposal is taken: a refusal leaves it open, to be forced or left.
@@ -145,7 +156,7 @@ pub async fn confirm_proposal(
         Ok(added) => {
             state
                 .additions
-                .record(&profile.id, &title.id, Some(&id), service, Ok(added.service_id))
+                .record(&profile_id, &title.id, Some(&id), service, Ok(added.service_id))
                 .await?;
             state.proposals.settle(&id, proposals::ADDED).await?;
             tracing::info!(
@@ -153,12 +164,12 @@ pub async fn confirm_proposal(
                 media_type = media_type.as_str(),
                 tmdb_id = title.tmdb_id,
                 proposal_id = %id,
-                device_id = %device.id,
+                device_id = %device_id,
                 "proposal confirmed"
             );
             let proposal = state
                 .proposals
-                .find(&profile.id, &id)
+                .find(&profile_id, &id)
                 .await?
                 .ok_or_else(unknown)?;
             Ok(Json(Confirmation {
@@ -174,7 +185,7 @@ pub async fn confirm_proposal(
         Err(AddError::Connector(error)) => {
             state
                 .additions
-                .record(&profile.id, &title.id, Some(&id), service, Err(&error.code()))
+                .record(&profile_id, &title.id, Some(&id), service, Err(&error.code()))
                 .await?;
             state.proposals.settle(&id, proposals::FAILED).await?;
             Err(error.into())

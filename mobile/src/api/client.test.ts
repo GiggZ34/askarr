@@ -1,4 +1,12 @@
-import { ApiError, SERVER_UNREACHABLE, UNEXPECTED_RESPONSE, revokeOwnDevice, toApiError, unwrap } from './client';
+import {
+  ApiError,
+  SERVER_UNREACHABLE,
+  UNEXPECTED_RESPONSE,
+  revokeOwnDevice,
+  timeoutFor,
+  toApiError,
+  unwrap,
+} from './client';
 
 const response = (status: number) => ({ ok: status >= 200 && status < 300, status }) as Response;
 
@@ -16,6 +24,22 @@ describe('toApiError', () => {
   it('flags an answer that is not in the server shape', () => {
     expect(toApiError(404, '<html>Not found</html>').code).toBe(UNEXPECTED_RESPONSE);
     expect(toApiError(500, undefined).code).toBe(UNEXPECTED_RESPONSE);
+  });
+});
+
+describe('timeoutFor', () => {
+  const server = 'http://media:5056/api/v1';
+
+  it('waits longer for what asks the indexers, Radarr or Sonarr', () => {
+    expect(timeoutFor('POST', `${server}/proposals/abc/confirm?force=true`)).toBe(120_000);
+    expect(timeoutFor('POST', `${server}/library/additions`)).toBe(120_000);
+    expect(timeoutFor('GET', `${server}/titles/tv/73223/sources`)).toBe(120_000);
+  });
+
+  it('keeps the short wait for every other call', () => {
+    expect(timeoutFor('GET', `${server}/library/additions`)).toBe(15_000);
+    expect(timeoutFor('POST', `${server}/proposals/abc/dismiss`)).toBe(15_000);
+    expect(timeoutFor('GET', `${server}/titles/tv/73223`)).toBe(15_000);
   });
 });
 

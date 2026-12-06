@@ -540,3 +540,21 @@ programme n'est plus coupé net ([03-agent.md](03-agent.md), section 8). Après 
 perte, il faut se reconnecter : `docker compose exec -u agent askarr claude auth login`.
 
 Non essayé : un renouvellement de connexion réel pendant un arrêt de tour.
+
+## Ajout abandonné par le téléphone
+
+Le 2026-12-06, sur l'installation de test, l'ajout d'un anime de 196 épisodes a affiché
+« Le serveur ne répond pas ». Ce qui a été constaté :
+
+- Le serveur répondait. Sonarr n'avait pas reçu la série, le journal des ajouts n'avait
+  rien, la proposition était restée ouverte.
+- L'application cessait d'attendre après 15 secondes, tous appels confondus. Le serveur,
+  lui, laisse 40 secondes aux indexeurs et 30 à Sonarr.
+- Quand le téléphone raccrochait, le serveur arrêtait le travail là où il en était.
+  Arrêté après la prise de la proposition, il la laissait `adding` pour toujours.
+
+Corrigé : l'ajout va à son terme sans le téléphone, et l'application attend 120 secondes
+pour un ajout et pour la lecture des sources ([05-api.md](05-api.md), section 6).
+
+Non mesuré : la durée réelle de cet ajout ce jour-là. Refaite ensuite, la recherche
+chez les indexeurs a pris 4 secondes.

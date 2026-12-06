@@ -4,7 +4,7 @@
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use axum::{
@@ -138,6 +138,8 @@ struct ArrState {
     definitions: Vec<Value>,
     /// Every change of the settings fails, as when the service breaks down.
     refuse_changes: bool,
+    /// How long an addition waits before it is answered.
+    addition_wait: Option<Duration>,
 }
 
 impl ArrState {
@@ -221,6 +223,7 @@ impl ArrFake {
             custom_formats: Vec::new(),
             next_format_id: 1,
             refuse_changes: false,
+            addition_wait: None,
             // As a new Sonarr has them: a remux starts above what an hour limit allows.
             definitions: vec![
                 json!({ "id": 1, "quality": { "id": 1, "name": "SDTV" }, "title": "SDTV", "minSize": 2.0, "preferredSize": 95.0, "maxSize": 100.0 }),
@@ -323,6 +326,11 @@ impl ArrFake {
 
     pub fn posted(&self) -> Vec<Value> {
         self.state().posted.clone()
+    }
+
+    /// From now on the service takes this long to answer an addition.
+    pub fn answer_additions_after(&self, wait: Duration) {
+        self.state().addition_wait = Some(wait);
     }
 }
 
@@ -653,6 +661,10 @@ async fn lookup_series(
 
 /// `POST /movie` and `POST /series`, with the validations seen on the real services.
 async fn add(State(fake): State<ArrFake>, headers: HeaderMap, Json(mut body): Json<Value>) -> Response {
+    let wait = fake.state().addition_wait;
+    if let Some(wait) = wait {
+        tokio::time::sleep(wait).await;
+    }
     let mut state = fake.state();
     if let Some(refusal) = state.refusal(&headers) {
         return refusal;

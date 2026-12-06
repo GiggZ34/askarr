@@ -334,6 +334,11 @@ Contrôles de `confirm`, dans l'ordre ; le premier qui échoue arrête tout :
 
 `POST /library/additions` applique les contrôles 2 à 6.
 
+Un ajout va à son terme même si le téléphone cesse d'attendre la réponse : le résultat
+est écrit dans `additions` et la proposition ne reste pas `adding`. Il peut durer plus
+d'une minute (indexeurs, puis Radarr ou Sonarr) : l'application attend ces deux appels,
+et la lecture des sources, 120 secondes au lieu de 15.
+
 Une proposition ne porte qu'un identifiant : le client ne peut pas changer le titre, le
 profil ou le dossier au moment de confirmer.
 

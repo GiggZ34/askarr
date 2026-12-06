@@ -7,6 +7,24 @@ export type ApiClient = ReturnType<typeof createClient<paths>>;
 
 const APP_VERSION_HEADER = 'X-Askarr-App-Version';
 const TIMEOUT_MS = 15_000;
+/**
+ * For what asks the indexers, then Radarr or Sonarr: the server itself gives them more
+ * than a minute, and a long series takes its time. Giving up sooner showed the server
+ * as unreachable while it was adding the title.
+ */
+const SLOW_TIMEOUT_MS = 120_000;
+const SLOW_CALLS: [method: string, path: RegExp][] = [
+  ['POST', /\/api\/v1\/proposals\/[^/]+\/confirm$/],
+  ['POST', /\/api\/v1\/library\/additions$/],
+  ['GET', /\/api\/v1\/titles\/[^/]+\/[^/]+\/sources$/],
+];
+
+/** How long a call may wait for its answer, in milliseconds. */
+export function timeoutFor(method: string, url: string): number {
+  const path = url.split('?')[0];
+  const slow = SLOW_CALLS.some(([slowMethod, slowPath]) => slowMethod === method.toUpperCase() && slowPath.test(path));
+  return slow ? SLOW_TIMEOUT_MS : TIMEOUT_MS;
+}
 
 /**
  * Any failure of a call to the server. `code` is the server's stable error code and
@@ -31,7 +49,7 @@ export const UNEXPECTED_RESPONSE = 'unexpected_response';
 
 async function fetchWithTimeout(request: Request): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutFor(request.method, request.url));
   try {
     return await fetch(request, { signal: controller.signal });
   } finally {

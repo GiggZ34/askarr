@@ -467,6 +467,34 @@ async fn two_confirmations_sent_together_add_once() {
 }
 
 #[tokio::test]
+async fn a_confirmation_goes_to_its_end_when_the_phone_stops_waiting() {
+    let (app, token) = ready(vec![search("matrix"), propose_found(1)]).await;
+    let (conversation, proposal) = matrix_proposed(&app, &token).await;
+    app.fakes
+        .radarr
+        .answer_additions_after(Duration::from_millis(400));
+
+    // The phone hangs up before Radarr has answered.
+    let waited = tokio::time::timeout(Duration::from_millis(100), confirm(&app, &token, &proposal)).await;
+    assert!(waited.is_err(), "the confirmation was answered at once");
+
+    // The addition is made all the same, written in the journal, and the proposal is
+    // not left taken.
+    let mut status = Value::Null;
+    for _ in 0..200 {
+        status = answer(&app, &token, &conversation).await["proposals"][0]["status"].clone();
+        if status == "added" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(status, "added");
+    assert_eq!(app.fakes.radarr.posted().len(), 1);
+    let journal = app.get("/api/v1/library/additions", &token).await;
+    assert_eq!(journal.body["items"].as_array().map(Vec::len), Some(1));
+}
+
+#[tokio::test]
 async fn a_dismissed_or_expired_proposal_cannot_be_confirmed() {
     let (app, token) = ready(vec![discover(), propose_found(2)]).await;
     let conversation = new_conversation(&app, &token).await;
