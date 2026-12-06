@@ -14,6 +14,7 @@ use utoipa::ToSchema;
 use super::{
     UserAction,
     extract::{ApiJson, CurrentDevice, CurrentProfile},
+    to_the_end,
 };
 use crate::{
     additions,
@@ -22,6 +23,7 @@ use crate::{
     connectors::{ConnectorError, tmdb::MediaType},
     error::{ApiError, ApiResult, ErrorBody},
     library::{self, AddError, AddRequest, Title, TitleRef},
+    profiles::Profile,
     sources::{SourceQuery, SourcesError, SourcesReport},
     store::entities::addition,
 };
@@ -454,6 +456,15 @@ pub async fn add_title(
     if body.tmdb_id <= 0 {
         return Err(ApiError::validation("tmdbId", "expected a positive number"));
     }
+    to_the_end(added(state, device.id, profile, body)).await
+}
+
+async fn added(
+    state: AppState,
+    device_id: String,
+    profile: Profile,
+    body: AdditionRequest,
+) -> ApiResult<(StatusCode, Json<Addition>)> {
     let details = state.catalog.details(body.media_type, body.tmdb_id).await?;
     check_sources(&state, &source_query(&details), body.force).await?;
     let title = reference(&details);
@@ -473,7 +484,7 @@ pub async fn add_title(
                 service = service.as_str(),
                 media_type = body.media_type.as_str(),
                 tmdb_id = body.tmdb_id,
-                device_id = %device.id,
+                device_id = %device_id,
                 "title added"
             );
             let library = state.library.state(title).await;

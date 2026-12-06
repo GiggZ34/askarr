@@ -44,6 +44,20 @@ impl UserAction {
     }
 }
 
+/// Runs an addition to its end, even when the phone stops waiting for the answer. Left
+/// to the request, the work would stop where it is when the phone hangs up: a title
+/// sent to Radarr or Sonarr would miss from the journal, and a proposal would stay
+/// taken for ever.
+async fn to_the_end<T, F>(work: F) -> Result<T, ApiError>
+where
+    F: Future<Output = Result<T, ApiError>> + Send + 'static,
+    T: Send + 'static,
+{
+    tokio::spawn(work)
+        .await
+        .unwrap_or_else(|_| Err(ApiError::internal()))
+}
+
 pub fn min_app_version() -> semver::Version {
     semver::Version::parse(MIN_APP_VERSION).unwrap_or_else(|_| unreachable!("valid constant"))
 }
