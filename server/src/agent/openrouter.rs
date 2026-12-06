@@ -8,7 +8,7 @@
 use std::{
     collections::{HashMap, VecDeque},
     sync::{Arc, Mutex, PoisonError},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use async_trait::async_trait;
@@ -20,7 +20,9 @@ use tokio::sync::mpsc;
 
 use super::{
     AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, LoginError, LoginState, ModelChoice, TurnInput,
-    Usage, with_context,
+    Usage,
+    common::{Expiring, Failure, failure, required_key, send_outcome, tokens},
+    with_context,
 };
 use crate::{
     settings::{MAX_MODEL_CHARS, OpenRouterSettings, ProviderId, ProviderMode, SettingsStore, secret_names},
@@ -55,18 +57,6 @@ const MAX_ERROR_BYTES: usize = 8 * 1024;
 /// Beyond, a conversation goes on with the recap Askarr keeps of it.
 const KEPT_TURNS: usize = 6;
 const KEPT_CONVERSATIONS: usize = 64;
-
-struct Failure {
-    code: AgentErrorCode,
-    message: String,
-}
-
-fn failure(code: AgentErrorCode, message: impl Into<String>) -> Failure {
-    Failure {
-        code,
-        message: message.into(),
-    }
-}
 
 /// What an HTTP status of OpenRouter means for the turn, at the start of an answer or
 /// in the middle of one.
@@ -123,9 +113,8 @@ impl Reply {
             ));
         }
         if let Some(usage) = event.get("usage") {
-            let tokens = |field: &str| usage[field].as_i64().and_then(|n| i32::try_from(n).ok());
-            self.input_tokens = tokens("prompt_tokens").or(self.input_tokens);
-            self.output_tokens = tokens("completion_tokens").or(self.output_tokens);
+            self.input_tokens = tokens(&usage["prompt_tokens"]).or(self.input_tokens);
+            self.output_tokens = tokens(&usage["completion_tokens"]).or(self.output_tokens);
         }
         let delta = &event["choices"][0]["delta"];
         for piece in delta["tool_calls"].as_array().into_iter().flatten() {
@@ -213,7 +202,7 @@ pub struct OpenRouterBackend {
     http: reqwest::Client,
     base_url: String,
     tools: Arc<ToolBox>,
-    catalogue: tokio::sync::Mutex<Option<(Instant, Vec<ModelChoice>)>>,
+    catalogue: tokio::sync::Mutex<Expiring<Vec<ModelChoice>>>,
     sign_in: Mutex<Option<PendingSignIn>>,
     histories: Mutex<Histories>,
 }
@@ -226,7 +215,7 @@ impl OpenRouterBackend {
             http,
             base_url: base_url.trim_end_matches('/').to_owned(),
             tools,
-            catalogue: tokio::sync::Mutex::new(None),
+            catalogue: tokio::sync::Mutex::new(Expiring::new(CATALOGUE_TTL)),
             sign_in: Mutex::new(None),
             histories: Mutex::new(Histories::default()),
         }
@@ -378,11 +367,7 @@ impl OpenRouterBackend {
         input: &TurnInput,
         events: &mpsc::UnboundedSender<AgentEvent>,
     ) -> Result<Usage, Failure> {
-        let key = match self.settings.secret(secret_names::OPENROUTER_API_KEY).await {
-            Ok(Some(key)) => key,
-            Ok(None) => return Err(failure(AgentErrorCode::ProviderNotConnected, "no key")),
-            Err(error) => return Err(failure(AgentErrorCode::ProviderUnavailable, error.to_string())),
-        };
+        let key = required_key(&self.settings, secret_names::OPENROUTER_API_KEY, "no key").await?;
         if input.model.is_empty() {
             return Err(failure(AgentErrorCode::ProviderNotConnected, "no model chosen"));
         }
@@ -439,12 +424,10 @@ impl OpenRouterBackend {
                 body["tools"] = json!(tools);
             }
             let reply = self.ask(&key, &body, events, &mut text_so_far).await?;
-            let add = |total: Option<i32>, more: Option<i32>| match (total, more) {
-                (Some(total), Some(more)) => Some(total.saturating_add(more)),
-                (total, more) => total.or(more),
-            };
-            usage.input_tokens = add(usage.input_tokens, reply.input_tokens);
-            usage.output_tokens = add(usage.output_tokens, reply.output_tokens);
+            usage.add(Usage {
+                input_tokens: reply.input_tokens,
+                output_tokens: reply.output_tokens,
+            });
 
             if reply.calls.is_empty() {
                 messages.push(json!({ "role": "assistant", "content": reply.text }));
@@ -524,10 +507,7 @@ impl AgentBackend for OpenRouterBackend {
     }
 
     async fn run_turn(&self, input: TurnInput, events: mpsc::UnboundedSender<AgentEvent>) {
-        let _ = events.send(match self.run(&input, &events).await {
-            Ok(usage) => AgentEvent::Completed { usage },
-            Err(Failure { code, message }) => AgentEvent::Failed { code, message },
-        });
+        send_outcome(&events, self.run(&input, &events).await);
     }
 
     /// The models the owner kept, named and priced as OpenRouter lists them.
@@ -543,14 +523,7 @@ impl AgentBackend for OpenRouterBackend {
                     .iter()
                     .find(|listed| &listed.id == id)
                     .cloned()
-                    .unwrap_or_else(|| ModelChoice {
-                        id: id.clone(),
-                        name: id.clone(),
-                        description: None,
-                        is_default: false,
-                        input_price_per_million: None,
-                        output_price_per_million: None,
-                    });
+                    .unwrap_or_else(|| ModelChoice::bare(id.clone()));
                 model.is_default = stored.default_model.as_ref() == Some(id);
                 model
             })
@@ -559,13 +532,11 @@ impl AgentBackend for OpenRouterBackend {
 
     async fn catalogue(&self) -> Result<Vec<ModelChoice>, String> {
         let mut cached = self.catalogue.lock().await;
-        if let Some((at, models)) = cached.as_ref()
-            && at.elapsed() < CATALOGUE_TTL
-        {
-            return Ok(models.clone());
+        if let Some(models) = cached.get() {
+            return Ok(models);
         }
         let models = self.read_catalogue().await?;
-        *cached = Some((Instant::now(), models.clone()));
+        cached.set(models.clone());
         Ok(models)
     }
 

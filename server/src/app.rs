@@ -1,11 +1,6 @@
 //! Application state and start-up: database, master key, server identity, services.
 
-use std::{
-    net::SocketAddr,
-    ops::Deref,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{net::SocketAddr, ops::Deref, sync::Arc, time::Duration};
 
 use chrono::{DateTime, Utc};
 use sea_orm::{ActiveModelTrait, EntityTrait, Set};
@@ -14,7 +9,7 @@ use tokio::{net::TcpListener, sync::Mutex};
 
 use crate::{
     additions::{AddFlow, Additions},
-    agent::Agent,
+    agent::{Agent, Expiring},
     auth::Auth,
     catalog::Catalog,
     config::{Config, RagConfig},
@@ -76,7 +71,7 @@ pub struct AppInner {
     pub agent: Arc<Agent>,
     pub server_id: String,
     pub started_at: DateTime<Utc>,
-    status_cache: Mutex<Option<(Instant, ServicesStatus)>>,
+    status_cache: Mutex<Expiring<ServicesStatus>>,
 }
 
 impl AppInner {
@@ -203,28 +198,25 @@ impl AppState {
             catalog,
             server_id,
             started_at: Utc::now(),
-            status_cache: Mutex::new(None),
+            status_cache: Mutex::new(Expiring::new(STATUS_TTL)),
         })))
     }
 
     /// Status of the services, checked at most once a minute unless `refresh`.
     pub async fn services_status(&self, refresh: bool) -> ServicesStatus {
         let mut cache = self.status_cache.lock().await;
-        if !refresh
-            && let Some((at, status)) = cache.as_ref()
-            && at.elapsed() < STATUS_TTL
-        {
-            return status.clone();
+        if !refresh && let Some(status) = cache.get() {
+            return status;
         }
         let status = self.connections.statuses().await;
-        *cache = Some((Instant::now(), status.clone()));
+        cache.set(status.clone());
         status
     }
 
     /// Forgets the cached status and what was read from the libraries, after a settings
     /// change: the services may be others now.
     pub async fn invalidate_status(&self) {
-        *self.status_cache.lock().await = None;
+        self.status_cache.lock().await.forget();
         self.sources.forget();
         self.library.forget().await;
         self.agent.forget_statuses().await;

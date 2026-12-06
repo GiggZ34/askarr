@@ -7,7 +7,7 @@
 
 use std::{
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use async_trait::async_trait;
@@ -19,9 +19,12 @@ use tokio::{
 
 use super::{
     AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, ModelChoice, TurnInput, Usage,
+    common::{
+        Expiring, Failure, RunError, failure, required_key, send_outcome, tokens, unavailable,
+        with_session_retry,
+    },
     identity::AgentUser,
     program::{Patience, Program},
-    with_context,
 };
 use crate::{
     settings::{ClaudeSettings, ProviderId, ProviderMode, SettingsStore, secret_names},
@@ -53,24 +56,6 @@ pub enum Session {
     /// First turn of a conversation: the id is chosen here.
     New(String),
     Resume(String),
-}
-
-struct Failure {
-    code: AgentErrorCode,
-    message: String,
-}
-
-fn failure(code: AgentErrorCode, message: impl Into<String>) -> Failure {
-    Failure {
-        code,
-        message: message.into(),
-    }
-}
-
-/// A turn that could not start because the session to resume is gone.
-enum RunError {
-    SessionLost,
-    Failed(Failure),
 }
 
 /// The arguments of one turn. Every tool of the program is removed, only Askarr's tools
@@ -162,10 +147,6 @@ enum Line {
     Other,
 }
 
-fn tokens(usage: &Value, field: &str) -> Option<i32> {
-    usage[field].as_i64().and_then(|count| i32::try_from(count).ok())
-}
-
 fn parse_line(line: &str) -> Line {
     let Ok(event) = serde_json::from_str::<Value>(line) else {
         return Line::Other;
@@ -198,8 +179,8 @@ fn parse_line(line: &str) -> Line {
             subtype: event["subtype"].as_str().unwrap_or_default().to_owned(),
             text: event["result"].as_str().unwrap_or_default().to_owned(),
             usage: Usage {
-                input_tokens: tokens(&event["usage"], "input_tokens"),
-                output_tokens: tokens(&event["usage"], "output_tokens"),
+                input_tokens: tokens(&event["usage"]["input_tokens"]),
+                output_tokens: tokens(&event["usage"]["output_tokens"]),
             },
         },
         _ => Line::Other,
@@ -285,7 +266,7 @@ pub struct ClaudeBackend {
     /// and resumes one only from the directory it started in.
     work_dir: PathBuf,
     run_dir: PathBuf,
-    status: Mutex<Option<(Instant, BackendStatus)>>,
+    status: Mutex<Expiring<BackendStatus>>,
     user: AgentUser,
 }
 
@@ -302,7 +283,7 @@ impl ClaudeBackend {
             program,
             work_dir: data_dir.join("providers").join("claude").join("work"),
             run_dir,
-            status: Mutex::new(None),
+            status: Mutex::new(Expiring::new(STATUS_TTL)),
             user: AgentUser::same(),
         }
     }
@@ -326,14 +307,13 @@ impl ClaudeBackend {
         if self.mode().await != ProviderMode::ApiKey {
             return Ok(None);
         }
-        match self.settings.secret(secret_names::CLAUDE_API_KEY).await {
-            Ok(Some(key)) => Ok(Some(key)),
-            Ok(None) => Err(failure(
-                AgentErrorCode::ProviderNotConnected,
-                "API key mode without a key",
-            )),
-            Err(error) => Err(failure(AgentErrorCode::ProviderUnavailable, error.to_string())),
-        }
+        let key = required_key(
+            &self.settings,
+            secret_names::CLAUDE_API_KEY,
+            "API key mode without a key",
+        )
+        .await?;
+        Ok(Some(key))
     }
 
     /// Asks the program whether its owner is signed in.
@@ -386,14 +366,10 @@ impl ClaudeBackend {
         events: &mpsc::UnboundedSender<AgentEvent>,
     ) -> Result<Usage, Failure> {
         let Some(tools_url) = &input.tools_url else {
-            return Err(failure(
-                AgentErrorCode::ProviderUnavailable,
-                "the tools server is not listening",
-            ));
+            return Err(unavailable("the tools server is not listening"));
         };
         let api_key = self.api_key().await?;
-        let io_failure =
-            |error: std::io::Error| failure(AgentErrorCode::ProviderUnavailable, error.to_string());
+        let io_failure = |error: std::io::Error| unavailable(error.to_string());
         self.user.make_dir(&self.work_dir).map_err(io_failure)?;
         if let Some(temp_dir) = std::env::var_os(TEMP_DIR_VARIABLE) {
             self.user.make_dir(Path::new(&temp_dir)).map_err(io_failure)?;
@@ -407,36 +383,16 @@ impl ClaudeBackend {
         )
         .map_err(io_failure)?;
 
-        let session = match &input.backend_session_id {
-            Some(id) => Session::Resume(id.clone()),
-            None => Session::New(store::new_id()),
-        };
-        let message = with_context(input, None);
-        match self
-            .run_once(input, &files, &session, &message, api_key.as_deref(), events)
-            .await
-        {
-            Ok(usage) => Ok(usage),
-            Err(RunError::Failed(failure)) => Err(failure),
-            // The session is gone (purged, or the program was reinstalled): a new one
-            // starts, reminded of what Askarr kept of the conversation.
-            Err(RunError::SessionLost) => {
-                tracing::info!(conversation_id = %input.conversation_id, "the agent session is gone; starting a new one");
-                let session = Session::New(store::new_id());
-                let message = with_context(input, input.recap.as_deref());
-                match self
-                    .run_once(input, &files, &session, &message, api_key.as_deref(), events)
-                    .await
-                {
-                    Ok(usage) => Ok(usage),
-                    Err(RunError::Failed(failure)) => Err(failure),
-                    Err(RunError::SessionLost) => Err(failure(
-                        AgentErrorCode::ProviderUnavailable,
-                        "the program did not start a session",
-                    )),
-                }
-            }
-        }
+        let (files, api_key) = (&files, api_key.as_deref());
+        with_session_retry(input, "session", |resume, message| async move {
+            let session = match resume {
+                Some(id) => Session::Resume(id),
+                None => Session::New(store::new_id()),
+            };
+            self.run_once(input, files, &session, &message, api_key, events)
+                .await
+        })
+        .await
     }
 
     async fn run_once(
@@ -448,8 +404,7 @@ impl ClaudeBackend {
         api_key: Option<&str>,
         events: &mpsc::UnboundedSender<AgentEvent>,
     ) -> Result<Usage, RunError> {
-        let unavailable =
-            |message: String| RunError::Failed(failure(AgentErrorCode::ProviderUnavailable, message));
+        let unavailable = |message: String| RunError::Failed(unavailable(message));
         let mut command = Command::new(&self.program);
         self.user.apply(&mut command);
         command
@@ -548,54 +503,28 @@ impl AgentBackend for ClaudeBackend {
 
     async fn status(&self) -> BackendStatus {
         let mut cached = self.status.lock().await;
-        if let Some((at, status)) = cached.as_ref()
-            && at.elapsed() < STATUS_TTL
-        {
-            return *status;
+        if let Some(status) = cached.get() {
+            return status;
         }
         let status = self.read_status().await;
-        *cached = Some((Instant::now(), status));
+        cached.set(status);
         status
     }
 
     async fn forget_status(&self) {
-        *self.status.lock().await = None;
+        self.status.lock().await.forget();
     }
 
     async fn run_turn(&self, input: TurnInput, events: mpsc::UnboundedSender<AgentEvent>) {
-        let _ = events.send(match self.run(&input, &events).await {
-            Ok(usage) => AgentEvent::Completed { usage },
-            Err(failure) => AgentEvent::Failed {
-                code: failure.code,
-                message: failure.message,
-            },
-        });
+        send_outcome(&events, self.run(&input, &events).await);
     }
 
     /// The fixed list, plus the model of the settings when it is another one.
     async fn models(&self) -> Result<Vec<ModelChoice>, String> {
         let chosen = self.default_model().await;
-        let mut models: Vec<ModelChoice> = MODELS
-            .iter()
-            .enumerate()
-            .map(|(position, (id, name, description))| ModelChoice {
-                id: (*id).to_owned(),
-                name: (*name).to_owned(),
-                description: Some((*description).to_owned()),
-                is_default: position == 0,
-                input_price_per_million: None,
-                output_price_per_million: None,
-            })
-            .collect();
+        let mut models = ModelChoice::fixed(&MODELS);
         if !models.iter().any(|model| model.id == chosen) {
-            models.push(ModelChoice {
-                name: chosen.clone(),
-                id: chosen,
-                description: None,
-                is_default: false,
-                input_price_per_million: None,
-                output_price_per_million: None,
-            });
+            models.push(ModelChoice::bare(chosen));
         }
         Ok(models)
     }

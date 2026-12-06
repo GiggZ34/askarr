@@ -8,24 +8,28 @@
 
 use std::{
     path::{Path, PathBuf},
-    process::Stdio,
     sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use async_trait::async_trait;
 use chrono::Utc;
 use serde_json::{Value, json};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines},
-    process::{Child, ChildStdin, ChildStdout, Command},
+    process::Command,
     sync::{Mutex, mpsc},
     task::JoinHandle,
 };
 
 use super::{
     AgentBackend, AgentErrorCode, AgentEvent, BackendStatus, LoginError, LoginState, ModelChoice, TurnInput,
-    Usage, identity::AgentUser, with_context,
+    Usage,
+    common::{
+        Expiring, Failure, RunError, failure, required_key, send_outcome, tokens, unavailable,
+        with_session_retry,
+    },
+    identity::AgentUser,
+    program::{Patience, Program},
 };
 use crate::{
     settings::{OpenAiSettings, ProviderId, ProviderMode, SettingsStore, secret_names},
@@ -93,28 +97,6 @@ pub fn arguments(tools_url: Option<&str>) -> Vec<String> {
         arguments.extend(["-c".to_owned(), setting]);
     }
     arguments
-}
-
-struct Failure {
-    code: AgentErrorCode,
-    message: String,
-}
-
-fn failure(code: AgentErrorCode, message: impl Into<String>) -> Failure {
-    Failure {
-        code,
-        message: message.into(),
-    }
-}
-
-fn unavailable(message: impl Into<String>) -> Failure {
-    failure(AgentErrorCode::ProviderUnavailable, message)
-}
-
-/// A turn that could not start because the thread to resume is gone.
-enum RunError {
-    SessionLost,
-    Failed(Failure),
 }
 
 /// What the program sends.
@@ -193,54 +175,23 @@ fn error_code(info: &Value) -> AgentErrorCode {
     }
 }
 
-fn add_tokens(total: &mut Option<i32>, spent: &Value) {
-    if let Some(spent) = spent.as_i64().and_then(|spent| i32::try_from(spent).ok()) {
-        *total = Some(total.unwrap_or(0).saturating_add(spent));
-    }
-}
-
-/// One running `codex app-server`. Dropping it stops the program.
+/// One running `codex app-server`. Dropping it stops the program, without cutting it
+/// short (see `Program`).
 struct AppServer {
-    stdin: ChildStdin,
-    lines: Lines<BufReader<ChildStdout>>,
-    errors: Option<JoinHandle<String>>,
+    program: Program,
     next_id: u64,
-    // Kept for its drop: the program must not outlive what started it.
-    _child: Child,
 }
 
 impl AppServer {
     fn spawn(mut command: Command) -> std::io::Result<Self> {
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()?;
-        let missing = |what: &str| std::io::Error::other(format!("no {what} for the program"));
-        let stdin = child.stdin.take().ok_or_else(|| missing("input"))?;
-        let stdout = child.stdout.take().ok_or_else(|| missing("output"))?;
-        let errors = child.stderr.take().map(|stderr| {
-            tokio::spawn(async move {
-                let mut text = String::new();
-                let _ = stderr.take(MAX_STDERR_BYTES).read_to_string(&mut text).await;
-                text
-            })
-        });
         Ok(Self {
-            stdin,
-            lines: BufReader::new(stdout).lines(),
-            errors,
+            program: Program::start(&mut command, MAX_STDERR_BYTES, Patience::default())?,
             next_id: 1,
-            _child: child,
         })
     }
 
     async fn write(&mut self, message: &Value) -> std::io::Result<()> {
-        let mut line = message.to_string();
-        line.push('\n');
-        self.stdin.write_all(line.as_bytes()).await?;
-        self.stdin.flush().await
+        self.program.write_line(&message.to_string()).await
     }
 
     /// Sends a request and gives its id, to recognise the answer.
@@ -257,7 +208,7 @@ impl AppServer {
     /// client is refused here, then given to the caller.
     async fn next(&mut self) -> Option<Incoming> {
         loop {
-            let line = self.lines.next_line().await.ok()??;
+            let line = self.program.line().await?;
             let Some(incoming) = parse_incoming(&line) else {
                 continue;
             };
@@ -307,10 +258,7 @@ impl AppServer {
 
     /// The first line of what the program wrote on its error output, once it stopped.
     async fn said(&mut self) -> String {
-        let text = match self.errors.take() {
-            Some(reading) => reading.await.unwrap_or_default(),
-            None => String::new(),
-        };
+        let (_, text) = self.program.ended().await;
         text.lines().next().unwrap_or("no message").to_owned()
     }
 }
@@ -326,10 +274,7 @@ async fn converse(
 ) -> Result<Usage, Failure> {
     let input = json!({ "threadId": thread_id, "input": [{ "type": "text", "text": message }] });
     let turn = server.request("turn/start", input).await.map_err(unavailable)?;
-    let mut usage = Usage {
-        input_tokens: None,
-        output_tokens: None,
-    };
+    let mut usage = Usage::default();
     let mut tool_calls = 0;
     let mut last_error = Value::Null;
     loop {
@@ -379,8 +324,10 @@ async fn converse(
                 // One update per request to the model: a turn makes several.
                 "thread/tokenUsage/updated" => {
                     let spent = &params["tokenUsage"]["last"];
-                    add_tokens(&mut usage.input_tokens, &spent["inputTokens"]);
-                    add_tokens(&mut usage.output_tokens, &spent["outputTokens"]);
+                    usage.add(Usage {
+                        input_tokens: tokens(&spent["inputTokens"]),
+                        output_tokens: tokens(&spent["outputTokens"]),
+                    });
                 }
                 "error" if params["willRetry"] != true => last_error = params["error"].clone(),
                 "turn/completed" => {
@@ -407,7 +354,7 @@ struct Login {
     waiting: Option<JoinHandle<()>>,
 }
 
-type StatusCache = Arc<Mutex<Option<(Instant, BackendStatus)>>>;
+type StatusCache = Arc<Mutex<Expiring<BackendStatus>>>;
 
 pub struct CodexBackend {
     settings: SettingsStore,
@@ -417,7 +364,7 @@ pub struct CodexBackend {
     /// that an API key never replaces the sign-in of a subscription.
     home: PathBuf,
     status: StatusCache,
-    models: Mutex<Option<(Instant, Vec<ModelChoice>)>>,
+    models: Mutex<Expiring<Vec<ModelChoice>>>,
     login: Arc<Mutex<Login>>,
     user: AgentUser,
 }
@@ -428,8 +375,8 @@ impl CodexBackend {
             settings,
             program,
             home: data_dir.join("providers").join("codex"),
-            status: Arc::new(Mutex::new(None)),
-            models: Mutex::new(None),
+            status: Arc::new(Mutex::new(Expiring::new(STATUS_TTL))),
+            models: Mutex::new(Expiring::new(MODELS_TTL)),
             login: Arc::new(Mutex::new(Login {
                 state: LoginState::None,
                 waiting: None,
@@ -491,16 +438,16 @@ impl CodexBackend {
     /// is not there, or does not answer.
     async fn ask(&self, mode: ProviderMode, arguments: &[&str]) -> Option<bool> {
         let mut command = self.command(mode).ok()?;
-        let asked = command
-            .args(arguments)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .status();
+        command.args(arguments);
+        // Not waited for, the program is stopped without being cut short.
+        let asked = async {
+            let mut program = Program::start(&mut command, 0, Patience::default()).ok()?;
+            program.say_nothing();
+            program.ended().await.0
+        };
         match tokio::time::timeout(STATUS_TIMEOUT, asked).await {
-            Ok(Ok(status)) => Some(status.success()),
-            Ok(Err(_)) | Err(_) => None,
+            Ok(Some(status)) => Some(status.success()),
+            Ok(None) | Err(_) => None,
         }
     }
 
@@ -536,14 +483,13 @@ impl CodexBackend {
         if mode != ProviderMode::ApiKey {
             return Ok(None);
         }
-        match self.settings.secret(secret_names::OPENAI_API_KEY).await {
-            Ok(Some(key)) => Ok(Some(key)),
-            Ok(None) => Err(failure(
-                AgentErrorCode::ProviderNotConnected,
-                "API key mode without a key",
-            )),
-            Err(error) => Err(unavailable(error.to_string())),
-        }
+        let key = required_key(
+            &self.settings,
+            secret_names::OPENAI_API_KEY,
+            "API key mode without a key",
+        )
+        .await?;
+        Ok(Some(key))
     }
 
     async fn run(
@@ -556,37 +502,20 @@ impl CodexBackend {
         };
         let mode = self.stored().await.mode;
         let api_key = self.api_key(mode).await?;
-        let thread = input.backend_session_id.as_deref();
-        let message = with_context(input, None);
-        match self
-            .run_once(
+        let api_key = api_key.as_deref();
+        with_session_retry(input, "thread", |thread, message| async move {
+            self.run_once(
                 input,
                 tools_url,
                 mode,
-                api_key.as_deref(),
-                thread,
+                api_key,
+                thread.as_deref(),
                 &message,
                 events,
             )
             .await
-        {
-            Ok(usage) => Ok(usage),
-            Err(RunError::Failed(failure)) => Err(failure),
-            // The thread is gone (purged, or the program was reinstalled): a new one
-            // starts, reminded of what Askarr kept of the conversation.
-            Err(RunError::SessionLost) => {
-                tracing::info!(conversation_id = %input.conversation_id, "the agent thread is gone; starting a new one");
-                let message = with_context(input, input.recap.as_deref());
-                match self
-                    .run_once(input, tools_url, mode, api_key.as_deref(), None, &message, events)
-                    .await
-                {
-                    Ok(usage) => Ok(usage),
-                    Err(RunError::Failed(failure)) => Err(failure),
-                    Err(RunError::SessionLost) => Err(unavailable("the program did not start a thread")),
-                }
-            }
-        }
+        })
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -692,40 +621,30 @@ impl AgentBackend for CodexBackend {
 
     async fn status(&self) -> BackendStatus {
         let mut cached = self.status.lock().await;
-        if let Some((at, status)) = cached.as_ref()
-            && at.elapsed() < STATUS_TTL
-        {
-            return *status;
+        if let Some(status) = cached.get() {
+            return status;
         }
         let status = self.read_status().await;
-        *cached = Some((Instant::now(), status));
+        cached.set(status);
         status
     }
 
     async fn forget_status(&self) {
-        *self.status.lock().await = None;
-        *self.models.lock().await = None;
+        self.status.lock().await.forget();
+        self.models.lock().await.forget();
     }
 
     async fn run_turn(&self, input: TurnInput, events: mpsc::UnboundedSender<AgentEvent>) {
-        let _ = events.send(match self.run(&input, &events).await {
-            Ok(usage) => AgentEvent::Completed { usage },
-            Err(failure) => AgentEvent::Failed {
-                code: failure.code,
-                message: failure.message,
-            },
-        });
+        send_outcome(&events, self.run(&input, &events).await);
     }
 
     async fn models(&self) -> Result<Vec<ModelChoice>, String> {
         let mut cached = self.models.lock().await;
-        if let Some((at, models)) = cached.as_ref()
-            && at.elapsed() < MODELS_TTL
-        {
-            return Ok(models.clone());
+        if let Some(models) = cached.get() {
+            return Ok(models);
         }
         let models = self.read_models().await?;
-        *cached = Some((Instant::now(), models.clone()));
+        cached.set(models.clone());
         Ok(models)
     }
 
@@ -792,7 +711,7 @@ impl AgentBackend for CodexBackend {
                 Err(message) => LoginState::Failed { message },
             };
             login.waiting = None;
-            *status.lock().await = None;
+            status.lock().await.forget();
         });
         login.state = state.clone();
         login.waiting = Some(waiting);
@@ -820,7 +739,7 @@ impl AgentBackend for CodexBackend {
             .map_err(|error| failed(format!("cannot start the program: {error}")))?;
         server.handshake().await.map_err(failed)?;
         server.call("account/logout", json!({})).await.map_err(failed)?;
-        *self.status.lock().await = None;
+        self.status.lock().await.forget();
         Ok(())
     }
 }
@@ -935,5 +854,33 @@ mod tests {
             AgentErrorCode::ProviderUnavailable
         );
         assert_eq!(error_code(&Value::Null), AgentErrorCode::ProviderUnavailable);
+    }
+
+    #[tokio::test]
+    async fn the_program_is_spoken_to_line_by_line() {
+        // A stand-in for `codex app-server`: it answers the handshake, refuses nothing,
+        // then stops with a word on its error output.
+        let script = r#"read hello; echo '{"id":1,"result":{}}'; read initialized; echo "$initialized" >&2; echo '{"id":"a1","method":"item/commandExecution/requestApproval"}'; read refusal; echo '{"method":"done","params":{}}'; echo "$refusal" >&2"#;
+        let mut command = Command::new("sh");
+        command.args(["-c", script]);
+        let mut server = AppServer::spawn(command).unwrap();
+        server.handshake().await.unwrap();
+        assert_eq!(
+            server.next().await,
+            Some(Incoming::Request {
+                id: json!("a1"),
+                method: "item/commandExecution/requestApproval".into(),
+            })
+        );
+        assert_eq!(
+            server.next().await,
+            Some(Incoming::Notification {
+                method: "done".into(),
+                params: json!({}),
+            })
+        );
+        assert_eq!(server.next().await, None);
+        let said: Value = serde_json::from_str(&server.said().await).unwrap();
+        assert_eq!(said["method"], "initialized");
     }
 }
