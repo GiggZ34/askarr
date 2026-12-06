@@ -193,7 +193,7 @@ Forme d'un titre dans les réponses :
   "tmdbRating": 8.5,
   "posterUrl": "https://image.tmdb.org/t/p/w342/….jpg",
   "overview": "…",
-  "library": { "status": "absent", "progress": null },
+  "library": { "status": "absent", "step": null, "progress": null },
   "fiche": null
 }
 ```
@@ -201,9 +201,15 @@ Forme d'un titre dans les réponses :
 `library.status` : `absent`, `available`, `downloading`, `wanted`, `unknown` (service
 non réglé ou injoignable).
 
+`library.step` précise `wanted` (`searching`, `waiting`) et `downloading` (`queued`,
+`downloading`, `stalled`, `paused`, `importing`, `blocked`) ; `null` quand le serveur ne
+sait pas ([06-connecteurs.md](06-connecteurs.md), section 5).
+
 `library.progress` vaut `null`, ou un objet `{ "percent", "episodesAvailable",
-"episodesTotal" }` : la part reçue d'un téléchargement, et pour une série les épisodes
-présents sur ceux qui sont surveillés.
+"episodesTotal", "bytesPerSecond", "secondsLeft", "sources" }` : la part reçue d'un
+téléchargement, pour une série les épisodes présents sur ceux qui sont surveillés, et
+pour un téléchargement qui avance sa vitesse, le temps restant et les sources connectées
+(vitesse et sources : avec qBittorrent seulement).
 
 Précisions :
 

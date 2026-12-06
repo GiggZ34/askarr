@@ -6,6 +6,7 @@ import { currentLanguage } from '@/i18n';
 import { formatRating } from '@/lib/format';
 import { fonts, radius, useColors } from '@/theme';
 
+import { useStepLine, useToneColor } from './library-state';
 import type { Title } from './media';
 
 /**
@@ -27,19 +28,19 @@ export function DiscoverTile({
   const colors = useColors();
   const status = title.library.status;
   const percent = title.library.progress?.percent;
+  const step = useStepLine(title.library);
+  const stepColor = useToneColor(step?.look.tone ?? 'accent');
   const facts = [t(`media.${title.mediaType}`), title.year ? String(title.year) : null].filter(Boolean).join(' · ');
 
   let badge: { text: string; background: string; color: string } | null = null;
   if (status === 'available') {
     badge = { text: t('library.available'), background: colors.successBackground, color: colors.success };
-  } else if (status === 'downloading') {
+  } else if (step) {
     badge = {
-      text: percent == null ? t('library.downloading') : t('library.downloadingPercent', { percent }),
-      background: colors.surface,
-      color: colors.accentText,
+      text: step.text,
+      background: step.look.tone === 'warning' ? colors.warningBackground : colors.surface,
+      color: stepColor,
     };
-  } else if (status === 'wanted') {
-    badge = { text: t('library.wanted'), background: colors.warningBackground, color: colors.warning };
   }
 
   return (
@@ -52,9 +53,9 @@ export function DiscoverTile({
           <Icon name="film" color={colors.faint} size={36} strokeWidth={1.8} />
         )}
         {badge ? <Text style={[styles.badge, { backgroundColor: badge.background, color: badge.color }]}>{badge.text}</Text> : null}
-        {status === 'downloading' && percent != null ? (
+        {step?.look.bar && percent != null ? (
           <View style={[styles.bar, { backgroundColor: colors.divider }]}>
-            <View style={{ width: `${percent}%`, height: 5, backgroundColor: colors.accent }} />
+            <View style={{ width: `${percent}%`, height: 5, backgroundColor: step.look.still ? colors.faint : colors.accent }} />
           </View>
         ) : null}
         {status === 'absent' ? (

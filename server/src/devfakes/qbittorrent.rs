@@ -1,16 +1,20 @@
 //! Fake qBittorrent: a sign-in that gives a cookie, its version, its totals and a few
-//! torrents, some well shared, some not, one still coming.
+//! torrents, some well shared, some not, one still coming. It also lists the downloads
+//! of the fake Radarr and Sonarr, as the real one holds theirs.
 //!
 //! It answers as qBittorrent 5 does: 401 to a wrong password, 403 to a read without
 //! the cookie, and a version as plain text.
 
 use axum::{
     Json, Router,
+    extract::State,
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
 use serde_json::{Value, json};
+
+use super::arr::ArrFake;
 
 pub const USER: &str = "dev";
 pub const PASSWORD: &str = "dev";
@@ -18,12 +22,14 @@ pub const VERSION: &str = "v5.3.1";
 const COOKIE: &str = "QBT_SID_8080=dev-session";
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 
-pub(super) fn router() -> Router {
+/// `services` are the fake Radarr and Sonarr whose downloads it holds.
+pub(super) fn router(services: Vec<ArrFake>) -> Router {
     Router::new()
         .route("/api/v2/auth/login", post(sign_in))
         .route("/api/v2/app/version", get(version))
         .route("/api/v2/sync/maindata", get(main_data))
         .route("/api/v2/torrents/info", get(torrents))
+        .with_state(services)
 }
 
 async fn sign_in(body: String) -> Response {
@@ -102,11 +108,11 @@ fn torrent(
     })
 }
 
-async fn torrents(headers: HeaderMap) -> Response {
+async fn torrents(State(services): State<Vec<ArrFake>>, headers: HeaderMap) -> Response {
     if refused(&headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    Json(json!([
+    let mut torrents = vec![
         torrent(
             "Inception.2010.MULTi.1080p.BluRay.x265-DEV",
             "radarr",
@@ -114,7 +120,7 @@ async fn torrents(headers: HeaderMap) -> Response {
             1912,
             8,
             0.12,
-            1.0
+            1.0,
         ),
         torrent(
             "Spirited.Away.2001.MULTi.1080p.BluRay.x264-DEV",
@@ -123,7 +129,7 @@ async fn torrents(headers: HeaderMap) -> Response {
             13,
             6,
             1.84,
-            1.0
+            1.0,
         ),
         torrent(
             "Parasite.2019.MULTi.1080p.WEB.x264-DEV",
@@ -132,7 +138,7 @@ async fn torrents(headers: HeaderMap) -> Response {
             240,
             3,
             0.31,
-            1.0
+            1.0,
         ),
         torrent(
             "Stranger.Things.S01.MULTi.1080p.WEB.x265-DEV",
@@ -141,7 +147,7 @@ async fn torrents(headers: HeaderMap) -> Response {
             19,
             0,
             0.52,
-            1.0
+            1.0,
         ),
         torrent(
             "Game.of.Thrones.S01.MULTi.1080p.BluRay.x265-DEV",
@@ -150,7 +156,7 @@ async fn torrents(headers: HeaderMap) -> Response {
             4,
             9,
             2.6,
-            1.0
+            1.0,
         ),
         // A tracker that said nothing.
         torrent(
@@ -160,7 +166,7 @@ async fn torrents(headers: HeaderMap) -> Response {
             -1,
             -1,
             0.0,
-            1.0
+            1.0,
         ),
         // Still coming: not a shared file yet.
         torrent(
@@ -170,8 +176,9 @@ async fn torrents(headers: HeaderMap) -> Response {
             120,
             40,
             0.0,
-            0.4
+            0.4,
         ),
-    ]))
-    .into_response()
+    ];
+    torrents.extend(services.iter().flat_map(ArrFake::torrents));
+    Json(torrents).into_response()
 }

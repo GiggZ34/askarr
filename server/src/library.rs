@@ -6,7 +6,7 @@
 //! (docs/conception/02-architecture.md, "La frontière qui porte le garde-fou").
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -24,15 +24,22 @@ use crate::{
     connectors::{
         ConnectorError, Service,
         arr::{ArrAddError, ArrClient, ArrKind, LibraryMovie, LibrarySeries, QueueRecord},
+        qbittorrent::{QbittorrentClient, Torrent},
         tmdb::MediaType,
     },
     fiches::FicheSummary,
     http::UserAction,
-    settings::{RadarrSettings, SettingsError, SettingsStore, SonarrSettings, secret_names},
+    settings::{
+        QbittorrentSettings, RadarrSettings, SettingsError, SettingsStore, SonarrSettings, secret_names,
+    },
 };
 
 /// The whole library of a service is read at most this often.
 const SNAPSHOT_TTL: Duration = Duration::from_secs(60);
+/// More often while a title is searched for or downloading: its state moves.
+const ACTIVE_TTL: Duration = Duration::from_secs(15);
+/// What qBittorrent gives as the time left when it cannot tell.
+const UNKNOWN_ETA: i64 = 8_640_000;
 /// A service that did not answer is asked again after this long.
 const FAILURE_TTL: Duration = Duration::from_secs(10);
 const BYTES_PER_GB: i64 = 1_000_000_000;
@@ -63,6 +70,42 @@ impl LibraryStatus {
     }
 }
 
+/// Where a title that is `wanted` or `downloading` is on its way to the library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryStep {
+    /// `wanted`: the service is asking the indexers.
+    Searching,
+    /// `wanted`: the service kept nothing so far, and takes the first release that fits.
+    Waiting,
+    /// The download waits for its turn.
+    Queued,
+    Downloading,
+    /// The download receives from nobody.
+    Stalled,
+    /// Paused in the download client.
+    Paused,
+    /// Downloaded: the service is putting the file in the library.
+    Importing,
+    /// The download failed, or the service cannot put the file in the library.
+    Blocked,
+}
+
+impl LibraryStep {
+    /// Of the downloads of one title, the one that says most about it comes first.
+    fn rank(self) -> u8 {
+        match self {
+            LibraryStep::Downloading => 0,
+            LibraryStep::Importing => 1,
+            LibraryStep::Queued => 2,
+            LibraryStep::Stalled => 3,
+            LibraryStep::Paused => 4,
+            LibraryStep::Blocked => 5,
+            LibraryStep::Searching | LibraryStep::Waiting => 6,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryProgress {
@@ -72,11 +115,19 @@ pub struct LibraryProgress {
     pub episodes_available: Option<i32>,
     /// Series: episodes aired and monitored.
     pub episodes_total: Option<i32>,
+    /// What is being received now. Known with qBittorrent only.
+    pub bytes_per_second: Option<u64>,
+    /// Time left, as qBittorrent estimates it, or else Radarr or Sonarr.
+    pub seconds_left: Option<u64>,
+    /// People the download receives from now. Known with qBittorrent only.
+    pub sources: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct LibraryState {
     pub status: LibraryStatus,
+    /// More precise than `status`, when it is known.
+    pub step: Option<LibraryStep>,
     pub progress: Option<LibraryProgress>,
 }
 
@@ -84,6 +135,7 @@ impl LibraryState {
     fn plain(status: LibraryStatus) -> Self {
         Self {
             status,
+            step: None,
             progress: None,
         }
     }
@@ -239,10 +291,15 @@ pub fn service_for(media_type: MediaType) -> Service {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+/// The downloads of one film or series, taken together.
+#[derive(Debug, Clone, Copy)]
 struct Download {
     size: f64,
     left: f64,
+    step: LibraryStep,
+    bytes_per_second: Option<u64>,
+    seconds_left: Option<u64>,
+    sources: Option<u32>,
 }
 
 impl Download {
@@ -252,6 +309,76 @@ impl Download {
         }
         ((self.size - self.left) / self.size * 100.0).clamp(0.0, 100.0) as u8
     }
+
+    /// Speed, time left and sources are those of a download that is running.
+    fn progress(self, episodes: Option<(i32, i32)>) -> LibraryProgress {
+        let running = self.step == LibraryStep::Downloading;
+        LibraryProgress {
+            percent: Some(self.percent()),
+            episodes_available: episodes.map(|(available, _)| available),
+            episodes_total: episodes.map(|(_, total)| total),
+            bytes_per_second: self.bytes_per_second.filter(|_| running),
+            seconds_left: self.seconds_left.filter(|_| running),
+            sources: self.sources.filter(|_| running),
+        }
+    }
+}
+
+/// Where one download is. The service says what it did with it; the download client,
+/// when it is known, says how the download itself goes.
+fn step_of(record: &QueueRecord, torrent: Option<&Torrent>) -> LibraryStep {
+    let trouble = matches!(
+        record.tracked_download_status.as_deref(),
+        Some("warning" | "error")
+    );
+    match record.tracked_download_state.as_deref() {
+        Some("failed" | "failedPending" | "importBlocked") => return LibraryStep::Blocked,
+        Some("importPending") if trouble => return LibraryStep::Blocked,
+        Some("importPending" | "importing" | "imported") => return LibraryStep::Importing,
+        _ => {}
+    }
+    if let Some(torrent) = torrent {
+        return match torrent.state.as_str() {
+            "pausedDL" | "stoppedDL" => LibraryStep::Paused,
+            "queuedDL" | "metaDL" | "forcedMetaDL" | "allocating" | "checkingDL" | "checkingResumeData" => {
+                LibraryStep::Queued
+            }
+            "stalledDL" if torrent.num_seeds <= 0 => LibraryStep::Stalled,
+            "error" | "missingFiles" => LibraryStep::Blocked,
+            // Complete in the client: the service has still to take it.
+            "uploading" | "stalledUP" | "pausedUP" | "stoppedUP" | "queuedUP" | "forcedUP" | "checkingUP" => {
+                LibraryStep::Importing
+            }
+            _ => LibraryStep::Downloading,
+        };
+    }
+    match record.status.as_deref() {
+        Some("queued" | "delay") => LibraryStep::Queued,
+        Some("paused") => LibraryStep::Paused,
+        Some("completed") => LibraryStep::Importing,
+        Some("failed") => LibraryStep::Blocked,
+        // What the services say of a download that receives from nobody.
+        Some("warning") => LibraryStep::Stalled,
+        _ if trouble => LibraryStep::Stalled,
+        _ => LibraryStep::Downloading,
+    }
+}
+
+/// Seconds in a time such as `00:17:34` or `1.02:03:04`.
+fn seconds_in(time: &str) -> Option<u64> {
+    let (days, clock) = match time.split_once('.') {
+        Some((days, clock)) if clock.contains(':') => (days.parse::<u64>().ok()?, clock),
+        _ => (0, time),
+    };
+    let mut parts = clock.split(':');
+    let hours: u64 = parts.next()?.parse().ok()?;
+    let minutes: u64 = parts.next()?.parse().ok()?;
+    // Seconds may come with a fraction.
+    let seconds: u64 = parts.next()?.split('.').next()?.parse().ok()?;
+    parts
+        .next()
+        .is_none()
+        .then_some(((days * 24 + hours) * 60 + minutes) * 60 + seconds)
 }
 
 /// The library and the download queue of one service, indexed.
@@ -264,18 +391,36 @@ struct Snapshot {
     series_by_tvdb: HashMap<i32, usize>,
     /// By the id of the film or series in the service.
     downloads: HashMap<i32, Download>,
+    /// The films or series the service is asking the indexers for, by their id in it.
+    searching: HashSet<i32>,
 }
 
 impl Snapshot {
-    fn of_radarr(movies: Vec<LibraryMovie>, queue: &[QueueRecord]) -> Self {
+    fn of_radarr(movies: Vec<LibraryMovie>, queue: &[QueueRecord], moving: Moving) -> Self {
         Self {
             movies: movies.into_iter().map(|m| (m.tmdb_id, m)).collect(),
-            downloads: downloads(queue, |record| record.movie_id),
+            downloads: downloads(queue, &moving.torrents, |record| record.movie_id),
+            searching: moving.searching,
             ..Self::default()
         }
     }
 
-    fn of_sonarr(series: Vec<LibrarySeries>, queue: &[QueueRecord]) -> Self {
+    /// Whether a title is searched for or downloading: its state changes by the minute.
+    fn is_active(&self) -> bool {
+        !self.downloads.is_empty() || !self.searching.is_empty()
+    }
+
+    /// The step of a title that has no file and no download.
+    fn wanted_step(&self, id: i32, monitored: bool) -> Option<LibraryStep> {
+        if self.searching.contains(&id) {
+            Some(LibraryStep::Searching)
+        } else {
+            // What is not monitored waits for nothing: the service will not take a release.
+            monitored.then_some(LibraryStep::Waiting)
+        }
+    }
+
+    fn of_sonarr(series: Vec<LibrarySeries>, queue: &[QueueRecord], moving: Moving) -> Self {
         let index = |id: fn(&LibrarySeries) -> i32| {
             series
                 .iter()
@@ -287,7 +432,8 @@ impl Snapshot {
         Self {
             series_by_tmdb: index(|s| s.tmdb_id),
             series_by_tvdb: index(|s| s.tvdb_id),
-            downloads: downloads(queue, |record| record.series_id),
+            downloads: downloads(queue, &moving.torrents, |record| record.series_id),
+            searching: moving.searching,
             series,
             ..Self::default()
         }
@@ -303,13 +449,14 @@ impl Snapshot {
         match self.downloads.get(&movie.id) {
             Some(download) => LibraryState {
                 status: LibraryStatus::Downloading,
-                progress: Some(LibraryProgress {
-                    percent: Some(download.percent()),
-                    episodes_available: None,
-                    episodes_total: None,
-                }),
+                step: Some(download.step),
+                progress: Some(download.progress(None)),
             },
-            None => LibraryState::plain(LibraryStatus::Wanted),
+            None => LibraryState {
+                status: LibraryStatus::Wanted,
+                step: self.wanted_step(movie.id, movie.monitored),
+                progress: None,
+            },
         }
     }
 
@@ -330,12 +477,24 @@ impl Snapshot {
         } else {
             LibraryStatus::Wanted
         };
+        let episodes = Some((files, series.statistics.episode_count));
         LibraryState {
             status,
-            progress: Some(LibraryProgress {
-                percent: download.map(|d| d.percent()),
-                episodes_available: Some(files),
-                episodes_total: Some(series.statistics.episode_count),
+            step: match status {
+                LibraryStatus::Downloading => download.map(|d| d.step),
+                LibraryStatus::Wanted => self.wanted_step(series.id, series.monitored),
+                _ => None,
+            },
+            progress: Some(match download {
+                Some(download) => download.progress(episodes),
+                None => LibraryProgress {
+                    percent: None,
+                    episodes_available: Some(files),
+                    episodes_total: Some(series.statistics.episode_count),
+                    bytes_per_second: None,
+                    seconds_left: None,
+                    sources: None,
+                },
             }),
         }
     }
@@ -385,17 +544,60 @@ fn added_at(raw: Option<&str>) -> Option<DateTime<Utc>> {
     (date.year() > 1970).then_some(date)
 }
 
-/// Sums the downloads of each film or series: a series may download several episodes.
-fn downloads(queue: &[QueueRecord], id: impl Fn(&QueueRecord) -> Option<i32>) -> HashMap<i32, Download> {
+/// Takes together the downloads of each film or series: a series may download several
+/// episodes. `torrents` are those of qBittorrent by their hash in lower case, empty
+/// when it is not set.
+fn downloads(
+    queue: &[QueueRecord],
+    torrents: &HashMap<String, Torrent>,
+    id: impl Fn(&QueueRecord) -> Option<i32>,
+) -> HashMap<i32, Download> {
     let mut downloads: HashMap<i32, Download> = HashMap::new();
+    // A season pack is one torrent listed once per episode: it counts once.
+    let mut counted = HashSet::new();
     for record in queue {
-        if let Some(id) = id(record) {
-            let download = downloads.entry(id).or_default();
-            download.size += record.size;
-            download.left += record.sizeleft;
+        let Some(id) = id(record) else { continue };
+        let hash = record.download_id.as_deref().map(str::to_lowercase);
+        let torrent = hash.as_ref().and_then(|hash| torrents.get(hash));
+        let step = step_of(record, torrent);
+        let first = hash.is_none_or(|hash| counted.insert((id, hash)));
+        let seconds_left = torrent
+            .map(|torrent| torrent.eta)
+            .filter(|eta| (1..UNKNOWN_ETA).contains(eta))
+            .and_then(|eta| u64::try_from(eta).ok())
+            .or_else(|| record.timeleft.as_deref().and_then(seconds_in));
+        let download = downloads.entry(id).or_insert(Download {
+            size: 0.0,
+            left: 0.0,
+            step,
+            bytes_per_second: None,
+            seconds_left: None,
+            sources: None,
+        });
+        download.size += record.size;
+        download.left += record.sizeleft;
+        if step.rank() < download.step.rank() {
+            download.step = step;
+        }
+        if step == LibraryStep::Downloading {
+            download.seconds_left = download.seconds_left.max(seconds_left);
+            if let (Some(torrent), true) = (torrent, first) {
+                let speed = torrent.dlspeed.max(0.0) as u64;
+                download.bytes_per_second = Some(download.bytes_per_second.unwrap_or(0) + speed);
+                let sources = u32::try_from(torrent.num_seeds.max(0)).unwrap_or(u32::MAX);
+                download.sources = download.sources.max(Some(sources));
+            }
         }
     }
     downloads
+}
+
+/// What moves in a service: its searches, and the torrents of its downloads.
+#[derive(Debug, Default)]
+struct Moving {
+    searching: HashSet<i32>,
+    /// By their hash in lower case.
+    torrents: HashMap<String, Torrent>,
 }
 
 /// A snapshot and when it was taken. `None`: the service gave none.
@@ -510,10 +712,10 @@ impl Library {
         // The lock is held while reading, so that concurrent requests share one read.
         let mut slot = slot.lock().await;
         if let Some(current) = slot.as_ref() {
-            let ttl = if current.snapshot.is_some() {
-                SNAPSHOT_TTL
-            } else {
-                FAILURE_TTL
+            let ttl = match &current.snapshot {
+                Some(snapshot) if snapshot.is_active() => ACTIVE_TTL,
+                Some(_) => SNAPSHOT_TTL,
+                None => FAILURE_TTL,
             };
             if current.at.elapsed() < ttl {
                 return current.snapshot.clone();
@@ -541,14 +743,70 @@ impl Library {
         Ok(Some(match kind {
             ArrKind::Radarr => {
                 let (movies, queue) = tokio::try_join!(client.movies(), client.queue())?;
-                Snapshot::of_radarr(movies, &queue)
+                let moving = self.moving(&client, &queue).await;
+                Snapshot::of_radarr(movies, &queue, moving)
             }
             ArrKind::Sonarr => {
                 let (mut series, queue) = tokio::try_join!(client.series(), client.queue())?;
-                self.complete_tmdb_ids(&mut series).await;
-                Snapshot::of_sonarr(series, &queue)
+                let (moving, ()) =
+                    tokio::join!(self.moving(&client, &queue), self.complete_tmdb_ids(&mut series));
+                Snapshot::of_sonarr(series, &queue, moving)
             }
         }))
+    }
+
+    /// What says more than "wanted" or "downloading": the searches the service runs,
+    /// and the torrents of qBittorrent when something downloads. Neither is needed to
+    /// read the library: what cannot be read is left out.
+    async fn moving(&self, client: &ArrClient, queue: &[QueueRecord]) -> Moving {
+        let searching = async {
+            match client.commands().await {
+                Ok(commands) => commands
+                    .iter()
+                    .filter(|command| command.is_running_search())
+                    .flat_map(|command| {
+                        command
+                            .body
+                            .movie_ids
+                            .iter()
+                            .copied()
+                            .chain(command.body.series_id)
+                    })
+                    .collect(),
+                Err(error) => {
+                    tracing::warn!(%error, "could not read the searches of a service");
+                    HashSet::new()
+                }
+            }
+        };
+        let torrents = async {
+            if queue.is_empty() {
+                return HashMap::new();
+            }
+            match self.torrents().await {
+                Ok(torrents) => torrents
+                    .into_iter()
+                    .map(|torrent| (torrent.hash.to_lowercase(), torrent))
+                    .collect(),
+                Err(error) => {
+                    tracing::warn!(%error, "could not read the downloads of qBittorrent");
+                    HashMap::new()
+                }
+            }
+        };
+        let (searching, torrents) = tokio::join!(searching, torrents);
+        Moving { searching, torrents }
+    }
+
+    /// The torrents of qBittorrent. None when it is not set.
+    async fn torrents(&self) -> Result<Vec<Torrent>, ReadError> {
+        let stored = self.settings.load::<QbittorrentSettings>().await?;
+        let password = self.settings.secret(secret_names::QBITTORRENT_PASSWORD).await?;
+        let (Some(url), Some(username), Some(password)) = (stored.url, stored.username, password) else {
+            return Ok(Vec::new());
+        };
+        let client = QbittorrentClient::new(self.http.clone(), &url, &username, &password);
+        Ok(client.torrents().await?)
     }
 
     /// Fills in the TMDB id of the series Sonarr gives none for, all at once. The
@@ -891,6 +1149,7 @@ mod tests {
             series_id,
             size,
             sizeleft,
+            ..QueueRecord::default()
         }
     }
 
@@ -902,7 +1161,7 @@ mod tests {
         matrix.added = Some("2024-05-01T18:30:00Z".into());
         let mut unknown_date = movie(8, 27_205, false);
         unknown_date.added = Some("0001-01-01T00:00:00Z".into());
-        let radarr = Snapshot::of_radarr(vec![matrix, unknown_date], &[]);
+        let radarr = Snapshot::of_radarr(vec![matrix, unknown_date], &[], Moving::default());
         let mut movies: Vec<OwnedTitle> = radarr.owned_movies().collect();
         movies.sort_by_key(|title| title.reference.tmdb_id);
         assert_eq!(movies[0].name, "The Matrix");
@@ -919,6 +1178,7 @@ mod tests {
         let sonarr = Snapshot::of_sonarr(
             vec![series(1, 1396, 81_189, 62, 62), series(2, 0, 76_885, 0, 26)],
             &[],
+            Moving::default(),
         );
         let series: Vec<OwnedTitle> = sonarr.owned_series().collect();
         assert_eq!(series.len(), 1);
@@ -931,6 +1191,7 @@ mod tests {
         let snapshot = Snapshot::of_radarr(
             vec![movie(1, 603, false), movie(2, 604, false), movie(3, 605, true)],
             &[download(Some(2), None, 4000.0, 1000.0)],
+            Moving::default(),
         );
         assert_eq!(snapshot.movie_state(1).status, LibraryStatus::Absent);
         assert_eq!(snapshot.movie_state(603).status, LibraryStatus::Wanted);
@@ -945,6 +1206,7 @@ mod tests {
         let snapshot = Snapshot::of_sonarr(
             vec![series(7, 1396, 81189, 62, 62), series(8, 0, 76885, 0, 26)],
             &[],
+            Moving::default(),
         );
         let available = snapshot.series_state(1396, None);
         assert_eq!(available.status, LibraryStatus::Available);
@@ -969,6 +1231,7 @@ mod tests {
                 download(None, Some(7), 1000.0, 1000.0),
                 download(None, Some(7), 1000.0, 0.0),
             ],
+            Moving::default(),
         );
         let state = snapshot.series_state(1396, None);
         assert_eq!(state.status, LibraryStatus::Downloading);
@@ -977,6 +1240,135 @@ mod tests {
 
     #[test]
     fn a_download_without_a_size_is_at_zero() {
-        assert_eq!(Download::default().percent(), 0);
+        let snapshot = Snapshot::of_radarr(
+            vec![movie(2, 604, false)],
+            &[download(Some(2), None, 0.0, 0.0)],
+            Moving::default(),
+        );
+        assert_eq!(snapshot.movie_state(604).progress.unwrap().percent, Some(0));
+    }
+
+    /// A download as the queue lists it, with its torrent in qBittorrent.
+    fn queued(status: &str, tracked_state: &str, tracked_status: &str) -> QueueRecord {
+        QueueRecord {
+            status: Some(status.into()),
+            tracked_download_state: Some(tracked_state.into()),
+            tracked_download_status: Some(tracked_status.into()),
+            ..download(Some(2), None, 4000.0, 1000.0)
+        }
+    }
+
+    fn torrent(state: &str, sources: i64) -> Torrent {
+        Torrent {
+            state: state.into(),
+            num_seeds: sources,
+            ..Torrent::default()
+        }
+    }
+
+    #[test]
+    fn the_download_client_says_how_a_download_goes() {
+        let going = queued("downloading", "downloading", "ok");
+        let step = |state: &str, sources: i64| step_of(&going, Some(&torrent(state, sources)));
+        assert_eq!(step("downloading", 12), LibraryStep::Downloading);
+        assert_eq!(step("forcedDL", 0), LibraryStep::Downloading);
+        assert_eq!(step("queuedDL", 0), LibraryStep::Queued);
+        assert_eq!(step("metaDL", 0), LibraryStep::Queued);
+        assert_eq!(step("pausedDL", 0), LibraryStep::Paused);
+        assert_eq!(step("stoppedDL", 0), LibraryStep::Paused);
+        assert_eq!(step("stalledDL", 0), LibraryStep::Stalled);
+        // Connected to people who send nothing for now: it is not stuck.
+        assert_eq!(step("stalledDL", 3), LibraryStep::Downloading);
+        assert_eq!(step("missingFiles", 0), LibraryStep::Blocked);
+        // Complete in the client, not yet taken by the service.
+        assert_eq!(step("stalledUP", 0), LibraryStep::Importing);
+    }
+
+    #[test]
+    fn the_service_says_what_it_did_with_a_download() {
+        let done = torrent("stalledUP", 0);
+        let step = |tracked_state: &str, tracked_status: &str| {
+            step_of(&queued("completed", tracked_state, tracked_status), Some(&done))
+        };
+        assert_eq!(step("importPending", "ok"), LibraryStep::Importing);
+        assert_eq!(step("importing", "ok"), LibraryStep::Importing);
+        assert_eq!(step("importPending", "warning"), LibraryStep::Blocked);
+        assert_eq!(step("importBlocked", "warning"), LibraryStep::Blocked);
+        assert_eq!(step("failedPending", "error"), LibraryStep::Blocked);
+    }
+
+    #[test]
+    fn without_a_download_client_the_queue_says_enough() {
+        let step = |status: &str, tracked_status: &str| {
+            step_of(&queued(status, "downloading", tracked_status), None)
+        };
+        assert_eq!(step("downloading", "ok"), LibraryStep::Downloading);
+        assert_eq!(step("queued", "ok"), LibraryStep::Queued);
+        assert_eq!(step("delay", "ok"), LibraryStep::Queued);
+        assert_eq!(step("paused", "ok"), LibraryStep::Paused);
+        assert_eq!(step("completed", "ok"), LibraryStep::Importing);
+        assert_eq!(step("warning", "warning"), LibraryStep::Stalled);
+        assert_eq!(step("failed", "error"), LibraryStep::Blocked);
+    }
+
+    #[test]
+    fn a_time_left_is_read_in_seconds() {
+        assert_eq!(seconds_in("00:17:34"), Some(1054));
+        assert_eq!(seconds_in("1.02:03:04"), Some(93_784));
+        assert_eq!(seconds_in("00:00:07.5000000"), Some(7));
+        assert_eq!(seconds_in("soon"), None);
+    }
+
+    #[test]
+    fn a_wanted_film_is_searched_for_or_waits() {
+        let mut unmonitored = movie(3, 605, false);
+        unmonitored.monitored = false;
+        let mut searched = movie(1, 603, false);
+        searched.monitored = true;
+        let mut waiting = movie(2, 604, false);
+        waiting.monitored = true;
+        let snapshot = Snapshot::of_radarr(
+            vec![searched, waiting, unmonitored],
+            &[],
+            Moving {
+                searching: HashSet::from([1]),
+                torrents: HashMap::new(),
+            },
+        );
+        assert_eq!(snapshot.movie_state(603).step, Some(LibraryStep::Searching));
+        assert_eq!(snapshot.movie_state(604).step, Some(LibraryStep::Waiting));
+        // Radarr takes nothing by itself for a film it does not monitor.
+        assert_eq!(snapshot.movie_state(605).step, None);
+    }
+
+    #[test]
+    fn a_season_pack_counts_once_and_the_running_download_speaks_for_the_series() {
+        let episode = |hash: &str| QueueRecord {
+            download_id: Some(hash.to_uppercase()),
+            ..download(None, Some(7), 1000.0, 500.0)
+        };
+        let running = Torrent {
+            dlspeed: 2_000_000.0,
+            eta: 300,
+            ..torrent("downloading", 9)
+        };
+        let paused = torrent("pausedDL", 0);
+        let mut monitored = series(7, 1396, 81189, 0, 7);
+        monitored.monitored = true;
+        let snapshot = Snapshot::of_sonarr(
+            vec![monitored],
+            &[episode("aa"), episode("aa"), episode("bb")],
+            Moving {
+                searching: HashSet::new(),
+                torrents: HashMap::from([("aa".to_owned(), running), ("bb".to_owned(), paused)]),
+            },
+        );
+        let state = snapshot.series_state(1396, None);
+        assert_eq!(state.step, Some(LibraryStep::Downloading));
+        let progress = state.progress.unwrap();
+        assert_eq!(progress.bytes_per_second, Some(2_000_000));
+        assert_eq!(progress.seconds_left, Some(300));
+        assert_eq!(progress.sources, Some(9));
+        assert_eq!(progress.episodes_total, Some(7));
     }
 }

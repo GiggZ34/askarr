@@ -69,7 +69,11 @@ Un second téléphone ou une tablette s'appaire de la même façon, avec un nouv
    phrases liée à la demande et aux goûts, et un état :
    - **absent** : bouton « Ajouter » ;
    - **déjà disponible** : mention, sans bouton ;
-   - **en cours de téléchargement** ou **attendu** : mention, sans bouton.
+   - **en cours de téléchargement** ou **attendu** : mention, sans bouton. La mention
+     dit où en est le titre : recherche en cours, aucune version retenue, en file,
+     téléchargement, bloqué, en pause, rangement en cours, à vérifier. La fiche du
+     titre ajoute la vitesse, le temps restant et les sources quand qBittorrent est
+     réglé.
 4. « Ajouter » ouvre une confirmation qui rappelle ce qui va se passer : service visé,
    profil de qualité, dossier, espace libre, et pour une série « première saison
    seulement ». L'utilisateur confirme.

@@ -24,6 +24,11 @@ use super::{
 use crate::connectors::tmdb::MediaType;
 
 const BYTES_PER_GB: i64 = 1_000_000_000;
+/// What a fake torrent that downloads reports: bytes per second, seconds left, and
+/// how many people it receives from.
+const TORRENT_SPEED: i64 = 12 * 1024 * 1024;
+const TORRENT_SECONDS_LEFT: i64 = 480;
+const TORRENT_SOURCES: i64 = 24;
 /// Added to the TMDB id of a film to make the id of its namesake.
 const NAMESAKE_OFFSET: i32 = 1_000_000;
 /// Size given to every download of the queue.
@@ -56,9 +61,56 @@ struct Item {
     series_type: String,
     /// Series: episodes Sonarr monitors, i.e. those of the first season after an addition.
     episodes_monitored: i32,
+    /// The service is asking the indexers for it.
+    searching: bool,
+    /// Its download as the queue lists it: `status`, `trackedDownloadState` and
+    /// `trackedDownloadStatus`.
+    queued_as: (String, String, String),
+    /// Its torrent in qBittorrent: its state, and how many people it receives from.
+    torrent: (String, i64),
 }
 
 impl Item {
+    /// A title just added is searched for until its simulated download starts.
+    fn is_searched(&self) -> bool {
+        self.searching || (self.simulated && self.stage() == Stage::Wanted)
+    }
+
+    /// The hash of its torrent, in lower case.
+    fn hash(&self) -> String {
+        let kind = match self.title.media_type {
+            MediaType::Movie => 'a',
+            MediaType::Tv => 'b',
+        };
+        format!("{kind}{:039x}", self.id)
+    }
+
+    /// Its download as qBittorrent lists it, when it has one.
+    fn torrent(&self) -> Option<Value> {
+        let Stage::Downloading(percent) = self.stage() else {
+            return None;
+        };
+        let (state, sources) = &self.torrent;
+        let running = state == "downloading";
+        Some(json!({
+            "hash": self.hash(),
+            "name": format!("{}.{}.MULTi.1080p-FAKE", self.title.original_title.replace(' ', "."), self.title.year),
+            "category": if self.title.media_type == MediaType::Movie { "radarr" } else { "tv-sonarr" },
+            "size": DOWNLOAD_BYTES,
+            "progress": f64::from(percent) / 100.0,
+            "num_complete": 120,
+            "num_incomplete": 4,
+            "num_seeds": sources,
+            "num_leechs": 0,
+            "ratio": 0.0,
+            "uploaded": 0.0,
+            "downloaded": DOWNLOAD_BYTES * f64::from(percent) / 100.0,
+            "state": state,
+            "dlspeed": if running { TORRENT_SPEED } else { 0 },
+            "eta": if running { TORRENT_SECONDS_LEFT } else { 8_640_000 },
+        }))
+    }
+
     fn stage(&self) -> Stage {
         if !self.simulated {
             return self.stage;
@@ -183,6 +235,9 @@ impl ArrState {
             } else {
                 title.first_season_episodes()
             },
+            searching: false,
+            queued_as: ("downloading".into(), "downloading".into(), "ok".into()),
+            torrent: ("downloading".into(), TORRENT_SOURCES),
         });
         id
     }
@@ -281,6 +336,40 @@ impl ArrFake {
         self.set_stage(tmdb_id, Stage::Available);
     }
 
+    /// From now on the service is asking the indexers for this title, or no longer.
+    pub fn set_searching(&self, tmdb_id: i32, searching: bool) {
+        for item in &mut self.state().items {
+            if item.title.tmdb_id == tmdb_id {
+                item.searching = searching;
+            }
+        }
+    }
+
+    /// How the queue lists the download of a title: its `status`, its
+    /// `trackedDownloadState` and its `trackedDownloadStatus`.
+    pub fn set_queued_as(&self, tmdb_id: i32, status: &str, tracked_state: &str, tracked_status: &str) {
+        for item in &mut self.state().items {
+            if item.title.tmdb_id == tmdb_id {
+                item.queued_as = (status.into(), tracked_state.into(), tracked_status.into());
+            }
+        }
+    }
+
+    /// How qBittorrent lists the torrent of a title: its state, and how many people it
+    /// receives from.
+    pub fn set_torrent(&self, tmdb_id: i32, state: &str, sources: i64) {
+        for item in &mut self.state().items {
+            if item.title.tmdb_id == tmdb_id {
+                item.torrent = (state.into(), sources);
+            }
+        }
+    }
+
+    /// The downloads of the service as qBittorrent lists them.
+    pub(super) fn torrents(&self) -> Vec<Value> {
+        self.state().items.iter().filter_map(Item::torrent).collect()
+    }
+
     fn set_stage(&self, tmdb_id: i32, stage: Stage) {
         for item in &mut self.state().items {
             if item.title.tmdb_id == tmdb_id {
@@ -366,7 +455,8 @@ pub(super) fn router(fake: ArrFake) -> Router {
         .route("/api/v3/system/status", get(status))
         .route("/api/v3/qualityprofile", get(quality_profiles))
         .route("/api/v3/rootfolder", get(root_folders))
-        .route("/api/v3/queue", get(queue));
+        .route("/api/v3/queue", get(queue))
+        .route("/api/v3/command", get(commands));
     let router = match media_type {
         MediaType::Movie => router
             .route("/api/v3/movie", get(list).post(add))
@@ -606,13 +696,50 @@ async fn queue(State(fake): State<ArrFake>, headers: HeaderMap) -> Response {
                 owner: item.id,
                 "size": DOWNLOAD_BYTES,
                 "sizeleft": DOWNLOAD_BYTES * f64::from(100 - percent) / 100.0,
-                "status": "downloading",
+                "status": item.queued_as.0,
+                "trackedDownloadState": item.queued_as.1,
+                "trackedDownloadStatus": item.queued_as.2,
+                "downloadId": item.hash().to_uppercase(),
+                "timeleft": "00:20:00",
+                "protocol": "torrent",
             })),
             _ => None,
         })
         .collect();
     let total = records.len();
     Json(json!({ "page": 1, "pageSize": 1000, "totalRecords": total, "records": records })).into_response()
+}
+
+/// `GET /command`: a housekeeping command that ended, and the search of each title the
+/// service is asking the indexers for.
+async fn commands(State(fake): State<ArrFake>, headers: HeaderMap) -> Response {
+    let state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    let mut commands = vec![json!({
+        "id": 1,
+        "name": "RssSync",
+        "status": "completed",
+        "body": { "name": "RssSync", "trigger": "scheduled" },
+    })];
+    for item in state.items.iter().filter(|item| item.is_searched()) {
+        commands.push(match state.media_type {
+            MediaType::Movie => json!({
+                "id": 100 + item.id,
+                "name": "MoviesSearch",
+                "status": "started",
+                "body": { "name": "MoviesSearch", "movieIds": [item.id] },
+            }),
+            MediaType::Tv => json!({
+                "id": 100 + item.id,
+                "name": "MissingEpisodeSearch",
+                "status": "started",
+                "body": { "name": "MissingEpisodeSearch", "seriesId": item.id, "monitored": true },
+            }),
+        });
+    }
+    Json(commands).into_response()
 }
 
 /// `GET /movie` and `GET /series`, whole or narrowed by `tmdbId` or `tvdbId`.

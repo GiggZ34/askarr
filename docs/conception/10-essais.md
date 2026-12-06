@@ -578,3 +578,17 @@ section 3).
 
 Non essayé sur une vraie installation : l'ajout par Askarr d'un film qui a un homonyme,
 et le retrait du film quand aucune version n'est identifiée.
+
+## « Attendu » qui ne dit rien
+
+Le 2026-12-06, sur l'installation de test, un anime de 170 épisodes surveillés restait
+« Attendu » une heure après son ajout. Ce qui a été constaté :
+
+- Sa file de téléchargement était vide et il n'avait aucun fichier : l'état était juste.
+- Sonarr le cherchait encore, épisode par épisode : sa commande `MissingEpisodeSearch`
+  en était au 59ᵉ épisode, sans rien avoir retenu.
+
+Depuis, l'état dit l'étape : recherche en cours, aucune version retenue, puis celles du
+téléchargement ([06-connecteurs.md](06-connecteurs.md), section 5).
+
+Non essayé sur une vraie installation : les étapes d'un téléchargement en cours.

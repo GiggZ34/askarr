@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon, ratingIcon } from '@/components/icons';
+import { useStepLine, useToneColor } from '@/features/titles/library-state';
 import { fonts, radius, useColors } from '@/theme';
 
 import type { ShelfItem } from './shelf';
@@ -19,22 +20,17 @@ export function ShelfTile({ item, width, onOpen }: { item: ShelfItem; width: num
   const { t } = useTranslation();
   const colors = useColors();
   const tv = item.mediaType === 'tv';
-  const status = item.library?.status;
   const percent = item.library?.progress?.percent;
   const year = item.year ? ` · ${item.year}` : '';
+  // On its way to the library: its step comes before what the person thinks of it.
+  const step = useStepLine(item.library);
+  const stepColor = useToneColor(step?.look.tone ?? 'accent');
 
   let line;
-  if (status === 'downloading') {
+  if (step) {
     line = (
-      <Text numberOfLines={1} style={[styles.line, { color: colors.accentText }]}>
-        {percent == null ? t('library.downloading') : t('library.downloadingPercent', { percent })}
-        <Text style={{ color: colors.muted }}>{year}</Text>
-      </Text>
-    );
-  } else if (status === 'wanted') {
-    line = (
-      <Text numberOfLines={1} style={[styles.line, { color: colors.warning }]}>
-        {t('library.wanted')}
+      <Text numberOfLines={1} style={[styles.line, { color: stepColor }]}>
+        {step.text}
         <Text style={{ color: colors.muted }}>{year}</Text>
       </Text>
     );
@@ -86,9 +82,9 @@ export function ShelfTile({ item, width, onOpen }: { item: ShelfItem; width: num
             {t('shelf.inProgress')}
           </Text>
         ) : null}
-        {status === 'downloading' && percent != null ? (
+        {step?.look.bar && percent != null ? (
           <View style={[styles.bar, { backgroundColor: colors.divider }]}>
-            <View style={{ width: `${percent}%`, height: 5, backgroundColor: colors.accent }} />
+            <View style={{ width: `${percent}%`, height: 5, backgroundColor: step.look.still ? colors.faint : colors.accent }} />
           </View>
         ) : null}
       </View>

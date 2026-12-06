@@ -282,6 +282,7 @@ mod tests {
             added_at: added.map(|date| date.parse().expect("date")),
             state: LibraryState {
                 status: LibraryStatus::Available,
+                step: None,
                 progress: None,
             },
         }
