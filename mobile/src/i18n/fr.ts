@@ -450,6 +450,8 @@ export const fr = {
     },
     stepDetail: {
       searching: '{{service}} interroge vos indexeurs.',
+      searchingAt: "{{service}} interroge vos indexeurs : épisode {{episode}}. Rien de retenu pour l'instant.",
+      searchingAtOf: "{{service}} interroge vos indexeurs : épisode {{episode}} sur {{episodes}}. Rien de retenu pour l'instant.",
       waiting: '{{service}} prendra la première qui convient.',
       queued: 'Le téléchargement va démarrer.',
       stalled: 'Aucune source connectée.',

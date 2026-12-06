@@ -63,6 +63,8 @@ struct Item {
     episodes_monitored: i32,
     /// The service is asking the indexers for it.
     searching: bool,
+    /// Series: the episode of the first season the search is at.
+    searching_at: i32,
     /// Its download as the queue lists it: `status`, `trackedDownloadState` and
     /// `trackedDownloadStatus`.
     queued_as: (String, String, String),
@@ -161,6 +163,16 @@ impl Item {
                         "episodeCount": self.episodes_monitored,
                         "totalEpisodeCount": self.title.episodes,
                     },
+                    // The first season alone is monitored after an addition.
+                    "seasons": [{
+                        "seasonNumber": 1,
+                        "monitored": true,
+                        "statistics": {
+                            "episodeFileCount": files.min(self.title.first_season_episodes()),
+                            "episodeCount": self.title.first_season_episodes(),
+                            "totalEpisodeCount": self.title.first_season_episodes(),
+                        },
+                    }],
                 })
             }
         }
@@ -236,6 +248,7 @@ impl ArrState {
                 title.first_season_episodes()
             },
             searching: false,
+            searching_at: 3,
             queued_as: ("downloading".into(), "downloading".into(), "ok".into()),
             torrent: ("downloading".into(), TORRENT_SOURCES),
         });
@@ -341,6 +354,17 @@ impl ArrFake {
         for item in &mut self.state().items {
             if item.title.tmdb_id == tmdb_id {
                 item.searching = searching;
+            }
+        }
+    }
+
+    /// From now on Sonarr is asking the indexers for this episode of the first season
+    /// of the series.
+    pub fn set_searching_at(&self, tmdb_id: i32, episode: i32) {
+        for item in &mut self.state().items {
+            if item.title.tmdb_id == tmdb_id {
+                item.searching = true;
+                item.searching_at = episode;
             }
         }
     }
@@ -730,12 +754,17 @@ async fn commands(State(fake): State<ArrFake>, headers: HeaderMap) -> Response {
                 "name": "MoviesSearch",
                 "status": "started",
                 "body": { "name": "MoviesSearch", "movieIds": [item.id] },
+                "message": format!("Searching indexers for [{} ({})]. 4 active indexers", item.title.original_title, item.title.year),
             }),
             MediaType::Tv => json!({
                 "id": 100 + item.id,
                 "name": "MissingEpisodeSearch",
                 "status": "started",
                 "body": { "name": "MissingEpisodeSearch", "seriesId": item.id, "monitored": true },
+                "message": format!(
+                    "Searching indexers for [{} : S01E{:02} ({})]. 4 active indexers",
+                    item.title.original_title, item.searching_at, item.searching_at
+                ),
             }),
         });
     }

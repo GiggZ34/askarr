@@ -3855,6 +3855,22 @@
             "description": "Share of the download already received, from 0 to 100.",
             "minimum": 0
           },
+          "searchEpisode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Series being searched for: the episode Sonarr is asking the indexers for now."
+          },
+          "searchEpisodes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "And how many episodes of that season it looks for."
+          },
           "secondsLeft": {
             "type": [
               "integer",

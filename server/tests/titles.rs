@@ -386,7 +386,9 @@ async fn a_film_is_added_then_wanted_downloading_and_available() {
                 "episodesTotal": null,
                 "bytesPerSecond": 12 * 1024 * 1024,
                 "secondsLeft": 480,
-                "sources": 24
+                "sources": 24,
+                "searchEpisode": null,
+                "searchEpisodes": null
             }
         })
     );
@@ -440,7 +442,9 @@ async fn a_series_is_added_with_its_first_season_and_an_anime_as_anime() {
                 "episodesTotal": 9,
                 "bytesPerSecond": null,
                 "secondsLeft": null,
-                "sources": null
+                "sources": null,
+                "searchEpisode": null,
+                "searchEpisodes": null
             }
         })
     );

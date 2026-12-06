@@ -452,6 +452,8 @@ export const en: Translations = {
     },
     stepDetail: {
       searching: '{{service}} is asking your indexers.',
+      searchingAt: '{{service}} is asking your indexers: episode {{episode}}. Nothing kept yet.',
+      searchingAtOf: '{{service}} is asking your indexers: episode {{episode}} of {{episodes}}. Nothing kept yet.',
       waiting: '{{service}} will take the first release that fits.',
       queued: 'The download is about to start.',
       stalled: 'No source connected.',

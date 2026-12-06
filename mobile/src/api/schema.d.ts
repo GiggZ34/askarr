@@ -1189,6 +1189,16 @@ export interface components {
              */
             percent?: number | null;
             /**
+             * Format: int32
+             * @description Series being searched for: the episode Sonarr is asking the indexers for now.
+             */
+            searchEpisode?: number | null;
+            /**
+             * Format: int32
+             * @description And how many episodes of that season it looks for.
+             */
+            searchEpisodes?: number | null;
+            /**
              * Format: int64
              * @description Time left, as qBittorrent estimates it, or else Radarr or Sonarr.
              */

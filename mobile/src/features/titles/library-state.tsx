@@ -146,6 +146,11 @@ export function LibraryCard({
   const look = stepLook(title.library);
   const stepColor = useToneColor(look?.tone ?? 'accent');
   const facts = useDownloadFacts(progress);
+  // A series is searched one episode after the other: where the search is at.
+  const searchedAt =
+    title.library.step === 'searching' && progress?.searchEpisode != null
+      ? { episode: progress.searchEpisode, episodes: progress.searchEpisodes }
+      : null;
 
   let content;
   switch (status) {
@@ -180,7 +185,16 @@ export function LibraryCard({
             <View style={[styles.ring, styles.large, { borderColor: stepColor }]} />
             <Text style={[styles.status, { color: stepColor }]}>{t(look.label)}</Text>
           </View>
-          {detail(look.detail ? t(look.detail, { service }) : null)}
+          {detail(
+            searchedAt
+              ? t(searchedAt.episodes == null ? 'library.stepDetail.searchingAt' : 'library.stepDetail.searchingAtOf', {
+                  service,
+                  ...searchedAt,
+                })
+              : look.detail
+                ? t(look.detail, { service })
+                : null,
+          )}
           {status === 'downloading' ? detail(episodes) : null}
         </>
       );

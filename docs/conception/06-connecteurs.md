@@ -185,6 +185,13 @@ passer par le cache.
 | `queued`, `downloading`, `stalled`, `paused` | l'état du torrent dans qBittorrent, trouvé par le `downloadId` de la file (son empreinte) : `queuedDL`, `metaDL`… ; `downloading` ; `stalledDL` sans source connectée ; `pausedDL` ou `stoppedDL`. Un torrent complet que le service n'a pas encore pris donne `importing` |
 | les mêmes, sans qBittorrent | le `status` de la file : `queued` ou `delay` ; `downloading` ; `warning` ; `paused` ; `completed` donne `importing`, `failed` donne `blocked` |
 
+Pour une série, Sonarr cherche un épisode après l'autre et ne dit où il en est que dans
+le `message` de sa commande : `Searching indexers for [Black Clover : S01E106 (106)]. 4
+active indexers`. Askarr y lit la saison et l'épisode, et donne avec eux le nombre
+d'épisodes suivis de cette saison (`seasons[].statistics.episodeCount`). C'est une
+phrase de Sonarr, pas un champ : si elle change, l'étape reste `searching` sans
+l'épisode. **[Vérifié]** le 2026-12-06.
+
 Pour un téléchargement en cours, qBittorrent donne aussi la vitesse (`dlspeed`), le temps
 restant (`eta`, 8640000 quand il ne sait pas) et les sources connectées (`num_seeds`).
 Sans lui, le temps restant est le `timeleft` de la file. Une série qui télécharge

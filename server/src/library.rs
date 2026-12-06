@@ -121,6 +121,10 @@ pub struct LibraryProgress {
     pub seconds_left: Option<u64>,
     /// People the download receives from now. Known with qBittorrent only.
     pub sources: Option<u32>,
+    /// Series being searched for: the episode Sonarr is asking the indexers for now.
+    pub search_episode: Option<i32>,
+    /// And how many episodes of that season it looks for.
+    pub search_episodes: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -320,6 +324,8 @@ impl Download {
             bytes_per_second: self.bytes_per_second.filter(|_| running),
             seconds_left: self.seconds_left.filter(|_| running),
             sources: self.sources.filter(|_| running),
+            search_episode: None,
+            search_episodes: None,
         }
     }
 }
@@ -391,8 +397,9 @@ struct Snapshot {
     series_by_tvdb: HashMap<i32, usize>,
     /// By the id of the film or series in the service.
     downloads: HashMap<i32, Download>,
-    /// The films or series the service is asking the indexers for, by their id in it.
-    searching: HashSet<i32>,
+    /// The films or series the service is asking the indexers for, by their id in it,
+    /// with the season and the episode it is at when it says so.
+    searching: HashMap<i32, Option<(i32, i32)>>,
 }
 
 impl Snapshot {
@@ -412,7 +419,7 @@ impl Snapshot {
 
     /// The step of a title that has no file and no download.
     fn wanted_step(&self, id: i32, monitored: bool) -> Option<LibraryStep> {
-        if self.searching.contains(&id) {
+        if self.searching.contains_key(&id) {
             Some(LibraryStep::Searching)
         } else {
             // What is not monitored waits for nothing: the service will not take a release.
@@ -478,6 +485,12 @@ impl Snapshot {
             LibraryStatus::Wanted
         };
         let episodes = Some((files, series.statistics.episode_count));
+        let searched = self
+            .searching
+            .get(&series.id)
+            .copied()
+            .flatten()
+            .filter(|_| status == LibraryStatus::Wanted);
         LibraryState {
             status,
             step: match status {
@@ -494,6 +507,16 @@ impl Snapshot {
                     bytes_per_second: None,
                     seconds_left: None,
                     sources: None,
+                    search_episode: searched.map(|(_, episode)| episode),
+                    search_episodes: searched.and_then(|(season, episode)| {
+                        series
+                            .seasons
+                            .iter()
+                            .find(|s| s.season_number == season)
+                            .map(|s| s.statistics.episode_count)
+                            // A count that the episode passes would say "106 of 100".
+                            .filter(|count| *count >= episode)
+                    }),
                 },
             }),
         }
@@ -595,7 +618,8 @@ fn downloads(
 /// What moves in a service: its searches, and the torrents of its downloads.
 #[derive(Debug, Default)]
 struct Moving {
-    searching: HashSet<i32>,
+    /// By the id of the film or series, with the season and the episode searched now.
+    searching: HashMap<i32, Option<(i32, i32)>>,
     /// By their hash in lower case.
     torrents: HashMap<String, Torrent>,
 }
@@ -765,17 +789,19 @@ impl Library {
                     .iter()
                     .filter(|command| command.is_running_search())
                     .flat_map(|command| {
+                        let at = command.episode_searched();
                         command
                             .body
                             .movie_ids
                             .iter()
                             .copied()
                             .chain(command.body.series_id)
+                            .map(move |id| (id, at))
                     })
                     .collect(),
                 Err(error) => {
                     tracing::warn!(%error, "could not read the searches of a service");
-                    HashSet::new()
+                    HashMap::new()
                 }
             }
         };
@@ -1331,7 +1357,7 @@ mod tests {
             vec![searched, waiting, unmonitored],
             &[],
             Moving {
-                searching: HashSet::from([1]),
+                searching: HashMap::from([(1, None)]),
                 torrents: HashMap::new(),
             },
         );
@@ -1359,7 +1385,7 @@ mod tests {
             vec![monitored],
             &[episode("aa"), episode("aa"), episode("bb")],
             Moving {
-                searching: HashSet::new(),
+                searching: HashMap::new(),
                 torrents: HashMap::from([("aa".to_owned(), running), ("bb".to_owned(), paused)]),
             },
         );
