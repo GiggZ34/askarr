@@ -19,7 +19,7 @@ use crate::{
     app::AppState,
     auth::NewDevice,
     error::{ApiError, ApiResult, ErrorBody},
-    profiles::{self, Profile},
+    profiles::{self, Person, Profile},
 };
 
 /// The device making the request and the profile it belongs to.
@@ -65,6 +65,11 @@ pub struct ProfileList {
     pub items: Vec<ProfileEntry>,
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PeopleList {
+    pub items: Vec<Person>,
+}
+
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProfileChange {
@@ -84,6 +89,20 @@ pub async fn me(CurrentDevice(device): CurrentDevice, CurrentProfile(profile): C
         device: Device::from_model(device, Some(&current), &profile.name),
         profile,
     })
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/people", tag = "pairing",
+    description = "The other people of the household, by name: those a conversation can be shared with by mentioning them. Removed profiles are left out. For every profile.",
+    responses((status = 200, body = PeopleList), (status = 401, body = ErrorBody))
+)]
+pub async fn people(
+    State(state): State<AppState>,
+    CurrentProfile(profile): CurrentProfile,
+) -> ApiResult<Json<PeopleList>> {
+    Ok(Json(PeopleList {
+        items: state.profiles.others(&profile.id).await?,
+    }))
 }
 
 #[utoipa::path(

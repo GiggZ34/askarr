@@ -134,7 +134,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Sends a message. The answer is a stream of server-sent events: `message.started`, `text.delta`, `tool.started`, `tool.finished`, `proposals`, then `message.completed` or `message.failed`. The turn goes on if the connection drops: read the conversation again to get its result. In a review interview, `message.started` says with `reviewDraft` whether the answer is a question or the review itself. */
+        /** @description Sends a message, as the person who opened the conversation or as someone invited to it. The answer is a stream of server-sent events: `message.started`, `text.delta`, `tool.started`, `tool.finished`, `proposals`, then `message.completed` or `message.failed`. The turn goes on if the connection drops: read the conversation again to get its result. In a review interview, `message.started` says with `reviewDraft` whether the answer is a question or the review itself. `mentions` invites other profiles: only the person who opened the conversation invites, at most five people. Someone invited writes on the provider the conversation was opened with, a subscription included. */
         post: operations["send_message"];
         delete?: never;
         options?: never;
@@ -342,6 +342,23 @@ export interface paths {
         put?: never;
         /** @description Creates a code to pair another device of the owner. Valid 10 minutes, once. Owner only. */
         post: operations["create_code"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The other people of the household, by name: those a conversation can be shared with by mentioning them. Removed profiles are left out. For every profile. */
+        get: operations["people"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -864,6 +881,13 @@ export interface components {
             id: string;
             kind: components["schemas"]["ConversationKind"];
             model: string;
+            /**
+             * @description The person who opened the conversation: the only one who invites others to it
+             *     and who can delete it.
+             */
+            openedBy: components["schemas"]["Person"];
+            /** @description The people invited to it. They read it and write in it. */
+            participants: components["schemas"]["Person"][];
             /** @description `claude` or `openai`. */
             provider: string;
             /**
@@ -1178,6 +1202,7 @@ export interface components {
          */
         MediaType: "movie" | "tv";
         Message: {
+            author?: components["schemas"]["Person"] | null;
             /** Format: date-time */
             createdAt: string;
             /** @description Set when the status is `error` or `cancelled`, e.g. `provider_rate_limited`. */
@@ -1224,6 +1249,12 @@ export interface components {
             provider?: components["schemas"]["ProviderId"] | null;
         };
         NewMessage: {
+            /**
+             * @description Ids of the profiles this message invites to the conversation, as the person
+             *     who opened it mentioned them. They then find it in their history, read it and
+             *     write in it, and the agent looks for what suits everyone.
+             */
+            mentions?: string[];
             text: string;
         };
         /** @description How OpenAI is reached, through the Codex program. */
@@ -1298,6 +1329,15 @@ export interface components {
             server: components["schemas"]["PairedServer"];
             /** @description Device token. Returned once; store it in the system keychain. */
             token: string;
+        };
+        PeopleList: {
+            items: components["schemas"]["Person"][];
+        };
+        /** @description Someone of the household, as the others name them. */
+        Person: {
+            id: string;
+            /** @description The name of the Jellyfin account. Empty: an owner who linked none. */
+            name: string;
         };
         /** @enum {string} */
         Platform: "ios" | "android";
@@ -2800,6 +2840,33 @@ export interface operations {
             };
             /** @description `owner_only` */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    people: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleList"];
+                };
+            };
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

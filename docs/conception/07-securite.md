@@ -162,6 +162,15 @@ Règles qu'Askarr s'impose en conséquence :
    un profil que le propriétaire déclare comme le sien, puisque c'est encore lui qui
    demande. Seul le propriétaire fait cette déclaration, et l'écran rappelle qu'elle
    ne vaut pas pour une autre personne.
+
+   **Écart assumé, discussion partagée** **[Décidé]** le 2026-12-06 : une personne
+   invitée dans une discussion y écrit avec le fournisseur de la discussion, donc avec
+   l'abonnement du propriétaire s'il l'a ouverte ainsi. Le propriétaire le décide en
+   invitant, discussion par discussion ; un membre ne peut ni ouvrir une discussion sur
+   l'abonnement, ni inviter dans celle d'un autre. Les conditions des fournisseurs
+   réservent l'abonnement à son titulaire : ce partage engage le compte du
+   propriétaire, et le README le dit. Avec un fournisseur payé à l'usage, la question
+   ne se pose pas.
 5. **Nom et logo** : l'interface écrit « Claude » ; elle n'utilise ni le nom
    « Claude Code » comme nom de fonction, ni les logos d'Anthropic.
 

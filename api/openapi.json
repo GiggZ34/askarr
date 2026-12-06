@@ -405,7 +405,7 @@
         "tags": [
           "conversations"
         ],
-        "description": "Sends a message. The answer is a stream of server-sent events: `message.started`, `text.delta`, `tool.started`, `tool.finished`, `proposals`, then `message.completed` or `message.failed`. The turn goes on if the connection drops: read the conversation again to get its result. In a review interview, `message.started` says with `reviewDraft` whether the answer is a question or the review itself.",
+        "description": "Sends a message, as the person who opened the conversation or as someone invited to it. The answer is a stream of server-sent events: `message.started`, `text.delta`, `tool.started`, `tool.finished`, `proposals`, then `message.completed` or `message.failed`. The turn goes on if the connection drops: read the conversation again to get its result. In a review interview, `message.started` says with `reviewDraft` whether the answer is a question or the review itself. `mentions` invites other profiles: only the person who opened the conversation invites, at most five people. Someone invited writes on the provider the conversation was opened with, a subscription included.",
         "operationId": "send_message",
         "parameters": [
           {
@@ -1220,6 +1220,35 @@
           },
           "403": {
             "description": "`owner_only`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/people": {
+      "get": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "The other people of the household, by name: those a conversation can be shared with by mentioning them. Removed profiles are left out. For every profile.",
+        "operationId": "people",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleList"
+                }
+              }
+            }
+          },
+          "401": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3022,6 +3051,8 @@
           "title",
           "provider",
           "model",
+          "openedBy",
+          "participants",
           "createdAt",
           "updatedAt"
         ],
@@ -3038,6 +3069,17 @@
           },
           "model": {
             "type": "string"
+          },
+          "openedBy": {
+            "$ref": "#/components/schemas/Person",
+            "description": "The person who opened the conversation: the only one who invites others to it\nand who can delete it."
+          },
+          "participants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            },
+            "description": "The people invited to it. They read it and write in it."
           },
           "provider": {
             "type": "string",
@@ -3844,6 +3886,17 @@
           "proposals"
         ],
         "properties": {
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Person",
+                "description": "Who wrote a message of a person. Absent for an answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -3989,6 +4042,13 @@
           "text"
         ],
         "properties": {
+          "mentions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of the profiles this message invites to the conversation, as the person\nwho opened it mentioned them. They then find it in their history, read it and\nwrite in it, and the agent looks for what suits everyone."
+          },
           "text": {
             "type": "string"
           }
@@ -4161,6 +4221,37 @@
           "token": {
             "type": "string",
             "description": "Device token. Returned once; store it in the system keychain."
+          }
+        }
+      },
+      "PeopleList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            }
+          }
+        }
+      },
+      "Person": {
+        "type": "object",
+        "description": "Someone of the household, as the others name them.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the Jellyfin account. Empty: an owner who linked none."
           }
         }
       },

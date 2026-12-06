@@ -80,6 +80,14 @@ impl From<profile::Model> for Profile {
     }
 }
 
+/// Someone of the household, as the others name them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct Person {
+    pub id: String,
+    /// The name of the Jellyfin account. Empty: an owner who linked none.
+    pub name: String,
+}
+
 /// A member whose watch history can be imported.
 #[derive(Debug, Clone)]
 pub struct LinkedMember {
@@ -133,6 +141,26 @@ impl Profiles {
             .collect();
         profiles.sort_by_key(|profile| !profile.is_owner());
         Ok(profiles)
+    }
+
+    /// The people of the household other than this one: those a conversation can be
+    /// shared with. The owner first, then by name. Removed profiles are left out.
+    pub async fn others(&self, id: &str) -> Result<Vec<Person>, DbErr> {
+        let mut rows = profile::Entity::find()
+            .filter(profile::Column::RemovedAt.is_null())
+            .filter(profile::Column::Id.ne(id))
+            .order_by_asc(profile::Column::Id)
+            .all(&self.db)
+            .await?;
+        // Sorted here: the databases do not agree on the order of upper and lower case.
+        rows.sort_by_key(|row| (row.role != ROLE_OWNER, row.name.to_lowercase()));
+        Ok(rows
+            .into_iter()
+            .map(|row| Person {
+                id: row.id,
+                name: row.name,
+            })
+            .collect())
     }
 
     /// The names of these profiles, by id.

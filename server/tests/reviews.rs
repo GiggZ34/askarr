@@ -140,6 +140,7 @@ impl Setup {
             message_id: "message".into(),
             language: Language::Fr,
             interview: false,
+            people: Vec::new(),
             events: Box::new(|_| {}),
         });
         let address: std::net::SocketAddr = "127.0.0.1:40000".parse().expect("address");

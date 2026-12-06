@@ -39,6 +39,11 @@ pub struct NewConversation {
 #[serde(deny_unknown_fields)]
 pub struct NewMessage {
     pub text: String,
+    /// Ids of the profiles this message invites to the conversation, as the person
+    /// who opened it mentioned them. They then find it in their history, read it and
+    /// write in it, and the agent looks for what suits everyone.
+    #[serde(default)]
+    pub mentions: Vec<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -186,7 +191,7 @@ pub async fn delete_conversation(
 
 #[utoipa::path(
     post, path = "/api/v1/conversations/{id}/messages", tag = "conversations",
-    description = "Sends a message. The answer is a stream of server-sent events: `message.started`, `text.delta`, `tool.started`, `tool.finished`, `proposals`, then `message.completed` or `message.failed`. The turn goes on if the connection drops: read the conversation again to get its result. In a review interview, `message.started` says with `reviewDraft` whether the answer is a question or the review itself.",
+    description = "Sends a message, as the person who opened the conversation or as someone invited to it. The answer is a stream of server-sent events: `message.started`, `text.delta`, `tool.started`, `tool.finished`, `proposals`, then `message.completed` or `message.failed`. The turn goes on if the connection drops: read the conversation again to get its result. In a review interview, `message.started` says with `reviewDraft` whether the answer is a question or the review itself. `mentions` invites other profiles: only the person who opened the conversation invites, at most five people. Someone invited writes on the provider the conversation was opened with, a subscription included.",
     params(("id" = String, Path)),
     request_body = NewMessage,
     responses(
@@ -205,7 +210,10 @@ pub async fn send_message(
     Path(id): Path<String>,
     ApiJson(body): ApiJson<NewMessage>,
 ) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
-    let events = state.agent.send(&profile, &id, &body.text).await?;
+    let events = state
+        .agent
+        .send(&profile, &id, &body.text, &body.mentions)
+        .await?;
     tracing::info!(conversation_id = %id, profile_id = %profile.id, "turn started");
     Ok(turn_stream(events))
 }

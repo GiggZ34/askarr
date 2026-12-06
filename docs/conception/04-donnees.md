@@ -272,7 +272,16 @@ CREATE TABLE messages (
   output_tokens   INTEGER,
   duration_ms     INTEGER,
   review_draft    INTEGER NOT NULL DEFAULT 0, -- entretien d'avis : cette réponse est l'avis rédigé
-  created_at      TEXT NOT NULL
+  created_at      TEXT NOT NULL,
+  author_profile_id TEXT                      -- qui a écrit un message de personne ; vide : celui qui a ouvert la discussion
+);
+
+-- Les profils invités dans une discussion par la personne qui l'a ouverte.
+CREATE TABLE conversation_participants (
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  profile_id      TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  created_at      TEXT NOT NULL,
+  PRIMARY KEY (conversation_id, profile_id)
 );
 
 CREATE TABLE tool_calls (
