@@ -104,6 +104,8 @@ export default function TitleScreen() {
   const data = title.data;
   const language = currentLanguage();
   const status = data.library.status;
+  // A server one version behind does not send them.
+  const indexers = data.indexers ?? [];
   const trailer = data.trailer;
   const playTrailer = () => {
     if (trailer) openWebPage(trailer.url);
@@ -232,10 +234,10 @@ export default function TitleScreen() {
           {status === 'wanted' ||
           status === 'downloading' ||
           status === 'unknown' ||
-          (status === 'available' && data.indexers.length > 0) ? (
+          (status === 'available' && indexers.length > 0) ? (
             <LibraryCard
               title={data}
-              indexers={data.indexers}
+              indexers={indexers}
               onAdd={() => setConfirming(true)}
               onRetry={() => void title.refetch()}
               retrying={title.isRefetching}

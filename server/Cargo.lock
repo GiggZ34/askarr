@@ -311,7 +311,7 @@ dependencies = [
 
 [[package]]
 name = "askarr"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "aes-gcm",
  "async-trait",
@@ -1903,7 +1903,7 @@ dependencies = [
 
 [[package]]
 name = "migration"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "sea-orm-migration",
 ]

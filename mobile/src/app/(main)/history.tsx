@@ -130,12 +130,14 @@ function ConversationRow({
         : date.toLocaleDateString(language, { day: 'numeric', month: 'short' });
   const { count, added, titles } = item.proposals;
   const counted = (key: 'proposals' | 'added', n: number) => t(`history.${key}${n > 1 ? 'Many' : 'One'}`, { n });
-  // A conversation for several people says with whom, or who shared it.
+  // A conversation for several people says with whom, or who shared it. A server one
+  // version behind does not send the people: the conversation is then the person's own.
+  const participants = item.participants ?? [];
   const shared =
-    item.participants.length === 0
+    participants.length === 0
       ? null
       : mine
-        ? t('history.with', { names: item.participants.map((person) => profileName(t, person)).join(', ') })
+        ? t('history.with', { names: participants.map((person) => profileName(t, person)).join(', ') })
         : t('history.sharedBy', { name: profileName(t, item.openedBy) });
 
   return (
