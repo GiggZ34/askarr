@@ -9,8 +9,12 @@ use super::{ConnectorError, Service, join, read_json, send_read};
 pub const DEFAULT_BASE_URL: &str = "https://api.themoviedb.org/3";
 
 /// TMDB's two kinds of titles. A film goes to Radarr, a series to Sonarr.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+// The tools take it as input too: its JSON schema keeps the name and the bare form the
+// models were first given (`Kind`, no description). A `///` line here would also reach
+// the OpenAPI description.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
+#[schemars(rename = "Kind", description = "")]
 pub enum MediaType {
     Movie,
     Tv,
