@@ -19,9 +19,6 @@ pub struct ServerState {
     /// Bytes sent since qBittorrent was installed.
     #[serde(default)]
     pub alltime_ul: f64,
-    /// Bytes per second being sent now.
-    #[serde(default)]
-    pub up_info_speed: f64,
     /// Sent over received, as text such as `0.42`.
     #[serde(default)]
     pub global_ratio: Option<String>,

@@ -1275,7 +1275,6 @@ export interface components {
             role: components["schemas"]["MessageRole"];
             status: components["schemas"]["MessageStatus"];
             text: string;
-            toolCalls: components["schemas"]["ToolCall"][];
         };
         /** @enum {string} */
         MessageRole: "user" | "assistant";
@@ -1769,8 +1768,6 @@ export interface components {
              */
             seeders?: number | null;
             /** Format: double */
-            sizeGb: number;
-            /** Format: double */
             uploadedGb: number;
         };
         SharingReport: {
@@ -1793,11 +1790,6 @@ export interface components {
              */
             ratio?: number | null;
             status: components["schemas"]["SharingStatus"];
-            /**
-             * Format: double
-             * @description Bytes per second being sent now.
-             */
-            uploadSpeed: number;
             /**
              * Format: double
              * @description Sent for the files listed.
@@ -1846,16 +1838,6 @@ export interface components {
         SonarrView: components["schemas"]["SonarrSettings"] & {
             apiKey: components["schemas"]["SecretState"];
         };
-        SourceRelease: {
-            indexer?: string | null;
-            /** Format: int64 */
-            leechers?: number | null;
-            /** Format: int64 */
-            seeders?: number | null;
-            /** Format: double */
-            sizeGb: number;
-            title: string;
-        };
         /** @description What the indexers have for a title. */
         SourcesReport: {
             /**
@@ -1863,8 +1845,6 @@ export interface components {
              * @description People sharing the most shared release.
              */
             bestSeeders?: number | null;
-            /** Format: date-time */
-            checkedAt?: string | null;
             /**
              * Format: int32
              * @description Releases found. 0 unless `status` is `checked`.
@@ -1883,8 +1863,6 @@ export interface components {
              *     then chooses the release itself, among those that say which film they are.
              */
             namesake: boolean;
-            /** @description The most shared releases, at most 5. */
-            releases: components["schemas"]["SourceRelease"][];
             status: components["schemas"]["SourcesStatus"];
             /**
              * Format: int32
@@ -1981,18 +1959,6 @@ export interface components {
         };
         TmdbView: components["schemas"]["TmdbSettings"] & {
             apiKey: components["schemas"]["SecretState"];
-        };
-        /** @description One use of a tool during an answer. */
-        ToolCall: {
-            id: string;
-            /**
-             * @description `search_titles`, `get_title`, `check_library`, `get_taste_profile`,
-             *     `get_watch_history` or `propose_titles`.
-             */
-            name: string;
-            ok: boolean;
-            /** @description A few words, such as `14 titles`. */
-            summary?: string | null;
         };
         /** @description The trailer of a title, on YouTube. */
         Trailer: {

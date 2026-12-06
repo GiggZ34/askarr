@@ -30,7 +30,8 @@ use crate::{
     fiches::FicheSummary,
     http::UserAction,
     settings::{
-        QbittorrentSettings, RadarrSettings, SettingsError, SettingsStore, SonarrSettings, secret_names,
+        BYTES_PER_GB, QbittorrentSettings, RadarrSettings, SettingsError, SettingsStore, SonarrSettings,
+        secret_names,
     },
 };
 
@@ -42,7 +43,6 @@ const ACTIVE_TTL: Duration = Duration::from_secs(15);
 const UNKNOWN_ETA: i64 = 8_640_000;
 /// A service that did not answer is asked again after this long.
 const FAILURE_TTL: Duration = Duration::from_secs(10);
-const BYTES_PER_GB: i64 = 1_000_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -1200,9 +1200,10 @@ async fn check_free_space(
                 service,
                 detail: format!("the root folder {folder} is not accessible"),
             })?;
-    if free < i64::from(min_gb) * BYTES_PER_GB {
+    let free = u64::try_from(free).unwrap_or(0);
+    if free < u64::from(min_gb) * BYTES_PER_GB {
         return Err(AddError::NotEnoughDiskSpace {
-            free_gb: u64::try_from(free / BYTES_PER_GB).unwrap_or(0),
+            free_gb: free / BYTES_PER_GB,
             min_gb,
         });
     }

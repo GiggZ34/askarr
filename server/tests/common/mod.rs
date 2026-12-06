@@ -6,6 +6,7 @@
 
 #![allow(dead_code)]
 
+use askarr::store::entities::tool_call;
 use askarr::{
     app::AppState,
     config::Config,
@@ -18,7 +19,7 @@ use axum::{
     http::{Method, Request, StatusCode},
 };
 use http_body_util::BodyExt;
-use sea_orm::{ConnectionTrait, Database};
+use sea_orm::{ColumnTrait, ConnectionTrait, Database, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::Value;
 use tempfile::TempDir;
 use tower::ServiceExt;
@@ -135,6 +136,22 @@ impl TestApp {
 
     pub async fn patch(&self, path: &str, token: &str, body: Value) -> Response {
         self.call(Method::PATCH, path, Some(token), Some(body)).await
+    }
+
+    /// The tools used for an answer, in order, as `{name, ok, summary}`: the API does
+    /// not show them, the database keeps them.
+    pub async fn tool_calls(&self, message_id: &Value) -> Vec<Value> {
+        let message_id = message_id.as_str().expect("message id");
+        tool_call::Entity::find()
+            .filter(tool_call::Column::MessageId.eq(message_id))
+            .order_by_asc(tool_call::Column::CreatedAt)
+            .order_by_asc(tool_call::Column::Id)
+            .all(&self.state.db)
+            .await
+            .expect("tool calls")
+            .into_iter()
+            .map(|call| serde_json::json!({ "name": call.name, "ok": call.ok, "summary": call.summary }))
+            .collect()
     }
 
     /// Pairs a device with a fresh code and returns its token.

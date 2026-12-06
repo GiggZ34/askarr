@@ -404,8 +404,12 @@ async fn a_turn_searches_proposes_and_answers() {
     let detail = setup.get(&format!("/conversations/{conversation}")).await;
     assert_eq!(detail.body["messages"][1]["text"], text);
     assert_eq!(
-        detail.body["messages"][1]["toolCalls"].as_array().map(Vec::len),
-        Some(2)
+        setup
+            .app
+            .tool_calls(&detail.body["messages"][1]["id"])
+            .await
+            .len(),
+        2
     );
 
     // The next turn goes on from what was said: OpenRouter itself remembers nothing.
