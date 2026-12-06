@@ -97,6 +97,16 @@ pub struct SeriesStatistics {
     pub episode_count: i32,
 }
 
+/// One season of a series, with its own counts.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeriesSeason {
+    #[serde(default)]
+    pub season_number: i32,
+    #[serde(default)]
+    pub statistics: SeriesStatistics,
+}
+
 /// A series of the Sonarr library. Sonarr identifies series by TVDB; `tmdb_id` is 0
 /// when it does not know it.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -119,6 +129,8 @@ pub struct LibrarySeries {
     /// Sonarr looks for the downloads of it by itself.
     #[serde(default = "default_true")]
     pub monitored: bool,
+    #[serde(default)]
+    pub seasons: Vec<SeriesSeason>,
 }
 
 /// One download in progress. `size` and `sizeleft` are bytes.
@@ -156,6 +168,8 @@ pub struct Command {
     pub status: String,
     #[serde(default)]
     pub body: CommandBody,
+    /// What the service says it is doing, in its own words.
+    pub message: Option<String>,
 }
 
 /// What a command is about. A search names the films or the series it looks for.
@@ -171,6 +185,16 @@ impl Command {
     /// A search for a download that is waiting its turn or running.
     pub fn is_running_search(&self) -> bool {
         self.name.contains("Search") && matches!(self.status.as_str(), "queued" | "started")
+    }
+
+    /// The season and the episode Sonarr is asking the indexers for now. Sonarr only
+    /// says it in its message, such as `Searching indexers for [Black Clover : S01E106
+    /// (106)]. 4 active indexers`: read there, and unknown when the words differ.
+    pub fn episode_searched(&self) -> Option<(i32, i32)> {
+        let (_, place) = self.message.as_deref()?.rsplit_once(" : S")?;
+        let (season, rest) = place.split_once('E')?;
+        let episode: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        Some((season.parse().ok()?, episode.parse().ok()?))
     }
 }
 
@@ -623,6 +647,35 @@ impl ArrClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_episode_searched_is_read_in_what_sonarr_says() {
+        let saying = |message: &str| Command {
+            name: "MissingEpisodeSearch".into(),
+            status: "started".into(),
+            body: CommandBody::default(),
+            message: Some(message.into()),
+        };
+        let at = |message: &str| saying(message).episode_searched();
+        assert_eq!(
+            at("Searching indexers for [Black Clover : S01E106 (106)]. 4 active indexers"),
+            Some((1, 106))
+        );
+        assert_eq!(
+            at("Searching indexers for [Re:Zero : Starting Life : S02E07]. 2 active indexers"),
+            Some((2, 7))
+        );
+        // A whole season, a film, or words that changed: nothing is known.
+        assert_eq!(
+            at("Searching indexers for [Black Clover : S01]. 4 active indexers"),
+            None
+        );
+        assert_eq!(
+            at("Searching indexers for [The Matrix (1999)]. 4 active indexers"),
+            None
+        );
+        assert_eq!(at("Completed"), None);
+    }
     use wiremock::{
         Mock, MockServer, ResponseTemplate,
         matchers::{header, method, path},

@@ -57,10 +57,29 @@ async fn a_wanted_title_says_whether_it_is_searched_for() {
     assert_eq!(searching["status"], "wanted");
     assert_eq!(searching["step"], "searching");
 
-    // The same for a series, whose search names it by its id in Sonarr.
+    // A film search is one question: it has no place to tell.
+    assert_eq!(searching["progress"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_series_searched_for_says_which_episode_sonarr_is_at() {
+    let (app, token) = with_matrix_added().await;
     add(&app, &token, "tv", BEBOP).await;
-    app.fakes.sonarr.set_searching(BEBOP, true);
-    assert_eq!(state(&app, &token, "tv", BEBOP).await["step"], "searching");
+
+    // Sonarr asks the indexers for one episode after the other: the 12th of the 26
+    // of the first season, the only one it monitors.
+    app.fakes.sonarr.set_searching_at(BEBOP, 12);
+    let searching = state(&app, &token, "tv", BEBOP).await;
+    assert_eq!(searching["status"], "wanted");
+    assert_eq!(searching["step"], "searching");
+    assert_eq!(searching["progress"]["searchEpisode"], 12);
+    assert_eq!(searching["progress"]["searchEpisodes"], 26);
+
+    // The search over, nothing is said of it any more.
+    app.fakes.sonarr.set_searching(BEBOP, false);
+    let waiting = state(&app, &token, "tv", BEBOP).await;
+    assert_eq!(waiting["step"], "waiting");
+    assert_eq!(waiting["progress"]["searchEpisode"], Value::Null);
 }
 
 #[tokio::test]

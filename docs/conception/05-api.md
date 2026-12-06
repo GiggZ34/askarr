@@ -206,10 +206,12 @@ non réglé ou injoignable).
 sait pas ([06-connecteurs.md](06-connecteurs.md), section 5).
 
 `library.progress` vaut `null`, ou un objet `{ "percent", "episodesAvailable",
-"episodesTotal", "bytesPerSecond", "secondsLeft", "sources" }` : la part reçue d'un
-téléchargement, pour une série les épisodes présents sur ceux qui sont surveillés, et
-pour un téléchargement qui avance sa vitesse, le temps restant et les sources connectées
-(vitesse et sources : avec qBittorrent seulement).
+"episodesTotal", "bytesPerSecond", "secondsLeft", "sources", "searchEpisode",
+"searchEpisodes" }` : la part reçue d'un téléchargement, pour une série les épisodes
+présents sur ceux qui sont surveillés, pour un téléchargement qui avance sa vitesse, le
+temps restant et les sources connectées (vitesse et sources : avec qBittorrent
+seulement), et pour une série en cours de recherche l'épisode que Sonarr demande aux
+indexeurs et le nombre d'épisodes de sa saison.
 
 Précisions :
 
