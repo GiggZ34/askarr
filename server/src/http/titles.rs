@@ -17,12 +17,12 @@ use super::{
     to_the_end,
 };
 use crate::{
-    additions,
+    additions::{self, AdditionError, NewAddition},
     app::AppState,
     catalog::{self, CastMember, CatalogError, TitleDetails, TitleInfo, Trailer},
     connectors::{ConnectorError, tmdb::MediaType},
     error::{ApiError, ApiResult, ErrorBody},
-    library::{self, AddError, AddRequest, LibraryStatus, Title, TitleRef},
+    library::{self, AddError, LibraryStatus, Title, TitleRef},
     profiles::Profile,
     sources::{SourceQuery, SourcesError, SourcesReport, SourcesStatus},
     store::entities::addition,
@@ -90,43 +90,6 @@ pub struct AdditionRequest {
     /// then wait for a release.
     #[serde(default)]
     pub force: bool,
-}
-
-/// Refuses an addition the indexers have nothing for, unless it is forced. A check
-/// that cannot be made does not stand in the way: Prowlarr is a help, not a gate.
-pub(super) async fn check_sources(state: &AppState, title: &SourceQuery, force: bool) -> ApiResult<()> {
-    if force {
-        return Ok(());
-    }
-    match state.sources.report(title).await {
-        Ok(report) if report.nothing_to_download() => Err(ApiError::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "no_source",
-            "The indexers have nothing to download for this title.",
-        )
-        .with_details(json!({
-            "found": report.found,
-            "underLimit": report.under_limit,
-            "limitGb": report.limit_gb,
-        }))),
-        Ok(_) => Ok(()),
-        Err(error) => {
-            tracing::warn!(%error, "could not check the sources of a title: it is added anyway");
-            Ok(())
-        }
-    }
-}
-
-fn source_query(details: &TitleDetails) -> SourceQuery {
-    SourceQuery {
-        media_type: details.info.media_type,
-        tmdb_id: details.info.tmdb_id,
-        titles: std::iter::once(details.info.title.clone())
-            .chain(details.info.original_title.clone())
-            .collect(),
-        year: details.info.year,
-        release_date: details.release_date,
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -206,6 +169,39 @@ impl From<AddError> for ApiError {
             ),
             AddError::Connector(e) => e.into(),
             AddError::Settings(e) => e.into(),
+        }
+    }
+}
+
+impl From<AdditionError> for ApiError {
+    fn from(err: AdditionError) -> Self {
+        let conflict = |code: &str, message: &str| ApiError::new(StatusCode::CONFLICT, code, message);
+        match err {
+            AdditionError::NoSource {
+                found,
+                under_limit,
+                limit_gb,
+            } => ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "no_source",
+                "The indexers have nothing to download for this title.",
+            )
+            .with_details(json!({
+                "found": found,
+                "underLimit": under_limit,
+                "limitGb": limit_gb,
+            })),
+            AdditionError::UnknownProposal => ApiError::not_found("Proposal"),
+            AdditionError::ProposalExpired => {
+                conflict("proposal_expired", "This proposal is too old to be confirmed.")
+            }
+            AdditionError::ProposalNotOpen => {
+                conflict("proposal_not_open", "This proposal was already handled.")
+            }
+            AdditionError::UnreadableTitle => ApiError::internal(),
+            AdditionError::Add(e) => e.into(),
+            AdditionError::Catalog(e) => e.into(),
+            AdditionError::Db(e) => e.into(),
         }
     }
 }
@@ -481,54 +477,34 @@ async fn added(
     profile: Profile,
     body: AdditionRequest,
 ) -> ApiResult<(StatusCode, Json<Addition>)> {
-    let details = state.catalog.details(body.media_type, body.tmdb_id).await?;
-    check_sources(&state, &source_query(&details), body.force).await?;
-    let title = reference(&details);
-    let service = library::service_for(body.media_type);
-    let request = AddRequest {
+    let NewAddition {
+        entry,
+        details,
         title,
-        is_anime: details.info.is_anime,
-        forced: body.force,
-    };
-    match state.library.add(UserAction::tap(), request).await {
-        Ok(added) => {
-            let row = state.catalog.remember(&details).await?;
-            let entry = state
-                .additions
-                .record(&profile.id, &row.id, None, service, Ok(added.service_id))
-                .await?;
-            tracing::info!(
-                service = service.as_str(),
-                media_type = body.media_type.as_str(),
-                tmdb_id = body.tmdb_id,
-                device_id = %device_id,
-                "title added"
-            );
-            let library = state.library.state(title).await;
-            Ok((
-                StatusCode::CREATED,
-                Json(addition(
-                    entry,
-                    Title {
-                        info: details.info,
-                        library,
-                        fiche: None,
-                    },
-                    profile.name.clone(),
-                )),
-            ))
-        }
-        // The service was asked and failed: the attempt is kept in the journal.
-        Err(AddError::Connector(error)) => {
-            let row = state.catalog.remember(&details).await?;
-            state
-                .additions
-                .record(&profile.id, &row.id, None, service, Err(&error.code()))
-                .await?;
-            Err(error.into())
-        }
-        Err(refusal) => Err(refusal.into()),
-    }
+    } = state
+        .add_flow()
+        .add_title(
+            UserAction::tap(),
+            &profile.id,
+            &device_id,
+            body.media_type,
+            body.tmdb_id,
+            body.force,
+        )
+        .await?;
+    let library = state.library.state(title).await;
+    Ok((
+        StatusCode::CREATED,
+        Json(addition(
+            entry,
+            Title {
+                info: details.info,
+                library,
+                fiche: None,
+            },
+            profile.name.clone(),
+        )),
+    ))
 }
 
 #[utoipa::path(
@@ -552,7 +528,7 @@ pub async fn title_sources(
     let media_type = MediaType::parse(&media_type).ok_or_else(|| ApiError::not_found("Title"))?;
     let tmdb_id: i32 = tmdb_id.parse().map_err(|_| ApiError::not_found("Title"))?;
     let details = state.catalog.details(media_type, tmdb_id).await?;
-    let report = state.sources.report(&source_query(&details)).await;
+    let report = state.sources.report(&additions::source_query(&details)).await;
     let mut report = report.map_err(|error| match error {
         SourcesError::Settings(e) => ApiError::from(e),
         SourcesError::Connector(e) => ApiError::from(e),

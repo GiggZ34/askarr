@@ -13,7 +13,7 @@ use thiserror::Error;
 use tokio::{net::TcpListener, sync::Mutex};
 
 use crate::{
-    additions::Additions,
+    additions::{AddFlow, Additions},
     agent::Agent,
     auth::Auth,
     catalog::Catalog,
@@ -77,6 +77,19 @@ pub struct AppInner {
     pub server_id: String,
     pub started_at: DateTime<Utc>,
     status_cache: Mutex<Option<(Instant, ServicesStatus)>>,
+}
+
+impl AppInner {
+    /// What an addition goes through.
+    pub fn add_flow(&self) -> AddFlow<'_> {
+        AddFlow {
+            sources: &self.sources,
+            library: &self.library,
+            additions: &self.additions,
+            catalog: &self.catalog,
+            proposals: &self.proposals,
+        }
+    }
 }
 
 #[derive(Clone)]
