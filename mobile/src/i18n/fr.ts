@@ -286,8 +286,6 @@ export const fr = {
     addTitle: 'Ajouter un modèle',
     remove: 'Retirer {{name}}',
     signOutHint: 'La clé reste valable chez OpenRouter : supprimez-la dans votre compte pour la révoquer.',
-    qbittorrentIntro: 'Facultatif. Avec qBittorrent, Askarr montre ce que votre serveur partage.',
-    passwordStored: 'Vide : le mot de passe actuel est gardé.',
     serverTooOld: 'Ce serveur ne connaît pas encore OpenRouter. Mettez-le à jour.',
     search: 'Chercher un modèle',
     mostUsed: 'Les plus utilisés',
@@ -537,8 +535,6 @@ export const fr = {
   settings: {
     title: 'Réglages',
     connections: 'Connexions',
-    assistant: 'Assistant',
-    more: 'Installation',
     general: 'Général',
     devices: 'Appareils',
     server: 'Serveur',
@@ -599,6 +595,8 @@ export const fr = {
     neverImported: 'Jamais',
     importNow: 'Importer maintenant',
     imported: 'Fiches créées : {{created}} · mises à jour : {{updated}} · titres ignorés : {{ignored}}',
+    qbittorrentIntro: 'Facultatif. Avec qBittorrent, Askarr montre ce que votre serveur partage.',
+    passwordStored: 'Vide : le mot de passe actuel est gardé.',
   },
   general: {
     language: 'Langue',

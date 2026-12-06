@@ -8,14 +8,16 @@ import { useManualRefresh, useSettings } from '@/api/hooks';
 import { Icon } from '@/components/icons';
 import { Paragraph, Screen, Title } from '@/components/ui';
 import { FilterChips } from '@/features/library/filter-chips';
-import { type ShelfFilter, type ShelfItem, useShelf } from '@/features/library/shelf';
+import { type ShelfFilter, useShelf } from '@/features/library/shelf';
 import { ShelfSection } from '@/features/library/shelf-section';
+import { useOpenTitle } from '@/features/titles/open-title';
 import { fonts, spacing, useColors } from '@/theme';
 
 /** What Radarr and Sonarr hold, films then series, and what was watched elsewhere. */
 export default function LibraryScreen() {
   const { t } = useTranslation();
   const router = useRouter();
+  const open = useOpenTitle();
   const colors = useColors();
   const { width } = useWindowDimensions();
   const [filter, setFilter] = useState<ShelfFilter>('all');
@@ -26,7 +28,6 @@ export default function LibraryScreen() {
   const shares = Boolean(settings.data?.qbittorrent?.url) && settings.data?.qbittorrent?.apiKey.isSet === true;
   const { refreshing, refresh } = useManualRefresh(() => Promise.all([movies.refetch(), series.refetch()]));
 
-  const open = (item: ShelfItem) => router.push(`/title/${item.mediaType}/${item.tmdbId}`);
   const seeAll = (type: Schemas['MediaType']) => router.push({ pathname: '/library/[type]', params: { type, filter } });
   // Nothing at all, and both services answered: the library itself is empty.
   const empty =

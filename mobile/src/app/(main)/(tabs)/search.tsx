@@ -24,7 +24,9 @@ import { AddSheet } from '@/features/titles/add-sheet';
 import { DiscoverSection } from '@/features/titles/discover-section';
 import { DiscoverTile } from '@/features/titles/discover-tile';
 import type { Title as TitleData } from '@/features/titles/media';
+import { useOpenTitle } from '@/features/titles/open-title';
 import { type ShelfSpec, shelvesFor, uniqueTitles } from '@/features/titles/shelves';
+import { fetchMore } from '@/lib/paging';
 import { fonts, radius, spacing, useColors } from '@/theme';
 
 const TYPING_PAUSE_MS = 350;
@@ -49,6 +51,7 @@ function titleKey(title: TitleData): string {
 export default function SearchScreen() {
   const { t } = useTranslation();
   const router = useRouter();
+  const openTitle = useOpenTitle();
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -66,10 +69,7 @@ export default function SearchScreen() {
   // The keyboard is put away first: left open, it would come back over the results on return.
   const open = (title: TitleData) => {
     Keyboard.dismiss();
-    router.push({
-      pathname: '/title/[mediaType]/[tmdbId]',
-      params: { mediaType: title.mediaType, tmdbId: String(title.tmdbId) },
-    });
+    openTitle(title);
   };
   const confirm = (title: TitleData) => {
     Keyboard.dismiss();
@@ -141,7 +141,7 @@ export default function SearchScreen() {
         ListEmptyComponent={body}
         ListFooterComponent={search.isFetchingNextPage ? <ActivityIndicator color={colors.muted} /> : undefined}
         onEndReached={() => {
-          if (searching && search.hasNextPage && !search.isFetchingNextPage) void search.fetchNextPage();
+          if (searching) fetchMore(search);
         }}
         onEndReachedThreshold={0.5}
         contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.xl }]}

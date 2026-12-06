@@ -288,8 +288,6 @@ export const en: Translations = {
     addTitle: 'Add a model',
     remove: 'Remove {{name}}',
     signOutHint: 'The key stays valid at OpenRouter: delete it in your account to revoke it.',
-    qbittorrentIntro: 'Optional. With qBittorrent, Askarr shows what your server shares.',
-    passwordStored: 'Empty: the current password is kept.',
     serverTooOld: 'This server does not know OpenRouter yet. Update it.',
     search: 'Search a model',
     mostUsed: 'Most used',
@@ -539,8 +537,6 @@ export const en: Translations = {
   settings: {
     title: 'Settings',
     connections: 'Connections',
-    assistant: 'Assistant',
-    more: 'Installation',
     general: 'General',
     devices: 'Devices',
     server: 'Server',
@@ -601,6 +597,8 @@ export const en: Translations = {
     neverImported: 'Never',
     importNow: 'Import now',
     imported: 'Records created: {{created}} · updated: {{updated}} · titles left out: {{ignored}}',
+    qbittorrentIntro: 'Optional. With qBittorrent, Askarr shows what your server shares.',
+    passwordStored: 'Empty: the current password is kept.',
   },
   general: {
     language: 'Language',

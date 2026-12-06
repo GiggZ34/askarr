@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, useWindowDimensions } from 'react-native';
@@ -9,7 +9,9 @@ import { TILE_GAP, tileWidth } from '@/features/library/shelf-tile';
 import { AddSheet } from '@/features/titles/add-sheet';
 import { DiscoverTile } from '@/features/titles/discover-tile';
 import type { MediaType, Title } from '@/features/titles/media';
+import { useOpenTitle } from '@/features/titles/open-title';
 import { shelfName, uniqueTitles } from '@/features/titles/shelves';
+import { fetchMore } from '@/lib/paging';
 import { spacing, useColors } from '@/theme';
 
 const SHELVES: readonly TitleShelf[] = ['trending', 'popular', 'upcoming'];
@@ -17,7 +19,7 @@ const SHELVES: readonly TitleShelf[] = ['trending', 'popular', 'upcoming'];
 /** A whole shelf of the Search tab: what "See all" opens. */
 export default function ShelfScreen() {
   const { t } = useTranslation();
-  const router = useRouter();
+  const openTitle = useOpenTitle();
   const colors = useColors();
   const { width } = useWindowDimensions();
   const params = useLocalSearchParams<{ shelf: string; type?: string }>();
@@ -52,13 +54,11 @@ export default function ShelfScreen() {
           <DiscoverTile
             title={item}
             width={tileWidth(width - spacing.l * 2)}
-            onOpen={() => router.push(`/title/${item.mediaType}/${item.tmdbId}`)}
+            onOpen={() => openTitle(item)}
             onAdd={() => setAdding(item)}
           />
         )}
-        onEndReached={() => {
-          if (list.hasNextPage && !list.isFetchingNextPage) void list.fetchNextPage();
-        }}
+        onEndReached={() => fetchMore(list)}
         onEndReachedThreshold={0.6}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.muted} />}
       />

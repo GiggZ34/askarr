@@ -1,16 +1,16 @@
-import { useRouter } from 'expo-router';
 import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useAdditions, useManualRefresh, useMe } from '@/api/hooks';
-import { Button, ButtonRow, Divider, LoadError, Loading, Paragraph, Screen, Section } from '@/components/ui';
+import { Divider, LoadError, Loading, MoreButton, Paragraph, Screen, Section } from '@/components/ui';
 import { profileName } from '@/features/profiles/name';
 import { AdditionRow } from '@/features/titles/addition-row';
+import { useOpenTitle } from '@/features/titles/open-title';
 
 /** Everything Askarr added or tried to add, newest first. */
 export default function JournalScreen() {
   const { t } = useTranslation();
-  const router = useRouter();
+  const openTitle = useOpenTitle();
   const additions = useAdditions();
   const me = useMe();
   const { refreshing, refresh } = useManualRefresh(additions.refetch);
@@ -37,27 +37,13 @@ export default function JournalScreen() {
                     ? profileName(t, { name: addition.addedBy })
                     : undefined
                 }
-                onPress={() =>
-                  router.push({
-                    pathname: '/title/[mediaType]/[tmdbId]',
-                    params: { mediaType: addition.title.mediaType, tmdbId: String(addition.title.tmdbId) },
-                  })
-                }
+                onPress={() => openTitle(addition.title)}
               />
             </Fragment>
           ))}
         </Section>
       )}
-      {additions.hasNextPage ? (
-        <ButtonRow>
-          <Button
-            title={t('journal.more')}
-            variant="secondary"
-            loading={additions.isFetchingNextPage}
-            onPress={() => void additions.fetchNextPage()}
-          />
-        </ButtonRow>
-      ) : null}
+      <MoreButton list={additions} />
       <Paragraph>{t('journal.footer')}</Paragraph>
     </Screen>
   );
