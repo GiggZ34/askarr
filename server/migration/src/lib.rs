@@ -16,6 +16,7 @@ mod m20261204_000006_review_embeddings;
 mod m20261204_000007_profiles;
 mod m20261205_000008_review_interviews;
 mod m20261206_000009_owners_own_profiles;
+mod m20261206_000010_shared_conversations;
 
 pub use m20261204_000007_profiles::OWNER_PROFILE_ID;
 
@@ -34,6 +35,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261204_000007_profiles::Migration),
             Box::new(m20261205_000008_review_interviews::Migration),
             Box::new(m20261206_000009_owners_own_profiles::Migration),
+            Box::new(m20261206_000010_shared_conversations::Migration),
         ]
     }
 }

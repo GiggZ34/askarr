@@ -436,3 +436,28 @@ Un avis plus riche aide l'agent à mieux proposer. L'entretien d'avis aide la pe
   fournisseur payé à l'usage.
 - **Conservation.** L'entretien n'apparaît pas dans l'historique et est supprimé un
   jour après son dernier message. Seul l'avis reste.
+
+## 11. Discussion à plusieurs
+
+Une discussion peut être faite pour plusieurs personnes du foyer : celle qui l'ouvre
+mentionne les autres ([01-produit.md](01-produit.md), section 3.2).
+
+- **Ce que reçoit le modèle.** Les consignes sont les mêmes, avec un paragraphe sur ce
+  cas. Chaque message porte une note entre crochets : « This conversation is for Alex
+  and Camille. Camille is writing. ». Seule, la personne ne reçoit aucune note de ce
+  genre.
+- **Les outils répondent pour tous.** Dans une liste ou le détail d'un titre, `watch`
+  et `my_rating` laissent la place à `people` : pour chaque personne qui a une fiche,
+  son nom, ce qu'elle a vu et sa note. `get_taste_profile` et `get_watch_history`
+  rendent une entrée par personne.
+- **Les avis restent à leur auteur.** Dans une telle discussion, aucun outil ne rend le
+  texte d'un avis, et la recherche dans les avis n'est pas offerte : une personne
+  invitée lit la discussion, et ne doit pas y trouver ce qu'une autre a écrit pour
+  elle-même.
+- **Les propositions** restent celles de la discussion. Chacun peut les ajouter ; le
+  journal dit qui l'a fait.
+- **Session.** La discussion garde la session du programme d'agent, quel que soit
+  celui qui écrit. Si elle est perdue, le rappel nomme l'auteur de chaque message.
+- **[À vérifier]** sur un vrai modèle : qu'il tienne compte de tous, et qu'il nomme
+  chacun dans ses raisons.
+

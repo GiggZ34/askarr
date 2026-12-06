@@ -27,6 +27,7 @@ use super::{
         pairing::rename_device,
         pairing::revoke_device,
         profiles::me,
+        profiles::people,
         profiles::jellyfin_session,
         profiles::list_profiles,
         profiles::change_profile,

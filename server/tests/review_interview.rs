@@ -213,6 +213,7 @@ async fn an_interview_has_no_tools_and_is_not_in_the_history() {
         message_id: all[1]["id"].as_str().expect("id").to_owned(),
         language: Language::En,
         interview: true,
+        people: Vec::new(),
         events: Box::new(|_| {}),
     });
     let address: SocketAddr = "127.0.0.1:40000".parse().expect("address");

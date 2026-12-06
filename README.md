@@ -148,6 +148,12 @@ npx expo run:android    # needs the Android SDK
   talk to the agent through OpenRouter or an API key, on your account. If you keep a
   second profile for yourself, mark it as yours in Settings → Profiles and it runs on
   your subscriptions too; do not mark someone else's.
+- **Choosing together.** Mention someone in a message ("tonight with @Camille") and the
+  agent looks for what suits you both. They find the conversation in their history and
+  can write in it. It keeps the provider you opened it with: on a subscription, the
+  person you invite then writes on your subscription. The providers reserve a
+  subscription to its holder, so this is yours to decide; with an API key or
+  OpenRouter, nothing of the kind applies.
 - **Daily limit.** 50 messages a day by default, to protect your plan. Change it in
   Settings → General.
 - **Size limits.** In Settings → Connections, set the largest size of a film (Radarr)

@@ -8,7 +8,8 @@ use std::{collections::HashMap, sync::Arc};
 
 use chrono::{DateTime, Duration, Utc};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DbErr, EntityTrait, QueryFilter, QueryOrder, Set, sea_query::Expr,
+    ActiveModelTrait, ColumnTrait, Condition, DbErr, EntityTrait, QueryFilter, QueryOrder, Set,
+    sea_query::{Expr, Query},
 };
 use serde::Serialize;
 use thiserror::Error;
@@ -20,7 +21,7 @@ use crate::{
     settings::{GeneralSettings, SettingsError, SettingsStore},
     store::{
         self, Db,
-        entities::{proposal, title},
+        entities::{conversation_participant, proposal, title},
     },
 };
 
@@ -152,10 +153,23 @@ impl Proposals {
         Ok(proposals)
     }
 
-    /// One proposal of a profile, with the present state of its title.
+    /// What a profile may see and confirm: its own proposals, and those of the
+    /// conversations it was invited to.
+    fn within_reach(profile_id: &str) -> Condition {
+        let invited_to = Query::select()
+            .column(conversation_participant::Column::ConversationId)
+            .from(conversation_participant::Entity)
+            .and_where(conversation_participant::Column::ProfileId.eq(profile_id))
+            .to_owned();
+        Condition::any()
+            .add(proposal::Column::ProfileId.eq(profile_id))
+            .add(proposal::Column::ConversationId.in_subquery(invited_to))
+    }
+
+    /// One proposal a profile can reach, with the present state of its title.
     pub async fn find(&self, profile_id: &str, id: &str) -> Result<Option<Proposal>, DbErr> {
         let found = proposal::Entity::find_by_id(id)
-            .filter(proposal::Column::ProfileId.eq(profile_id))
+            .filter(Self::within_reach(profile_id))
             .one(&self.db)
             .await?;
         let Some(row) = found else {
@@ -171,7 +185,7 @@ impl Proposals {
         id: &str,
     ) -> Result<Option<(proposal::Model, title::Model)>, DbErr> {
         let found = proposal::Entity::find_by_id(id)
-            .filter(proposal::Column::ProfileId.eq(profile_id))
+            .filter(Self::within_reach(profile_id))
             .one(&self.db)
             .await?;
         let Some(row) = found else {

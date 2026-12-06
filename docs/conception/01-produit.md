@@ -84,6 +84,22 @@ trop vague, ou pour dire qu'il n'a rien trouvé.
 Si l'application passe en arrière-plan pendant une réponse, le serveur termine le tour.
 Au retour, l'application recharge la discussion et affiche le résultat.
 
+**À plusieurs.** Pour choisir quoi regarder avec quelqu'un du foyer, la personne le
+mentionne dans son message : « Ce soir je regarde un film avec @Camille ». En tapant
+« @ », l'application propose les autres profils.
+
+- L'agent cherche alors ce qui convient à tous : il lit les notes, les goûts et ce que
+  chacun a vu, propose de préférence ce qu'aucun n'a vu, et dit pourquoi le titre leur
+  convient ensemble. Il ne reçoit le texte des avis de personne.
+- La personne mentionnée retrouve la discussion dans son historique. Elle la lit en
+  entier, ajoute les titres proposés et y écrit à son tour.
+- La discussion reste celle de la personne qui l'a ouverte : elle seule invite, cinq
+  personnes au plus, et elle seule la supprime.
+- La discussion garde son fournisseur. Une personne invitée y écrit donc aussi quand
+  ce fournisseur est l'abonnement du propriétaire : voir la section 3.7.
+- L'écran ne se met pas à jour tout seul quand l'autre écrit : il faut rouvrir la
+  discussion.
+
 ### 3.3 Chercher à la main
 
 Un champ de recherche interroge TMDB par le serveur. Les résultats portent les mêmes
@@ -186,6 +202,11 @@ l'a ajouté. Chacun ne voit que ses propres notes et ses propres discussions.
   propriétaire. Les autres profils discutent avec les fournisseurs payés à l'usage
   (OpenRouter, ou Claude et OpenAI par clé d'API), sur le compte du propriétaire. Sans
   fournisseur de ce type, ils cherchent et ajoutent à la main.
+- **Discussion partagée** : quand le propriétaire invite quelqu'un dans une discussion
+  ouverte avec son abonnement, cette personne y écrit avec cet abonnement. C'est le
+  choix du propriétaire, discussion par discussion. Les fournisseurs réservent un
+  abonnement à son titulaire : ce partage se fait sous sa responsabilité, et le README
+  le dit.
 - **Un second profil pour soi** : le propriétaire peut vouloir deux profils, par exemple
   un pour ce qu'il regarde en famille et un pour lui seul, chacun avec ses notes, ses
   avis et ses discussions. Dans Profils, il déclare l'autre profil comme le sien (« Ce

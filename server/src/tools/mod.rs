@@ -26,8 +26,9 @@ use thiserror::Error;
 use crate::{
     catalog::{self, Catalog, CatalogError, Criteria, TitleInfo},
     connectors::tmdb::{MediaType, Relation, Sort},
-    fiches::{FicheSummary, Fiches, WatchStatus},
+    fiches::{FicheSummary, Fiches, Viewed, WatchStatus},
     library::{LibraryReader, LibraryState, LibraryStatus, TitleRef},
+    profiles::Person,
     proposals::{self, NewProposal, Proposal, ProposalError, Proposals},
     reviews_index::ReviewsIndex,
     settings::Language,
@@ -89,6 +90,10 @@ pub struct Turn {
     pub language: Language,
     /// A review interview: the model is offered no tool there.
     pub interview: bool,
+    /// A conversation for several people: all of them, the one who opened it first,
+    /// under the names the model calls them by. Empty for one person. The tools then
+    /// answer for each of them, and give the text of nobody's reviews.
+    pub people: Vec<Person>,
     /// Where the tools report what they do.
     pub events: Box<dyn Fn(ToolEvent) + Send + Sync>,
 }
@@ -491,10 +496,38 @@ impl ToolBox {
         tools
     }
 
-    /// The tools offered to the turn a token names: none in a review interview.
+    /// The tools offered to the turn a token names: none in a review interview, and
+    /// no search in reviews in a conversation for several people.
     pub fn offered(&self, token: &str) -> Vec<ToolDefinition> {
-        let interview = self.turns().get(token).is_some_and(|turn| turn.interview);
-        if interview { Vec::new() } else { self.declared() }
+        match self.turns().get(token) {
+            Some(turn) if turn.interview => Vec::new(),
+            Some(turn) if !turn.people.is_empty() => definitions(),
+            _ => self.declared(),
+        }
+    }
+
+    /// In a conversation for several people: by title, what each of them has of it,
+    /// for those who have a record.
+    async fn records_of_people(
+        &self,
+        turn: &Turn,
+        keys: &[(MediaType, i32)],
+    ) -> Result<HashMap<(MediaType, i32), Vec<Value>>, String> {
+        let mut by_title: HashMap<(MediaType, i32), Vec<Value>> = HashMap::new();
+        for person in &turn.people {
+            let fiches = self.fiches.summaries(&person.id, keys).await.map_err(internal)?;
+            for key in keys {
+                let Some(fiche) = fiches.get(key) else {
+                    continue;
+                };
+                let mut record = json!({ "name": person.name, "watch": watch_word(fiche.watch_status) });
+                if let Some(rating) = fiche.rating {
+                    record["rating"] = json!(rating);
+                }
+                by_title.entry(*key).or_default().push(record);
+            }
+        }
+        Ok(by_title)
     }
 
     fn turns(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Turn>>> {
@@ -670,16 +703,31 @@ impl ToolBox {
             .iter()
             .map(|info| (info.media_type, info.tmdb_id))
             .collect();
-        let fiches = self
-            .fiches
-            .summaries(&turn.profile_id, &keys)
-            .await
-            .map_err(internal)?;
-        let results: Vec<Value> = titles
-            .iter()
-            .zip(&states)
-            .map(|(info, state)| listed(info, state, fiches.get(&(info.media_type, info.tmdb_id))))
-            .collect();
+        let results: Vec<Value> = if turn.people.is_empty() {
+            let fiches = self
+                .fiches
+                .summaries(&turn.profile_id, &keys)
+                .await
+                .map_err(internal)?;
+            titles
+                .iter()
+                .zip(&states)
+                .map(|(info, state)| listed(info, state, fiches.get(&(info.media_type, info.tmdb_id))))
+                .collect()
+        } else {
+            let mut records = self.records_of_people(turn, &keys).await?;
+            titles
+                .iter()
+                .zip(&states)
+                .map(|(info, state)| {
+                    let mut item = listed(info, state, None);
+                    if let Some(people) = records.remove(&(info.media_type, info.tmdb_id)) {
+                        item["people"] = json!(people);
+                    }
+                    item
+                })
+                .collect()
+        };
         Ok(Done {
             summary: counted(turn.language, results.len(), "titre", "title"),
             text: json!({ "results": results, "page": page, "total_pages": total_pages }).to_string(),
@@ -707,22 +755,31 @@ impl ToolBox {
 
         let info = &details.info;
         let key = (info.media_type, info.tmdb_id);
-        let fiche = self
-            .fiches
-            .summaries(&turn.profile_id, &[key])
-            .await
-            .map_err(internal)?
-            .remove(&key);
-        let mut title = listed(info, &state, fiche.as_ref());
-        if let Some(fiche) = fiche.filter(|fiche| fiche.has_review) {
-            let review = self
+        let mut title = if turn.people.is_empty() {
+            let fiche = self
                 .fiches
-                .get(&turn.profile_id, &fiche.id)
+                .summaries(&turn.profile_id, &[key])
                 .await
                 .map_err(internal)?
-                .review;
-            title["my_review"] = json!(review.map(|review| shorten(&review, REVIEW_CHARS)));
-        }
+                .remove(&key);
+            let mut title = listed(info, &state, fiche.as_ref());
+            if let Some(fiche) = fiche.filter(|fiche| fiche.has_review) {
+                let review = self
+                    .fiches
+                    .get(&turn.profile_id, &fiche.id)
+                    .await
+                    .map_err(internal)?
+                    .review;
+                title["my_review"] = json!(review.map(|review| shorten(&review, REVIEW_CHARS)));
+            }
+            title
+        } else {
+            let mut title = listed(info, &state, None);
+            if let Some(people) = self.records_of_people(turn, &[key]).await?.remove(&key) {
+                title["people"] = json!(people);
+            }
+            title
+        };
         title["overview"] = json!(info.overview);
         title["runtime_minutes"] = json!(details.runtime_minutes);
         title["seasons"] = json!(info.seasons);
@@ -742,6 +799,37 @@ impl ToolBox {
 
     async fn get_taste_profile(&self, turn: &Turn, input: Value) -> Result<Done, String> {
         let NoInput {} = parse(input)?;
+        if !turn.people.is_empty() {
+            let mut people = Vec::with_capacity(turn.people.len());
+            let mut rated_by_all = 0;
+            for person in &turn.people {
+                let records = self.fiches.count(&person.id).await.map_err(internal)?;
+                let rated = self.fiches.rated(&person.id).await.map_err(internal)?;
+                let profile = taste::profile(records, &rated);
+                rated_by_all += profile.rated;
+                let mut taste = serde_json::to_value(&profile).map_err(internal)?;
+                taste["name"] = json!(person.name);
+                // What a person wrote stays theirs: only the ratings are shared.
+                for list in ["top_rated", "lowest_rated"] {
+                    for title in taste[list].as_array_mut().into_iter().flatten() {
+                        if let Some(title) = title.as_object_mut() {
+                            title.remove("my_review");
+                            if let Some(rating) = title.remove("my_rating") {
+                                title.insert("rating".into(), rating);
+                            }
+                        }
+                    }
+                }
+                if profile.rated == 0 {
+                    taste["note"] = json!("This person has not rated any title yet.");
+                }
+                people.push(taste);
+            }
+            return Ok(Done {
+                summary: counted(turn.language, rated_by_all, "note", "rating"),
+                text: json!({ "people": people }).to_string(),
+            });
+        }
         let records = self.fiches.count(&turn.profile_id).await.map_err(internal)?;
         let rated = self.fiches.rated(&turn.profile_id).await.map_err(internal)?;
         let profile = taste::profile(records, &rated);
@@ -757,6 +845,13 @@ impl ToolBox {
 
     async fn search_reviews(&self, turn: &Turn, input: Value) -> Result<Done, String> {
         let input: SearchReviewsInput = parse(input)?;
+        if !turn.people.is_empty() {
+            return Err(
+                "The search in reviews is not available in a conversation for several people: what each \
+                 of them wrote stays theirs. Use their ratings instead."
+                    .into(),
+            );
+        }
         let Some(index) = self.usable_reviews() else {
             return Err("The search in reviews is not available on this server.".into());
         };
@@ -822,32 +917,58 @@ impl ToolBox {
             Scope::Tv => Some(MediaType::Tv),
             Scope::Any => None,
         };
+        // One person: the ratings are "mine". Several: each list says whose it is.
+        let rating_key = if turn.people.is_empty() {
+            "my_rating"
+        } else {
+            "rating"
+        };
+        let as_listed = |viewed: &[Viewed]| -> Vec<Value> {
+            viewed
+                .iter()
+                .map(|viewed| {
+                    let mut item = json!({
+                        "media_type": viewed.title.media_type.as_str(),
+                        "tmdb_id": viewed.title.tmdb_id,
+                        "title": viewed.title.title,
+                        "year": viewed.title.year,
+                        "genres": viewed.title.genres,
+                        "watch": watch_word(viewed.status),
+                        "date": viewed.date.format("%Y-%m-%d").to_string(),
+                    });
+                    if let Some(rating) = viewed.rating {
+                        item[rating_key] = json!(rating);
+                    }
+                    if let Some(episodes) = viewed.episodes_watched {
+                        item["episodes_watched"] = json!(episodes);
+                    }
+                    item
+                })
+                .collect()
+        };
+        if !turn.people.is_empty() {
+            let mut people = Vec::with_capacity(turn.people.len());
+            let mut count = 0;
+            for person in &turn.people {
+                let viewed = self
+                    .fiches
+                    .watch_history(&person.id, media_type, since, limit)
+                    .await
+                    .map_err(internal)?;
+                count += viewed.len();
+                people.push(json!({ "name": person.name, "titles": as_listed(&viewed) }));
+            }
+            return Ok(Done {
+                summary: counted(turn.language, count, "titre", "title"),
+                text: json!({ "people": people }).to_string(),
+            });
+        }
         let viewed = self
             .fiches
             .watch_history(&turn.profile_id, media_type, since, limit)
             .await
             .map_err(internal)?;
-        let titles: Vec<Value> = viewed
-            .iter()
-            .map(|viewed| {
-                let mut item = json!({
-                    "media_type": viewed.title.media_type.as_str(),
-                    "tmdb_id": viewed.title.tmdb_id,
-                    "title": viewed.title.title,
-                    "year": viewed.title.year,
-                    "genres": viewed.title.genres,
-                    "watch": watch_word(viewed.status),
-                    "date": viewed.date.format("%Y-%m-%d").to_string(),
-                });
-                if let Some(rating) = viewed.rating {
-                    item["my_rating"] = json!(rating);
-                }
-                if let Some(episodes) = viewed.episodes_watched {
-                    item["episodes_watched"] = json!(episodes);
-                }
-                item
-            })
-            .collect();
+        let titles = as_listed(&viewed);
         Ok(Done {
             summary: counted(turn.language, titles.len(), "titre", "title"),
             text: json!({ "titles": titles }).to_string(),

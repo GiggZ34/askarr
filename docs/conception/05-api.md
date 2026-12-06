@@ -52,6 +52,7 @@ anglais destiné aux journaux et au débogage.
 | `POST /pairing` | Sans authentification. Corps : `code`, `deviceName`, `platform`, `appVersion`. Rend le jeton d'appareil, une seule fois |
 | `POST /session/jellyfin` | Sans authentification. Corps : `username`, `password`, `deviceName`, `platform`, `appVersion`. Vérifie le nom et le mot de passe auprès du Jellyfin de l'installation, crée le profil à la première connexion et rend le jeton d'appareil. `403 owner_uses_pairing_code` pour le compte Jellyfin du propriétaire, `403 profile_removed`, `422 setting_missing` si Jellyfin n'est pas relié, `502 jellyfin_unauthorized` si Jellyfin refuse. Compte dans la même limite d'essais que l'appairage |
 | `GET /me` | Le profil et l'appareil de la requête |
+| `GET /people` | Les autres personnes du foyer (`id`, `name`), le propriétaire d'abord : celles qu'on peut mentionner dans une discussion. Pour tous les profils |
 | `POST /pairing/codes` | Propriétaire. Crée un code pour appairer un autre de ses appareils. Rend `code`, `expiresAt` et le contenu du code QR |
 | `GET /devices` | Appareils, avec leur dernière activité et leur profil : tous pour le propriétaire, les siens pour un membre |
 | `PATCH /devices/{id}` | Renomme un appareil (un membre : un des siens) |
@@ -285,6 +286,21 @@ après son dernier message. `POST …/review-draft` sur une autre discussion ren
 Dans `GET /conversations`, chaque discussion porte un résumé de ce qu'elle a proposé :
 `proposals: { "count", "added", "titles" }`, les trois premiers titres. L'historique
 de l'application s'en sert pour retrouver une proposition passée.
+
+### Discussion à plusieurs
+
+`POST /conversations/{id}/messages` accepte `mentions`, les identifiants des profils
+que le message invite. Seule la personne qui a ouvert la discussion invite, cinq
+personnes au plus ; un profil inconnu ou retiré, ou une invitation venant d'un invité,
+rend `400 validation_failed`. Un entretien d'avis n'accepte aucune mention.
+
+- Une discussion porte `openedBy` et `participants` (`id`, `name`). Chaque message
+  d'une personne porte `author`.
+- Un profil invité voit la discussion dans `GET /conversations`, la lit, y écrit,
+  interrompt un tour, et lit ou confirme ses propositions. `DELETE` lui répond `404`.
+- Un invité écrit avec le fournisseur de la discussion, abonnement compris : la règle
+  `provider_reserved` ne vaut que pour la personne qui a ouvert la discussion.
+- Un profil ni auteur ni invité reçoit `404` partout.
 
 ## 6. Propositions
 

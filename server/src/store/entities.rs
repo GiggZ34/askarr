@@ -244,6 +244,26 @@ pub mod conversation {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
+pub mod conversation_participant {
+    use sea_orm::entity::prelude::*;
+
+    /// A profile invited to a conversation by the person who opened it.
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "conversation_participants")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub conversation_id: String,
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub profile_id: String,
+        pub created_at: DateTime,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
 pub mod message {
     use sea_orm::entity::prelude::*;
 
@@ -266,6 +286,9 @@ pub mod message {
         /// Review interview: this answer is the review itself, not a question.
         pub review_draft: bool,
         pub created_at: DateTime,
+        /// The profile that wrote a message of a person. Empty for an answer, and for a
+        /// message written before conversations could be shared: the opener's.
+        pub author_profile_id: Option<String>,
     }
 
     #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

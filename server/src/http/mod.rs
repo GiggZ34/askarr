@@ -91,6 +91,7 @@ pub fn router(state: AppState) -> Router {
 
     let protected = Router::new()
         .route("/me", get(profiles::me))
+        .route("/people", get(profiles::people))
         .route("/devices", get(pairing::list_devices))
         .route(
             "/devices/{id}",
