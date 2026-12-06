@@ -2,6 +2,8 @@
 //! profiles, root folders, the library, the download queue, lookup and addition
 //! (docs/conception/06-connecteurs.md, sections 3 and 4).
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -10,8 +12,8 @@ use serde_json::{Value, json};
 use thiserror::Error;
 
 use super::{
-    ConnectorError, MAX_ANSWER_BYTES, Service, check_status, decode_json, join, read_json, send_read,
-    send_write,
+    ConnectorError, MAX_ANSWER_BYTES, Service, check_status, decode_json, join, read_json, send_once,
+    send_read, send_write,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,6 +127,36 @@ pub struct QueueRecord {
     pub sizeleft: f64,
 }
 
+/// A film as Radarr's search by name gives it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundMovie {
+    #[serde(default)]
+    pub tmdb_id: i32,
+    #[serde(default)]
+    pub title: String,
+    pub original_title: Option<String>,
+    #[serde(default)]
+    pub year: i32,
+}
+
+/// One release Radarr found for a film of its library, with what Radarr thinks of it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilmRelease {
+    pub guid: String,
+    pub indexer_id: i32,
+    #[serde(default)]
+    pub title: String,
+    /// The film the indexer says this is. Absent or 0: the indexer does not say.
+    pub tmdb_id: Option<i64>,
+    /// The same, as the number of an IMDb id.
+    pub imdb_id: Option<i64>,
+    /// Radarr would not download it by itself: quality, size, too few sources.
+    #[serde(default)]
+    pub rejected: bool,
+}
+
 #[derive(Debug, Deserialize)]
 struct QueuePage {
     #[serde(default)]
@@ -153,6 +185,9 @@ pub enum ArrAddError {
     #[error(transparent)]
     Connector(#[from] ConnectorError),
 }
+
+/// How long Radarr may take to ask every indexer for the releases of a film.
+const RELEASES_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Downloads listed in one call. A home queue holds a handful of entries.
 const QUEUE_PAGE_SIZE: u32 = 1000;
@@ -424,6 +459,51 @@ impl ArrClient {
     /// Radarr's own record of a film, the base of the addition body.
     pub async fn lookup_movie(&self, tmdb_id: i32) -> Result<Value, ConnectorError> {
         self.get(&format!("/movie/lookup/tmdb?tmdbId={tmdb_id}")).await
+    }
+
+    /// The films Radarr finds for these words: a name, with a year or not.
+    pub async fn find_movies(&self, words: &str) -> Result<Vec<FoundMovie>, ConnectorError> {
+        let path = "/movie/lookup";
+        let url = join(&self.base_url, &format!("/api/v3{path}"));
+        let response = send_read(self.kind.service(), path, || {
+            self.http
+                .get(&url)
+                .header("X-Api-Key", &self.api_key)
+                .query(&[("term", words)])
+        })
+        .await?;
+        read_json(self.kind.service(), response).await
+    }
+
+    /// What the indexers have for a film of the library, in the order Radarr prefers.
+    /// Radarr asks every indexer: sent once, and given the time that takes.
+    pub async fn film_releases(&self, movie_id: i32) -> Result<Vec<FilmRelease>, ConnectorError> {
+        let service = self.kind.service();
+        let path = "/release";
+        let request = self
+            .http
+            .get(join(&self.base_url, &format!("/api/v3{path}")))
+            .header("X-Api-Key", &self.api_key)
+            .query(&[("movieId", movie_id)]);
+        let response = check_status(
+            service,
+            send_once(service, path, request, RELEASES_TIMEOUT).await?,
+        )?;
+        read_json(service, response).await
+    }
+
+    /// Has Radarr download one of the releases it just listed.
+    pub async fn download(&self, release: &FilmRelease) -> Result<(), ConnectorError> {
+        let body = json!({ "guid": release.guid, "indexerId": release.indexer_id });
+        self.write(Method::POST, "/release", Some(&body)).await?;
+        Ok(())
+    }
+
+    /// Takes a film out of Radarr. Nothing was downloaded for it yet.
+    pub async fn remove_movie(&self, movie_id: i32) -> Result<(), ConnectorError> {
+        self.write(Method::DELETE, &format!("/movie/{movie_id}"), None)
+            .await?;
+        Ok(())
     }
 
     /// Every series of the Sonarr library.

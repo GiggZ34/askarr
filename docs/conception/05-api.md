@@ -172,8 +172,8 @@ secret.
 | `GET /titles/search?q=&type=&page=` | Recherche TMDB à la main. Chaque résultat porte son état en bibliothèque et sa fiche éventuelle |
 | `GET /titles/shelves/{trending\|popular\|upcoming}?type=&page=` | Listes toutes faites de l'onglet Recherche, dans la même forme que la recherche : `trending` (la semaine ; films et séries mêlés sans `type`), `popular` (`type` obligatoire), `upcoming` (films qui sortent bientôt dans le pays des réglages TMDB ; pas de séries) |
 | `GET /titles/{mediaType}/{tmdbId}` | Détail d'un titre, état, fiche |
-| `GET /titles/{mediaType}/{tmdbId}/sources` | Ce que les indexeurs ont pour un titre, lu par Prowlarr : `status` (`not_configured`, `not_released`, `checked`), `found`, `underLimit` et `limitGb` (films, si une taille maximale est réglée), `bestSeeders`, les cinq `releases` les plus partagées. Une estimation, gardée une demi-heure |
-| `POST /library/additions` | Ajout à la main. Corps : `mediaType`, `tmdbId`, et `force` pour ajouter un titre que les indexeurs n'ont pas (sans lui : `422 no_source`, avec `found`, `underLimit`, `limitGb` en détails) |
+| `GET /titles/{mediaType}/{tmdbId}/sources` | Ce que les indexeurs ont pour un titre, lu par Prowlarr : `status` (`not_configured`, `not_released`, `checked`), `found`, `underLimit` et `limitGb` (films, si une taille maximale est réglée), `bestSeeders`, les cinq `releases` les plus partagées. Une estimation, gardée une demi-heure. Pour un film : `namesake` (un autre film porte ce nom la même année) et `identified` (versions qui portent l'identifiant du film) |
+| `POST /library/additions` | Ajout à la main. Corps : `mediaType`, `tmdbId`, et `force` pour ajouter un titre que les indexeurs n'ont pas (sans lui : `422 no_source`, avec `found`, `underLimit`, `limitGb` en détails). Pour un film qui a un homonyme : `422 no_identified_source` si aucune version acceptée par Radarr ne porte son identifiant ; `force` laisse alors Radarr choisir |
 | `GET /library/additions?page=` | Journal des ajouts de tous les profils ; chaque entrée dit qui l'a faite (`addedBy`) |
 | `GET /sharing` | Ce que le serveur partage, lu dans qBittorrent : `status` (`not_configured`, `read`), `uploadedGb` et `ratio` (ceux des fichiers listés), `allTimeUploadedGb` et `allTimeRatio` (depuis l'installation de qBittorrent, torrents supprimés compris), `uploadSpeed`, et `files`, les fichiers complets, ceux où le partage compte le plus d'abord : `name`, `mediaType?`, `sizeGb`, `seeders?`, `leechers?`, `fewSources`, `ratio`, `uploadedGb`. `502 qbittorrent_…` s'il ne répond pas |
 
@@ -309,7 +309,7 @@ rend `400 validation_failed`. Un entretien d'avis n'accepte aucune mention.
 | Méthode et chemin | Rôle |
 |---|---|
 | `GET /proposals/{id}` | État courant |
-| `POST /proposals/{id}/confirm` | **Ajoute le titre.** Sans corps. `?force=true` l'ajoute même si les indexeurs n'ont rien (sans lui : `422 no_source`, la proposition reste ouverte) |
+| `POST /proposals/{id}/confirm` | **Ajoute le titre.** Sans corps. `?force=true` l'ajoute même si les indexeurs n'ont rien (sans lui : `422 no_source`, la proposition reste ouverte ; de même `422 no_identified_source` pour un film qui a un homonyme) |
 | `POST /proposals/{id}/dismiss` | Écarte la proposition |
 
 Réponse de `confirm` :

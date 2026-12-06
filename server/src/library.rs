@@ -192,6 +192,9 @@ pub struct TitleRef {
 pub struct AddRequest {
     pub title: TitleRef,
     pub is_anime: bool,
+    /// The person asked for the title all the same: the service looks for the download
+    /// by itself, even for a film that has a namesake.
+    pub forced: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -209,6 +212,10 @@ pub enum AddError {
     AlreadyInLibrary,
     #[error("not enough free space: {free_gb} GB free, {min_gb} GB required")]
     NotEnoughDiskSpace { free_gb: u64, min_gb: u32 },
+    /// Another film has this name and this year, and no release Radarr accepts says
+    /// which of them it is.
+    #[error("no release is known to be this film rather than its namesake")]
+    NoIdentifiedRelease,
     #[error(transparent)]
     Connector(#[from] ConnectorError),
     #[error(transparent)]
@@ -580,6 +587,21 @@ impl Library {
         Ok(Some(ArrClient::new(self.http.clone(), kind, &url, &key)))
     }
 
+    /// Whether another film has the name and the year of this one. False when Radarr is
+    /// not set or cannot tell.
+    pub async fn has_namesake(&self, tmdb_id: i32) -> bool {
+        let Ok(Some(client)) = self.client(ArrKind::Radarr).await else {
+            return false;
+        };
+        match client.lookup_movie(tmdb_id).await {
+            Ok(record) => namesake(&client, &record).await,
+            Err(error) => {
+                tracing::warn!(%error, tmdb_id, "could not look for films of the same name");
+                false
+            }
+        }
+    }
+
     /// Adds a film to Radarr or the first season of a series to Sonarr, after checking
     /// that it is not there yet and that the target folder has room.
     pub async fn add(&self, _proof: UserAction, request: AddRequest) -> Result<Added, AddError> {
@@ -613,18 +635,31 @@ impl Library {
         }
         let mut body = client.lookup_movie(tmdb_id).await?;
         check_free_space(&client, ArrKind::Radarr, &folder, settings.min_free_space_gb).await?;
+        // Radarr tells a release by its name and its year. For a film with a namesake
+        // it neither searches nor monitors: it would download the other film, now or
+        // later as a better file. Askarr picks the release instead.
+        let chosen_here = !request.forced && namesake(&client, &body).await;
+        let imdb = body["imdbId"].as_str().and_then(imdb_number);
         complete(
             &mut body,
             Service::Radarr,
             json!({
                 "qualityProfileId": profile,
                 "rootFolderPath": folder,
-                "monitored": true,
+                "monitored": !chosen_here,
                 "minimumAvailability": "released",
-                "addOptions": { "searchForMovie": true },
+                "addOptions": { "searchForMovie": !chosen_here },
             }),
         )?;
         let service_id = client.add(&body).await.map_err(|e| refused(e, Service::Radarr))?;
+        if chosen_here && let Err(error) = download_identified(&client, service_id, tmdb_id, imdb).await {
+            // Left there, the film would be in Radarr with nothing to come, and could
+            // not be asked for again.
+            if let Err(removal) = client.remove_movie(service_id).await {
+                tracing::warn!(error = %removal, tmdb_id, "could not take back a film left without a download");
+            }
+            return Err(error);
+        }
         Ok(Added {
             service: Service::Radarr,
             service_id,
@@ -694,6 +729,73 @@ impl Library {
             service_id,
         })
     }
+}
+
+/// The number of an IMDb id such as `tt7711170`, as the indexers give it.
+pub fn imdb_number(id: &str) -> Option<i64> {
+    id.strip_prefix("tt")?.parse().ok().filter(|number| *number > 0)
+}
+
+/// A name without its case, spaces and punctuation, as the names of releases are read.
+fn plain(name: &str) -> String {
+    name.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Whether another film has the name and the year of this one, `record` being Radarr's
+/// own record of it. False when Radarr cannot tell: the film is then added as any other.
+async fn namesake(client: &ArrClient, record: &Value) -> bool {
+    let (Some(title), Some(year)) = (record["title"].as_str(), record["year"].as_i64()) else {
+        return false;
+    };
+    if year <= 0 {
+        return false;
+    }
+    let tmdb_id = record["tmdbId"].as_i64();
+    let names: Vec<String> = [Some(title), record["originalTitle"].as_str()]
+        .into_iter()
+        .flatten()
+        .map(plain)
+        .filter(|name| !name.is_empty())
+        .collect();
+    match client.find_movies(&format!("{title} {year}")).await {
+        Ok(found) => found.iter().any(|film| {
+            Some(i64::from(film.tmdb_id)) != tmdb_id
+                && i64::from(film.year) == year
+                && [Some(film.title.as_str()), film.original_title.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .any(|name| names.contains(&plain(name)))
+        }),
+        Err(error) => {
+            tracing::warn!(%error, "could not look for films of the same name");
+            false
+        }
+    }
+}
+
+/// Has Radarr download the release it prefers among those it accepts and that carry the
+/// id of the film.
+async fn download_identified(
+    client: &ArrClient,
+    movie_id: i32,
+    tmdb_id: i32,
+    imdb: Option<i64>,
+) -> Result<(), AddError> {
+    let releases = client.film_releases(movie_id).await?;
+    let chosen = releases
+        .iter()
+        .find(|release| {
+            !release.rejected
+                && (release.tmdb_id == Some(i64::from(tmdb_id))
+                    || (imdb.is_some() && release.imdb_id == imdb))
+        })
+        .ok_or(AddError::NoIdentifiedRelease)?;
+    client.download(chosen).await?;
+    tracing::info!(tmdb_id, release = %chosen.title, "release chosen for a film with a namesake");
+    Ok(())
 }
 
 fn missing(what: &str) -> AddError {

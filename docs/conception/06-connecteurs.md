@@ -76,6 +76,10 @@ En-tête `X-Api-Key`. Base : `{url}/api/v3`.
 | Ajout | `POST /movie` → `201` | **[Vérifié]** essai n° 3 |
 | Ajout en double | `400`, `errorCode: "MovieExistsValidator"` | **[Vérifié]** essai n° 3 |
 | Profil inexistant | `400`, `errorCode: "QualityProfileExistsValidator"` | **[Vérifié]** essai n° 3 |
+| Films du même nom | `GET /movie/lookup?term={nom} {année}` → `tmdbId`, `title`, `originalTitle`, `year` | **[Vérifié]** le 2026-12-06 |
+| Versions d'un film | `GET /release?movieId={id}` → dans l'ordre que Radarr préfère : `guid`, `indexerId`, `tmdbId`, `imdbId` (nombres, 0 si l'indexeur ne dit rien), `rejected` | **[Vérifié]** le 2026-12-06 |
+| Télécharger une version | `POST /release` avec `guid` et `indexerId` | **[Vérifié]** le 2026-12-06 |
+| Retirer un film | `DELETE /movie/{id}` | **[À vérifier]** |
 | Limite de taille | `GET /customformat`, `GET /customformat/schema`, `POST` ou `PUT /customformat[/{id}]`, `DELETE /customformat/{id}`, `PUT /qualityprofile/{id}` | **[Vérifié]** le 2026-12-04 |
 
 Corps de l'ajout : l'objet rendu par `lookup`, complété par
@@ -89,6 +93,16 @@ Corps de l'ajout : l'objet rendu par `lookup`, complété par
   "addOptions": { "searchForMovie": true }
 }
 ```
+
+**Film qui a un homonyme.** Radarr reconnaît une version à son nom et à son année : avec
+deux films du même nom la même année, il peut télécharger l'autre. Askarr cherche donc
+les homonymes avec `GET /movie/lookup` (même nom sans casse ni ponctuation, même année,
+autre identifiant). S'il y en a un, le film est ajouté avec `monitored: false` et
+`searchForMovie: false`, puis Askarr lit `GET /release`, prend la première version non
+refusée dont `tmdbId` ou `imdbId` est celui du film, et l'envoie à `POST /release`. Sans
+une telle version, le film est retiré de Radarr et l'ajout est refusé
+(`no_identified_source`). Si Radarr ne répond pas à la recherche d'homonymes, le film
+est ajouté comme les autres.
 
 ## 4. Sonarr
 

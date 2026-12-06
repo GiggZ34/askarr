@@ -24,7 +24,7 @@ use crate::{
     error::{ApiError, ApiResult, ErrorBody},
     library::{self, AddError, AddRequest, Title, TitleRef},
     profiles::Profile,
-    sources::{SourceQuery, SourcesError, SourcesReport},
+    sources::{SourceQuery, SourcesError, SourcesReport, SourcesStatus},
     store::entities::addition,
 };
 
@@ -196,6 +196,11 @@ impl From<AddError> for ApiError {
                 err.to_string(),
             )
             .with_details(json!({ "freeSpaceGb": free_gb, "minFreeSpaceGb": min_gb })),
+            AddError::NoIdentifiedRelease => ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "no_identified_source",
+                "Another film has this name and this year, and no release says which one it is.",
+            ),
             AddError::Connector(e) => e.into(),
             AddError::Settings(e) => e.into(),
         }
@@ -443,7 +448,7 @@ pub async fn title_detail(
         (status = 400, body = ErrorBody, description = "`validation_failed`"),
         (status = 404, body = ErrorBody, description = "TMDB has no such title"),
         (status = 409, body = ErrorBody, description = "`already_in_library`"),
-        (status = 422, body = ErrorBody, description = "`not_enough_disk_space`, `setting_missing`, `no_source` (the indexers have nothing, or nothing under the size limit; `force` adds anyway)"),
+        (status = 422, body = ErrorBody, description = "`not_enough_disk_space`, `setting_missing`, `no_source` (the indexers have nothing, or nothing under the size limit; `force` adds anyway), `no_identified_source` (a film with a namesake, and no release says which film it is; `force` lets Radarr choose)"),
         (status = 502, body = ErrorBody, description = "`radarr_unreachable`, `sonarr_unauthorized`, …"),
     )
 )]
@@ -472,6 +477,7 @@ async fn added(
     let request = AddRequest {
         title,
         is_anime: details.info.is_anime,
+        forced: body.force,
     };
     match state.library.add(UserAction::tap(), request).await {
         Ok(added) => {
@@ -516,7 +522,7 @@ async fn added(
 
 #[utoipa::path(
     get, path = "/api/v1/titles/{mediaType}/{tmdbId}/sources", tag = "titles",
-    description = "What the indexers have for a title, read through Prowlarr: releases found, how many fit under the size limit of the films, how many people share the best one. An estimate, kept half an hour. Without Prowlarr, `status` is `not_configured`.",
+    description = "What the indexers have for a title, read through Prowlarr: releases found, how many fit under the size limit of the films, how many people share the best one. An estimate, kept half an hour. Without Prowlarr, `status` is `not_configured`. For a film, also whether another film has its name and its year, and how many releases carry its id.",
     params(
         ("mediaType" = String, Path, description = "`movie` or `tv`"),
         ("tmdbId" = i32, Path, description = "TMDB id"),
@@ -536,10 +542,18 @@ pub async fn title_sources(
     let tmdb_id: i32 = tmdb_id.parse().map_err(|_| ApiError::not_found("Title"))?;
     let details = state.catalog.details(media_type, tmdb_id).await?;
     let report = state.sources.report(&source_query(&details)).await;
-    Ok(Json(report.map_err(|error| match error {
+    let mut report = report.map_err(|error| match error {
         SourcesError::Settings(e) => ApiError::from(e),
         SourcesError::Connector(e) => ApiError::from(e),
-    })?))
+    })?;
+    if media_type == MediaType::Movie {
+        report.namesake = state.library.has_namesake(tmdb_id).await;
+        if report.status == SourcesStatus::Checked {
+            let imdb = details.imdb_id.as_deref().and_then(library::imdb_number);
+            report.identified = Some(report.identified_as(tmdb_id, imdb));
+        }
+    }
+    Ok(Json(report))
 }
 
 #[utoipa::path(
