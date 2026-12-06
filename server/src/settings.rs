@@ -24,6 +24,9 @@ use crate::{
 pub const SECRET_FIELD: &str = "apiKey";
 const MAX_SECRET_LEN: usize = 2048;
 const MAX_PATH_LEN: usize = 1024;
+/// One GB as Askarr counts it, sizes and free space alike: 1024³ bytes, as Radarr,
+/// Sonarr and qBittorrent show them.
+pub const BYTES_PER_GB: u64 = 1024 * 1024 * 1024;
 
 pub mod secret_names {
     pub const TMDB_API_KEY: &str = "tmdb.api_key";

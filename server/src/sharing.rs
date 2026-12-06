@@ -6,12 +6,14 @@ use std::collections::HashMap;
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use crate::connectors::{
-    qbittorrent::{ServerState, Torrent},
-    tmdb::MediaType,
+use crate::{
+    connectors::{
+        qbittorrent::{ServerState, Torrent},
+        tmdb::MediaType,
+    },
+    settings::BYTES_PER_GB,
 };
 
-const BYTES_PER_GB: f64 = 1024.0 * 1024.0 * 1024.0;
 /// At most this many people have the file: it is poorly shared.
 const FEW_SEEDERS: i64 = 20;
 
@@ -31,7 +33,6 @@ pub struct SharedFile {
     pub name: String,
     /// A film or a series, when the torrent says which.
     pub media_type: Option<MediaType>,
-    pub size_gb: f64,
     /// People who have the whole file. `null` when the tracker did not say.
     pub seeders: Option<i64>,
     /// People who wait for it. `null` when the tracker did not say.
@@ -59,8 +60,6 @@ pub struct SharingReport {
     pub all_time_uploaded_gb: f64,
     /// Sent over received since qBittorrent was installed.
     pub all_time_ratio: Option<f64>,
-    /// Bytes per second being sent now.
-    pub upload_speed: f64,
     /// The files in full, those where sharing counts most first.
     pub files: Vec<SharedFile>,
 }
@@ -73,7 +72,6 @@ impl SharingReport {
             ratio: None,
             all_time_uploaded_gb: 0.0,
             all_time_ratio: None,
-            upload_speed: 0.0,
             files: Vec::new(),
         }
     }
@@ -162,12 +160,11 @@ pub fn report(
             SharedFile {
                 name: readable(&torrent.name),
                 media_type: kind(torrent),
-                size_gb: rounded(torrent.size / BYTES_PER_GB, 1),
                 seeders,
                 leechers: known(torrent.num_incomplete),
                 few_sources: seeders.is_some_and(|seeders| seeders <= FEW_SEEDERS),
                 ratio: rounded(torrent.ratio, 2),
-                uploaded_gb: rounded(torrent.uploaded / BYTES_PER_GB, 3),
+                uploaded_gb: rounded(torrent.uploaded / BYTES_PER_GB as f64, 3),
                 indexer: indexers.get(&torrent.hash.to_lowercase()).cloned(),
             }
         })
@@ -180,10 +177,9 @@ pub fn report(
     });
     SharingReport {
         status: SharingStatus::Read,
-        uploaded_gb: rounded(sent / BYTES_PER_GB, 3),
+        uploaded_gb: rounded(sent / BYTES_PER_GB as f64, 3),
         ratio: (received > 0.0).then(|| rounded(sent / received, 2)),
-        all_time_uploaded_gb: rounded(state.alltime_ul / BYTES_PER_GB, 2),
-        upload_speed: state.up_info_speed,
+        all_time_uploaded_gb: rounded(state.alltime_ul / BYTES_PER_GB as f64, 2),
         all_time_ratio: state
             .global_ratio
             .as_deref()
@@ -201,13 +197,13 @@ mod tests {
         Torrent {
             name: name.to_owned(),
             category: category.to_owned(),
-            size: 3.0 * BYTES_PER_GB,
+            size: 3.0 * BYTES_PER_GB as f64,
             progress,
             num_complete: seeders,
             num_incomplete: leechers,
             ratio: 0.456,
-            uploaded: 1.5 * BYTES_PER_GB,
-            downloaded: 3.0 * BYTES_PER_GB,
+            uploaded: 1.5 * BYTES_PER_GB as f64,
+            downloaded: 3.0 * BYTES_PER_GB as f64,
             ..Torrent::default()
         }
     }
@@ -237,8 +233,7 @@ mod tests {
     #[test]
     fn the_files_where_sharing_counts_most_come_first() {
         let state = ServerState {
-            alltime_ul: 2.5 * BYTES_PER_GB,
-            up_info_speed: 1200.0,
+            alltime_ul: 2.5 * BYTES_PER_GB as f64,
             global_ratio: Some("0.03".into()),
         };
         let shared = report(
@@ -269,7 +264,7 @@ mod tests {
         assert!(rare.few_sources);
         assert_eq!(rare.media_type, Some(MediaType::Movie));
         assert_eq!((rare.seeders, rare.leechers), (Some(13), Some(6)));
-        assert_eq!((rare.size_gb, rare.uploaded_gb, rare.ratio), (3.0, 1.5, 0.46));
+        assert_eq!((rare.uploaded_gb, rare.ratio), (1.5, 0.46));
         assert_eq!(shared.files[1].media_type, Some(MediaType::Tv));
         assert!(!shared.files[2].few_sources);
         // A tracker that said nothing: neither few nor many.

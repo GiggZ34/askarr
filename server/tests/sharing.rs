@@ -32,7 +32,6 @@ async fn the_files_where_sharing_counts_most_come_first() {
     // Since qBittorrent was installed, torrents since removed included.
     assert_eq!(shared.body["allTimeUploadedGb"], 62.0);
     assert_eq!(shared.body["allTimeRatio"], 0.65);
-    assert_eq!(shared.body["uploadSpeed"], 184_320.0);
 
     let files = shared.body["files"].as_array().expect("files");
     let names: Vec<&str> = files.iter().filter_map(|file| file["name"].as_str()).collect();
@@ -53,7 +52,6 @@ async fn the_files_where_sharing_counts_most_come_first() {
         json!({
             "name": "Game of Thrones",
             "mediaType": "tv",
-            "sizeGb": 14.2,
             "seeders": 4,
             "leechers": 9,
             "fewSources": true,

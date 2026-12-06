@@ -17,12 +17,10 @@ use crate::{
         tmdb::TmdbClient,
     },
     settings::{
-        JellyfinSettings, ProwlarrSettings, QbittorrentSettings, RadarrSettings, SettingsError,
+        BYTES_PER_GB, JellyfinSettings, ProwlarrSettings, QbittorrentSettings, RadarrSettings, SettingsError,
         SettingsStore, SonarrSettings, secret_names,
     },
 };
-
-const BYTES_PER_GB: i64 = 1_000_000_000;
 
 #[derive(Debug, Error)]
 pub enum ConnectionError {
@@ -595,7 +593,7 @@ fn missing(what: &str) -> ConnectionTest {
 }
 
 fn to_gb(bytes: i64) -> u64 {
-    u64::try_from(bytes / BYTES_PER_GB).unwrap_or(0)
+    u64::try_from(bytes).map_or(0, |bytes| bytes / BYTES_PER_GB)
 }
 
 /// A configured service after its check.

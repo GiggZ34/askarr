@@ -204,7 +204,7 @@ async fn an_interview_has_no_tools_and_is_not_in_the_history() {
     assert!(!turn.text.contains("tool.started"), "{}", turn.text);
     let all = messages(&app, &token, &conversation).await;
     assert_eq!(all[1]["text"], "And then?");
-    assert_eq!(all[1]["toolCalls"], json!([]));
+    assert_eq!(app.tool_calls(&all[1]["id"]).await, Vec::<Value>::new());
 
     // An agent program that lists the tools of such a turn finds none.
     let turn = app.state.tools.open_turn(Turn {

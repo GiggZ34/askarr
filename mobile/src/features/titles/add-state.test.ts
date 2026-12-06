@@ -8,8 +8,6 @@ const report = (changes: Partial<Schemas['SourcesReport']> = {}): Schemas['Sourc
   underLimit: null,
   limitGb: null,
   bestSeeders: 37,
-  releases: [],
-  checkedAt: null,
   namesake: false,
   identified: 8,
   ...changes,

@@ -215,7 +215,9 @@ qBittorrent par son empreinte ; un fichier que ni Radarr ni Sonarr n'a pris n'a 
 d'indexeur.
 
 **Espace disque** : `freeSpace` du dossier racine visé, lu par `GET /rootfolder` juste
-avant l'ajout. Sur l'installation de test : 530 Go libres sur un volume de 537 Go.
+avant l'ajout. Sur l'installation de test : 530 Go libres sur un volume de 537 Go. Askarr
+compte un Go comme 1024³ octets, tailles et espace libre, comme Radarr, Sonarr et
+qBittorrent l'affichent.
 
 **Limite de taille** : le propriétaire peut fixer dans Askarr la taille maximale d'un
 film et la taille maximale d'une heure d'épisode. Ni Radarr ni Sonarr n'ont ce réglage

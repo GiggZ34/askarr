@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use chrono::{Datelike, NaiveDate, Utc};
 use serde::Serialize;
 use thiserror::Error;
 use utoipa::ToSchema;
@@ -22,7 +22,7 @@ use crate::{
         prowlarr::{self, ProwlarrClient, Release, SearchKind},
         tmdb::MediaType,
     },
-    settings::{ProwlarrSettings, RadarrSettings, SettingsError, SettingsStore, secret_names},
+    settings::{BYTES_PER_GB, ProwlarrSettings, RadarrSettings, SettingsError, SettingsStore, secret_names},
 };
 
 /// What was found is shown as it is this long: a title looked at twice is searched once.
@@ -37,9 +37,6 @@ const QUEUE_SIZE: usize = 300;
 /// The pause between two titles checked in the background: the indexers are asked
 /// little at a time.
 const PACE: Duration = Duration::from_secs(2);
-/// Releases listed in a report, the most shared first.
-const LISTED: usize = 5;
-const BYTES_PER_GB: f64 = 1024.0 * 1024.0 * 1024.0;
 
 #[derive(Debug, Error)]
 pub enum SourcesError {
@@ -70,16 +67,6 @@ pub enum SourcesStatus {
     Checked,
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct SourceRelease {
-    pub title: String,
-    pub size_gb: f64,
-    pub seeders: Option<i64>,
-    pub leechers: Option<i64>,
-    pub indexer: Option<String>,
-}
-
 /// What the indexers have for a title.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -92,9 +79,6 @@ pub struct SourcesReport {
     pub limit_gb: Option<f64>,
     /// People sharing the most shared release.
     pub best_seeders: Option<i64>,
-    /// The most shared releases, at most 5.
-    pub releases: Vec<SourceRelease>,
-    pub checked_at: Option<DateTime<Utc>>,
     /// Films: another film has this name and this year. Radarr tells a release by its
     /// name and its year, and could download the other one: on an addition, Askarr
     /// then chooses the release itself, among those that say which film they are.
@@ -114,8 +98,6 @@ impl SourcesReport {
             under_limit: None,
             limit_gb: None,
             best_seeders: None,
-            releases: Vec::new(),
-            checked_at: None,
             namesake: false,
             identified: None,
             ids: Vec::new(),
@@ -473,7 +455,7 @@ fn summarize(releases: Vec<Release>, limit_gb: Option<f64>) -> SourcesReport {
         })
         .collect();
     unique.sort_by_key(|release| std::cmp::Reverse(release.seeders.unwrap_or(-1)));
-    let size_gb = |release: &Release| release.size / BYTES_PER_GB;
+    let size_gb = |release: &Release| release.size / BYTES_PER_GB as f64;
     SourcesReport {
         status: SourcesStatus::Checked,
         found: u32::try_from(unique.len()).unwrap_or(u32::MAX),
@@ -482,18 +464,6 @@ fn summarize(releases: Vec<Release>, limit_gb: Option<f64>) -> SourcesReport {
         }),
         limit_gb,
         best_seeders: unique.iter().filter_map(|release| release.seeders).max(),
-        releases: unique
-            .iter()
-            .take(LISTED)
-            .map(|release| SourceRelease {
-                title: release.title.clone(),
-                size_gb: (size_gb(release) * 10.0).round() / 10.0,
-                seeders: release.seeders,
-                leechers: release.leechers,
-                indexer: release.indexer.clone(),
-            })
-            .collect(),
-        checked_at: Some(Utc::now()),
         namesake: false,
         identified: None,
         ids: unique
@@ -527,7 +497,7 @@ mod tests {
     fn release(title: &str, gb: f64, seeders: Option<i64>, guid: &str) -> Release {
         Release {
             title: title.to_owned(),
-            size: gb * BYTES_PER_GB,
+            size: gb * BYTES_PER_GB as f64,
             seeders,
             leechers: None,
             indexer: Some("C411".into()),
@@ -625,8 +595,6 @@ mod tests {
         assert_eq!(report.found, 3);
         assert_eq!(report.under_limit, Some(2));
         assert_eq!(report.best_seeders, Some(924));
-        assert_eq!(report.releases[0].title, "A");
-        assert_eq!(report.releases[1].size_gb, 6.2);
         assert!(!report.nothing_to_download());
 
         // Releases exist, but none fits: Radarr would refuse them all.

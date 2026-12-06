@@ -44,16 +44,6 @@ async fn the_sources_of_a_title_are_counted() {
     assert_eq!(found.body["bestSeeders"], 120);
     // No size limit is set: nothing to count against.
     assert_eq!(found.body["underLimit"], Value::Null);
-    let releases = found.body["releases"].as_array().expect("releases");
-    assert_eq!(releases.len(), 3);
-    assert_eq!(releases[0]["seeders"], 120);
-    assert_eq!(releases[0]["sizeGb"], 3.5);
-    assert!(
-        releases
-            .iter()
-            .all(|release| release["title"] != "Something.Else.Entirely.2001.FRENCH.720p")
-    );
-    assert!(found.body["checkedAt"].is_string());
 
     // A series is found the same way.
     let series = sources(&app, &token, "tv", BEBOP).await;

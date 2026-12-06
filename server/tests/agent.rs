@@ -173,7 +173,7 @@ async fn the_agent_cannot_propose_what_the_indexers_do_not_have() {
     // The proposal was refused to the model, which is told why; the app shows none.
     let answer = answer(&app, &token, &conversation).await;
     assert_eq!(answer["proposals"], json!([]));
-    let calls = answer["toolCalls"].as_array().expect("tool calls");
+    let calls = app.tool_calls(&answer["id"]).await;
     let proposing = calls
         .iter()
         .find(|call| call["name"] == "propose_titles")
@@ -274,8 +274,9 @@ async fn a_turn_streams_the_answer_and_keeps_its_trace() {
     assert_eq!(messages[1]["role"], "assistant");
     assert_eq!(messages[1]["status"], "complete");
     assert_eq!(messages[1]["text"], "Je cherche. Voilà.");
-    assert_eq!(messages[1]["toolCalls"].as_array().map(Vec::len), Some(2));
-    assert_eq!(messages[1]["toolCalls"][1]["name"], "propose_titles");
+    let calls = app.tool_calls(&messages[1]["id"]).await;
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[1]["name"], "propose_titles");
     assert_eq!(messages[1]["proposals"][0]["title"]["title"], "Matrix");
 
     let history = app.get("/api/v1/conversations", &token).await;
@@ -336,7 +337,7 @@ async fn titles_are_found_by_criteria() {
     assert_eq!(proposals[0]["title"]["title"], "Cowboy Bebop");
     assert_eq!(proposals[0]["title"]["isAnime"], true);
 
-    let calls = answer["toolCalls"].as_array().expect("tool calls");
+    let calls = app.tool_calls(&answer["id"]).await;
     let outcome = |index: usize| {
         (
             calls[index]["ok"].as_bool(),
@@ -371,9 +372,10 @@ async fn six_proposals_are_refused() {
     assert!(!names(&events(&turn)).contains(&"proposals"), "{}", turn.text);
 
     let answer = answer(&app, &token, &conversation).await;
-    assert_eq!(answer["toolCalls"][0]["ok"], true);
-    assert_eq!(answer["toolCalls"][1]["ok"], false);
-    let refusal = answer["toolCalls"][1]["summary"].as_str().expect("summary");
+    let calls = app.tool_calls(&answer["id"]).await;
+    assert_eq!(calls[0]["ok"], true);
+    assert_eq!(calls[1]["ok"], false);
+    let refusal = calls[1]["summary"].as_str().expect("summary");
     assert!(refusal.starts_with("At most 5 proposals"), "{refusal}");
     assert_eq!(answer["proposals"], json!([]));
 }
@@ -391,11 +393,12 @@ async fn a_title_no_tool_returned_cannot_be_proposed() {
     say(&app, &token, &conversation, "matrix").await;
 
     let answer = answer(&app, &token, &conversation).await;
-    assert_eq!(answer["toolCalls"][1]["ok"], false);
-    let unseen = answer["toolCalls"][1]["summary"].as_str().expect("summary");
+    let calls = app.tool_calls(&answer["id"]).await;
+    assert_eq!(calls[1]["ok"], false);
+    let unseen = calls[1]["summary"].as_str().expect("summary");
     assert!(unseen.contains("was not returned by a tool"), "{unseen}");
-    assert_eq!(answer["toolCalls"][2]["ok"], false);
-    let twice = answer["toolCalls"][2]["summary"].as_str().expect("summary");
+    assert_eq!(calls[2]["ok"], false);
+    let twice = calls[2]["summary"].as_str().expect("summary");
     assert!(twice.contains("listed twice"), "{twice}");
     assert_eq!(answer["proposals"], json!([]));
 }

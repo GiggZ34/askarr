@@ -21,9 +21,10 @@ use super::{
     titles::{self, CATALOGUE, FakeTitle},
     unauthorized,
 };
-use crate::connectors::tmdb::MediaType;
+use crate::{connectors::tmdb::MediaType, settings};
 
-const BYTES_PER_GB: i64 = 1_000_000_000;
+/// Radarr and Sonarr count free space in bytes.
+const BYTES_PER_GB: i64 = settings::BYTES_PER_GB as i64;
 /// What a fake torrent that downloads reports: bytes per second, seconds left, and
 /// how many people it receives from.
 const TORRENT_SPEED: i64 = 12 * 1024 * 1024;

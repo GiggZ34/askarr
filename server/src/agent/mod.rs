@@ -46,9 +46,7 @@ use crate::{
     },
     store::{
         self, Db,
-        entities::{
-            conversation, conversation_participant, fiche, message, profile, proposal, title, tool_call,
-        },
+        entities::{conversation, conversation_participant, fiche, message, profile, proposal, title},
     },
     tools::{ToolBox, ToolEvent, Turn},
 };
@@ -628,18 +626,6 @@ pub enum MessageStatus {
     Error,
 }
 
-/// One use of a tool during an answer.
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct ToolCall {
-    pub id: String,
-    /// `search_titles`, `get_title`, `check_library`, `get_taste_profile`,
-    /// `get_watch_history` or `propose_titles`.
-    pub name: String,
-    pub ok: bool,
-    /// A few words, such as `14 titles`.
-    pub summary: Option<String>,
-}
-
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Message {
@@ -654,7 +640,6 @@ pub struct Message {
     /// Who wrote a message of a person. Absent for an answer.
     pub author: Option<Person>,
     pub created_at: DateTime<Utc>,
-    pub tool_calls: Vec<ToolCall>,
     /// The proposals of this answer, with the present state of each title.
     pub proposals: Vec<Proposal>,
 }
@@ -1160,23 +1145,6 @@ impl Agent {
             .all(&self.db)
             .await?;
         let message_ids: Vec<String> = messages.iter().map(|message| message.id.clone()).collect();
-        let mut tool_calls: HashMap<String, Vec<ToolCall>> = HashMap::new();
-        if !message_ids.is_empty() {
-            let calls = tool_call::Entity::find()
-                .filter(tool_call::Column::MessageId.is_in(message_ids.iter().cloned()))
-                .order_by_asc(tool_call::Column::CreatedAt)
-                .order_by_asc(tool_call::Column::Id)
-                .all(&self.db)
-                .await?;
-            for call in calls {
-                tool_calls.entry(call.message_id).or_default().push(ToolCall {
-                    id: call.id,
-                    name: call.name,
-                    ok: call.ok,
-                    summary: call.summary,
-                });
-            }
-        }
         let mut proposals = self.proposals.of_messages(&message_ids).await?;
         Ok(ConversationDetail {
             conversation: conversation_view(row, &names, &invited),
@@ -1201,7 +1169,6 @@ impl Agent {
                     error_code: message.error_code,
                     review_draft: message.review_draft,
                     created_at: message.created_at.and_utc(),
-                    tool_calls: tool_calls.remove(&message.id).unwrap_or_default(),
                     proposals: proposals.remove(&message.id).unwrap_or_default(),
                     id: message.id,
                 })

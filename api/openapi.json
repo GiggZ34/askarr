@@ -4061,7 +4061,6 @@
           "status",
           "reviewDraft",
           "createdAt",
-          "toolCalls",
           "proposals"
         ],
         "properties": {
@@ -4109,12 +4108,6 @@
           },
           "text": {
             "type": "string"
-          },
-          "toolCalls": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ToolCall"
-            }
           }
         }
       },
@@ -5399,7 +5392,6 @@
         "description": "One file the server has in full and shares.",
         "required": [
           "name",
-          "sizeGb",
           "fewSources",
           "ratio",
           "uploadedGb"
@@ -5452,10 +5444,6 @@
             "format": "int64",
             "description": "People who have the whole file. `null` when the tracker did not say."
           },
-          "sizeGb": {
-            "type": "number",
-            "format": "double"
-          },
           "uploadedGb": {
             "type": "number",
             "format": "double"
@@ -5468,7 +5456,6 @@
           "status",
           "uploadedGb",
           "allTimeUploadedGb",
-          "uploadSpeed",
           "files"
         ],
         "properties": {
@@ -5502,11 +5489,6 @@
           },
           "status": {
             "$ref": "#/components/schemas/SharingStatus"
-          },
-          "uploadSpeed": {
-            "type": "number",
-            "format": "double",
-            "description": "Bytes per second being sent now."
           },
           "uploadedGb": {
             "type": "number",
@@ -5603,49 +5585,12 @@
           }
         ]
       },
-      "SourceRelease": {
-        "type": "object",
-        "required": [
-          "title",
-          "sizeGb"
-        ],
-        "properties": {
-          "indexer": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "leechers": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          },
-          "seeders": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          },
-          "sizeGb": {
-            "type": "number",
-            "format": "double"
-          },
-          "title": {
-            "type": "string"
-          }
-        }
-      },
       "SourcesReport": {
         "type": "object",
         "description": "What the indexers have for a title.",
         "required": [
           "status",
           "found",
-          "releases",
           "namesake"
         ],
         "properties": {
@@ -5656,13 +5601,6 @@
             ],
             "format": "int64",
             "description": "People sharing the most shared release."
-          },
-          "checkedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
           },
           "found": {
             "type": "integer",
@@ -5689,13 +5627,6 @@
           "namesake": {
             "type": "boolean",
             "description": "Films: another film has this name and this year. Radarr tells a release by its\nname and its year, and could download the other one: on an addition, Askarr\nthen chooses the release itself, among those that say which film they are."
-          },
-          "releases": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SourceRelease"
-            },
-            "description": "The most shared releases, at most 5."
           },
           "status": {
             "$ref": "#/components/schemas/SourcesStatus"
@@ -5974,34 +5905,6 @@
             }
           }
         ]
-      },
-      "ToolCall": {
-        "type": "object",
-        "description": "One use of a tool during an answer.",
-        "required": [
-          "id",
-          "name",
-          "ok"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string",
-            "description": "`search_titles`, `get_title`, `check_library`, `get_taste_profile`,\n`get_watch_history` or `propose_titles`."
-          },
-          "ok": {
-            "type": "boolean"
-          },
-          "summary": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "A few words, such as `14 titles`."
-          }
-        }
       },
       "Trailer": {
         "type": "object",
