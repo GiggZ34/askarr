@@ -7,8 +7,8 @@ use utoipa::{
 };
 
 use super::{
-    conversations, fiches, jellyfin, library, pairing, profiles, proposals, providers, reviews, settings,
-    status, titles,
+    conversations, fiches, jellyfin, library, pairing, preferences, profiles, proposals, providers, reviews,
+    settings, status, titles,
 };
 
 #[derive(OpenApi)]
@@ -28,6 +28,8 @@ use super::{
         pairing::revoke_device,
         profiles::me,
         profiles::people,
+        preferences::get_preferences,
+        preferences::put_preferences,
         profiles::jellyfin_session,
         profiles::list_profiles,
         profiles::change_profile,

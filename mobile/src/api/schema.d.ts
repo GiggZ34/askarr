@@ -314,6 +314,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What the profile of the request stated of its own taste. The defaults, which say nothing, when it stated nothing. For every profile. */
+        get: operations["get_preferences"];
+        /** @description Replaces what the profile of the request stated of its own taste: a few words, genres liked and avoided, what it watches, the audience, the longest film and the earliest year accepted. Every field is optional. The agent receives it with each message of a conversation, for every person the conversation is for. */
+        put: operations["put_preferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pairing": {
         parameters: {
             query?: never;
@@ -820,6 +838,11 @@ export interface components {
             qualityProfiles: components["schemas"]["QualityProfile"][];
             rootFolders: components["schemas"]["RootFolderOption"][];
         };
+        /**
+         * @description Who the titles must suit: the youngest person watching.
+         * @enum {string}
+         */
+        Audience: "all" | "from10" | "from12" | "from16" | "adults";
         CastMember: {
             character?: string | null;
             name: string;
@@ -1039,6 +1062,12 @@ export interface components {
              */
             proposalTtlDays: number;
         };
+        /**
+         * @description A genre a person can like or avoid. Films and series do not name their genres the
+         *     same way: these keys stand for both.
+         * @enum {string}
+         */
+        Genre: "action" | "animation" | "adventure" | "comedy" | "crime" | "documentary" | "drama" | "family" | "fantasy" | "history" | "horror" | "music" | "mystery" | "romance" | "science_fiction" | "thriller" | "war" | "western";
         Health: {
             /** @example ok */
             database: string;
@@ -1341,6 +1370,30 @@ export interface components {
         };
         /** @enum {string} */
         Platform: "ios" | "android";
+        /**
+         * @description What a person states of their own taste. Everything is optional: the defaults say
+         *     nothing.
+         */
+        Preferences: {
+            /** @description A few words of their own. */
+            about?: string;
+            audience?: components["schemas"]["Audience"];
+            /** @description A limit for the agent, not a hint. */
+            avoidedGenres?: components["schemas"]["Genre"][];
+            /**
+             * Format: int32
+             * @description Nothing released before this year.
+             */
+            filmsFromYear?: number | null;
+            likedGenres?: components["schemas"]["Genre"][];
+            /**
+             * Format: int32
+             * @description Longest film accepted, in minutes.
+             */
+            maxFilmMinutes?: number | null;
+            /** @description What they watch. Empty: everything. */
+            watches?: components["schemas"]["Watched"][];
+        };
         /** @description A profile, as the app shows it. */
         Profile: {
             /** Format: date-time */
@@ -1898,6 +1951,11 @@ export interface components {
         };
         /** @enum {string} */
         WatchStatus: "watched" | "in_progress";
+        /**
+         * @description A kind of title a person watches.
+         * @enum {string}
+         */
+        Watched: "film" | "series" | "anime";
     };
     responses: never;
     parameters: never;
@@ -2760,6 +2818,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_preferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preferences"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_preferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Preferences"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preferences"];
+                };
+            };
+            /** @description `validation_failed`: more than 600 characters, a genre both liked and avoided, a number out of range */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             401: {

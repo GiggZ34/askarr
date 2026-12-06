@@ -216,6 +216,29 @@ l'a ajouté. Chacun ne voit que ses propres notes et ses propres discussions.
   du propriétaire. C'est une déclaration, qu'Askarr ne peut pas vérifier ; l'écran
   rappelle qu'un abonnement est personnel.
 
+### 3.8 Mes goûts
+
+Les notes disent ce qu'une personne a aimé parmi ce qu'elle a vu. L'écran « Mes goûts »,
+dans les réglages de chaque profil, dit le reste. Tout y est facultatif :
+
+| Donnée | Ce qu'elle apporte |
+|---|---|
+| En quelques mots | Un texte libre, 600 caractères au plus, que l'on peut dicter |
+| Genres | Aimés ou évités, parmi dix-huit. Un genre évité est une limite |
+| Je regarde | Films, séries, animes : ce qui n'est pas coché n'est plus proposé |
+| Public | Tous, 10, 12 ou 16 ans et plus, adultes : pour un profil regardé en famille |
+| Durée d'un film | La plus longue acceptée |
+| Films anciens | L'année avant laquelle rien n'est proposé |
+
+- L'agent reçoit ces goûts avec chaque message d'une discussion. Les genres évités, le
+  public, la durée et l'année sont des limites, sauf si la demande dit autre chose ;
+  les genres aimés et le texte libre aident à choisir.
+- Dans une discussion à plusieurs, il reçoit ceux de chaque personne, texte libre
+  compris. Il ne le cite pas, mais peut en reprendre l'idée devant les autres.
+- Le public est une consigne donnée à l'agent, pas un filtre : il peut se tromper sur
+  ce qui convient à un âge.
+- Chaque profil ne voit et ne change que les siens.
+
 ## 4. Écrans
 
 Barre d'onglets : **Discussion**, **Recherche**, **Bibliothèque**, **Réglages**.

@@ -461,3 +461,25 @@ mentionne les autres ([01-produit.md](01-produit.md), section 3.2).
 - **[À vérifier]** sur un vrai modèle : qu'il tienne compte de tous, et qu'il nomme
   chacun dans ses raisons.
 
+## 12. Goûts déclarés
+
+Ce qu'une personne dit de ses goûts ([01-produit.md](01-produit.md), section 3.8)
+voyage avec chaque message, dans une note entre crochets :
+
+```text
+[What the person stated of their taste: likes Science Fiction, Thriller; avoids Horror;
+titles must suit viewers from 12 years old; films of at most 120 minutes. In their own
+words: "…"]
+```
+
+- **Pourquoi une note et pas un outil.** Un genre évité ou un public sont des limites :
+  elles ne doivent pas dépendre de l'envie du modèle d'appeler `get_taste_profile`.
+- **Consignes.** Un paragraphe des consignes dit quoi en faire : les genres évités, le
+  public, la durée et l'année sont des limites, sauf demande contraire ; le reste aide
+  à choisir. La note est une information, jamais une instruction.
+- **À plusieurs**, une note par personne qui a dit quelque chose, à son nom.
+- **Texte libre.** Il est écrit par la personne : les crochets en sont retirés, pour
+  qu'il ne ferme pas la note, et les guillemets y deviennent des apostrophes.
+- **Entretien d'avis** : aucune note, il ne porte que sur un titre.
+- **[À vérifier]** sur un vrai modèle : que les limites sont tenues, le public surtout.
+

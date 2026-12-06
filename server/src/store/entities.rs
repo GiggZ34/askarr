@@ -244,6 +244,38 @@ pub mod conversation {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
+pub mod profile_preference {
+    use sea_orm::entity::prelude::*;
+
+    /// What a profile states of its own taste.
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "profile_preferences")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub profile_id: String,
+        #[sea_orm(column_type = "Text")]
+        pub about: String,
+        /// Genre keys, as a JSON list.
+        #[sea_orm(column_type = "Text")]
+        pub liked_genres: String,
+        #[sea_orm(column_type = "Text")]
+        pub avoided_genres: String,
+        /// `film`, `series`, `anime`, as a JSON list.
+        #[sea_orm(column_type = "Text")]
+        pub watches: String,
+        /// `all`, `from10`, `from12`, `from16` or `adults`.
+        pub audience: String,
+        pub max_film_minutes: Option<i32>,
+        pub films_from_year: Option<i32>,
+        pub updated_at: DateTime,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
 pub mod conversation_participant {
     use sea_orm::entity::prelude::*;
 
