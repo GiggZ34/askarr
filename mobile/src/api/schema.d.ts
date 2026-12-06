@@ -680,7 +680,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description What the server shares, read in qBittorrent: the totals, and the files it has in full, those where sharing counts most first (few people have them, some wait for them). Without qBittorrent, `status` is `not_configured`. */
+        /** @description What the server shares, read in qBittorrent: the totals, and the files it has in full, those where sharing counts most first (few people have them, some wait for them), each with the indexer Radarr or Sonarr took it from. Without qBittorrent, `status` is `not_configured`. */
         get: operations["sharing"];
         put?: never;
         post?: never;
@@ -1746,6 +1746,11 @@ export interface components {
             /** @description Few people have it: sharing it matters. */
             fewSources: boolean;
             /**
+             * @description The indexer Radarr or Sonarr took it from. `null` for a file they did not
+             *     download, or took too long ago to remember.
+             */
+            indexer?: string | null;
+            /**
              * Format: int64
              * @description People who wait for it. `null` when the tracker did not say.
              */
@@ -1905,6 +1910,11 @@ export interface components {
             directors: string[];
             /** @description Wide pictures of the title, without its backdrop; at most 10. */
             images: string[];
+            /**
+             * @description The indexers what the title has, or is downloading, came from, the latest first:
+             *     one for a film, each one once for a series. Empty when nothing is known.
+             */
+            indexers: string[];
             /** @description Two-letter language code, such as `ja`. */
             originalLanguage?: string | null;
             /**

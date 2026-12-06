@@ -76,6 +76,7 @@ En-tête `X-Api-Key`. Base : `{url}/api/v3`.
 | Ajout | `POST /movie` → `201` | **[Vérifié]** essai n° 3 |
 | Ajout en double | `400`, `errorCode: "MovieExistsValidator"` | **[Vérifié]** essai n° 3 |
 | Profil inexistant | `400`, `errorCode: "QualityProfileExistsValidator"` | **[Vérifié]** essai n° 3 |
+| Indexeur d'un téléchargement | `GET /history/movie?movieId={id}&eventType=1` → les téléchargements pris pour un film : `date`, `downloadId`, `data.indexer` ; `GET /history?page=1&pageSize=1000&eventType=1` → les mêmes pour tous les films, dans `records` | **[Vérifié]** le 2026-12-06 |
 | Films du même nom | `GET /movie/lookup?term={nom} {année}` → `tmdbId`, `title`, `originalTitle`, `year` | **[Vérifié]** le 2026-12-06 |
 | Versions d'un film | `GET /release?movieId={id}` → dans l'ordre que Radarr préfère : `guid`, `indexerId`, `tmdbId`, `imdbId` (nombres, 0 si l'indexeur ne dit rien), `rejected` | **[Vérifié]** le 2026-12-06 |
 | Télécharger une version | `POST /release` avec `guid` et `indexerId` | **[Vérifié]** le 2026-12-06 |
@@ -113,6 +114,7 @@ En-tête `X-Api-Key`. Base : `{url}/api/v3`. Sonarr identifie les séries par **
 | Test de connexion | `GET /system/status` | **[Vérifié]** |
 | Fiche d'une série par TVDB | `GET /series/lookup?term=tvdb:{id}` | **[Vérifié]** |
 | Fiche d'une série par TMDB | `GET /series/lookup?term=tmdb:{id}` → rend aussi `tvdbId` | **[Vérifié]** |
+| Indexeur d'un téléchargement | `GET /history/series?seriesId={id}&eventType=1` et `GET /history?…&eventType=1`, comme chez Radarr | **[Vérifié]** le 2026-12-06 : les appels répondent ; aucun téléchargement à lire |
 | Présence d'une série | `GET /series?tvdbId={id}` → `[]` si absente | **[Vérifié]** |
 | Toute la bibliothèque | `GET /series` | **[Vérifié]** (liste vide sur l'installation de test) |
 | Profils, dossiers, file | `GET /qualityprofile`, `/rootfolder`, `/queue` | **[Vérifié]** |
@@ -202,6 +204,15 @@ l'étape est moins précise mais l'état reste lu.
 Les états de la file et des torrents sont ceux que les services documentent : aucun
 téléchargement n'était en cours pour les relever sur l'installation de test.
 **[À vérifier]** au premier téléchargement.
+
+**Indexeur.** Radarr et Sonarr gardent dans leur historique chaque téléchargement pris
+(`eventType` 1, `grabbed`), avec l'indexeur et le `downloadId`, l'empreinte du torrent.
+Le nom est donné sans le ` (Prowlarr)` que Prowlarr ajoute. La fiche d'un titre lit
+l'historique de ce titre : pour un film, l'indexeur du dernier téléchargement pris, celui
+qu'il a ou qu'il reçoit ; pour une série, chacun une fois. L'écran du partage lit les
+mille derniers téléchargements des deux services et retrouve chaque fichier de
+qBittorrent par son empreinte ; un fichier que ni Radarr ni Sonarr n'a pris n'a pas
+d'indexeur.
 
 **Espace disque** : `freeSpace` du dossier racine visé, lu par `GET /rootfolder` juste
 avant l'ajout. Sur l'installation de test : 530 Go libres sur un volume de 537 Go.

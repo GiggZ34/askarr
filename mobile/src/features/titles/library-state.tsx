@@ -6,7 +6,7 @@ import { Button, ButtonRow } from '@/components/ui';
 import { currentLanguage } from '@/i18n';
 import { fonts, radius, spacing, useColors } from '@/theme';
 
-import { speed, type StepLook, stepLook, timeLeft } from './download-step';
+import { listed, speed, type StepLook, stepLook, timeLeft } from './download-step';
 import { serviceFor, type Title } from './media';
 
 type LibraryState = Schemas['LibraryState'];
@@ -125,11 +125,14 @@ export function LibraryBadge({ state }: { state: LibraryState }) {
 /** State of a title with its explanation and, when it is absent, the way to add it. */
 export function LibraryCard({
   title,
+  indexers = [],
   onAdd,
   onRetry,
   retrying,
 }: {
   title: Title;
+  /** The indexers what the title has, or is downloading, came from. */
+  indexers?: string[];
   onAdd: () => void;
   onRetry: () => void;
   retrying: boolean;
@@ -143,6 +146,7 @@ export function LibraryCard({
       ? t('library.episodes', { available: progress.episodesAvailable, total: progress.episodesTotal })
       : null;
   const detail = (text: string | null) => (text ? <Text style={[styles.detail, { color: colors.muted }]}>{text}</Text> : null);
+  const from = indexers.length > 0 ? listed(indexers, t('common.and')) : null;
   const look = stepLook(title.library);
   const stepColor = useToneColor(look?.tone ?? 'accent');
   const facts = useDownloadFacts(progress);
@@ -178,6 +182,7 @@ export function LibraryCard({
           {progress?.percent == null ? null : <ProgressBar percent={progress.percent} still={look.still} />}
           {detail(look.detail ? t(look.detail, { service }) : facts)}
           {detail(episodes)}
+          {detail(from ? t('library.via', { names: from }) : null)}
         </>
       ) : (
         <>
@@ -196,6 +201,7 @@ export function LibraryCard({
                 : null,
           )}
           {status === 'downloading' ? detail(episodes) : null}
+          {status === 'downloading' ? detail(from ? t('library.via', { names: from }) : null) : null}
         </>
       );
       break;
@@ -207,6 +213,7 @@ export function LibraryCard({
             <Text style={[styles.status, { color: colors.success }]}>{t('library.available')}</Text>
           </View>
           {detail(episodes)}
+          {detail(from ? t(title.mediaType === 'tv' ? 'library.downloadedViaTv' : 'library.downloadedVia', { names: from }) : null)}
         </>
       );
       break;

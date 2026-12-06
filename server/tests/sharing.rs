@@ -59,6 +59,8 @@ async fn the_files_where_sharing_counts_most_come_first() {
             "fewSources": true,
             "ratio": 2.6,
             "uploadedGb": 36.92,
+            // Held from before Sonarr remembers: no indexer to name.
+            "indexer": null,
         })
     );
     assert_eq!(files[1]["mediaType"], "movie");

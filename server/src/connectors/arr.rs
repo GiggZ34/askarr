@@ -157,6 +157,43 @@ pub struct QueueRecord {
     pub timeleft: Option<String>,
 }
 
+/// A download the service took from an indexer, as its history keeps it.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Grab {
+    pub movie_id: Option<i32>,
+    pub series_id: Option<i32>,
+    /// The download in its client: for a torrent, its hash in upper case.
+    pub download_id: Option<String>,
+    /// When it was taken, such as `2024-05-01T18:30:00Z`.
+    pub date: Option<String>,
+    /// `grabbed` for a download taken; the history holds other events too.
+    pub event_type: Option<String>,
+    #[serde(default)]
+    pub data: GrabData,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct GrabData {
+    pub indexer: Option<String>,
+}
+
+impl Grab {
+    /// The name of the indexer, without the ` (Prowlarr)` that Prowlarr adds to the
+    /// indexers it gives the service.
+    pub fn indexer(&self) -> Option<String> {
+        let name = self.data.indexer.as_deref()?.trim();
+        let name = name.strip_suffix("(Prowlarr)").map_or(name, str::trim_end);
+        (!name.is_empty()).then(|| name.to_owned())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct GrabPage {
+    #[serde(default)]
+    records: Vec<Grab>,
+}
+
 /// Something the service was asked to do, done or not.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -257,6 +294,11 @@ pub enum ArrAddError {
     Connector(#[from] ConnectorError),
 }
 
+/// Downloads read from the history in one call: the latest ones.
+const GRABS_LISTED: u32 = 1000;
+/// The event of the history that is a download taken, as the services number it.
+const GRABBED: u32 = 1;
+
 /// How long Radarr may take to ask every indexer for the releases of a film.
 const RELEASES_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -273,6 +315,14 @@ const SIZE_RULE_CEILING_GB: f64 = 10_000.0;
 /// Sonarr refuses a maximum too close to a quality's minimum size; a quality whose
 /// minimum is nearer than this to the limit is left as it is. MB per minute.
 const DEFINITION_MARGIN: f64 = 2.0;
+
+/// Keeps the downloads taken, the newest first. The dates are written so that their
+/// text sorts as they do.
+fn newest_first(mut grabs: Vec<Grab>) -> Vec<Grab> {
+    grabs.retain(|grab| grab.event_type.as_deref().is_none_or(|event| event == "grabbed"));
+    grabs.sort_by(|a, b| b.date.cmp(&a.date));
+    grabs
+}
 
 /// Sonarr counts sizes in MB per minute of episode.
 fn mb_per_minute(gb_per_hour: f64) -> f64 {
@@ -600,6 +650,25 @@ impl ArrClient {
         Ok(page.records)
     }
 
+    /// The downloads the service took lately, the newest first.
+    pub async fn grabs(&self) -> Result<Vec<Grab>, ConnectorError> {
+        let page: GrabPage = self
+            .get(&format!(
+                "/history?page=1&pageSize={GRABS_LISTED}&eventType={GRABBED}&sortKey=date&sortDirection=descending"
+            ))
+            .await?;
+        Ok(newest_first(page.records))
+    }
+
+    /// The downloads the service took for one of its films or series, the newest first.
+    pub async fn grabs_of(&self, id: i32) -> Result<Vec<Grab>, ConnectorError> {
+        let path = match self.kind {
+            ArrKind::Radarr => format!("/history/movie?movieId={id}&eventType={GRABBED}"),
+            ArrKind::Sonarr => format!("/history/series?seriesId={id}&eventType={GRABBED}"),
+        };
+        Ok(newest_first(self.get(&path).await?))
+    }
+
     /// What the service was asked to do lately, and is doing now.
     pub async fn commands(&self) -> Result<Vec<Command>, ConnectorError> {
         self.get("/command").await
@@ -647,6 +716,40 @@ impl ArrClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_indexer_is_named_without_what_prowlarr_adds() {
+        let from = |name: Option<&str>| Grab {
+            data: GrabData {
+                indexer: name.map(str::to_owned),
+            },
+            ..Grab::default()
+        };
+        assert_eq!(from(Some("C411 (Prowlarr)")).indexer().as_deref(), Some("C411"));
+        assert_eq!(
+            from(Some("YggReborn (API) (Prowlarr)")).indexer().as_deref(),
+            Some("YggReborn (API)")
+        );
+        assert_eq!(from(Some("Nyaa")).indexer().as_deref(), Some("Nyaa"));
+        assert_eq!(from(Some("  ")).indexer(), None);
+        assert_eq!(from(None).indexer(), None);
+    }
+
+    #[test]
+    fn the_downloads_taken_are_kept_the_newest_first() {
+        let event = |kind: &str, date: &str| Grab {
+            event_type: Some(kind.into()),
+            date: Some(date.into()),
+            ..Grab::default()
+        };
+        let kept = newest_first(vec![
+            event("grabbed", "2026-12-05T20:24:00Z"),
+            event("downloadFolderImported", "2026-12-06T13:20:00Z"),
+            event("grabbed", "2026-12-06T12:58:00Z"),
+        ]);
+        let dates: Vec<&str> = kept.iter().filter_map(|grab| grab.date.as_deref()).collect();
+        assert_eq!(dates, ["2026-12-06T12:58:00Z", "2026-12-05T20:24:00Z"]);
+    }
 
     #[test]
     fn the_episode_searched_is_read_in_what_sonarr_says() {
