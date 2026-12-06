@@ -25,6 +25,7 @@ use crate::{
     http,
     jellyfin_import::JellyfinImport,
     library::Library,
+    preferences::PreferencesStore,
     profiles::Profiles,
     proposals::Proposals,
     reviews_index::ReviewsIndex,
@@ -67,6 +68,7 @@ pub struct AppInner {
     pub proposals: Proposals,
     pub fiches: Fiches,
     pub profiles: Profiles,
+    pub preferences: PreferencesStore,
     pub jellyfin_import: Arc<JellyfinImport>,
     /// The search in reviews, when the option is enabled on the server.
     pub reviews: Option<Arc<ReviewsIndex>>,
@@ -174,6 +176,7 @@ impl AppState {
                 profiles.clone(),
             )),
             profiles,
+            preferences: PreferencesStore::new(db.clone()),
             fiches,
             reviews,
             proposals,

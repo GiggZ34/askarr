@@ -7,6 +7,7 @@ pub mod jellyfin;
 pub mod library;
 pub mod openapi;
 pub mod pairing;
+pub mod preferences;
 pub mod profiles;
 pub mod proposals;
 pub mod providers;
@@ -92,6 +93,10 @@ pub fn router(state: AppState) -> Router {
     let protected = Router::new()
         .route("/me", get(profiles::me))
         .route("/people", get(profiles::people))
+        .route(
+            "/me/preferences",
+            get(preferences::get_preferences).put(preferences::put_preferences),
+        )
         .route("/devices", get(pairing::list_devices))
         .route(
             "/devices/{id}",

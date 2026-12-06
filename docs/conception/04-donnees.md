@@ -84,6 +84,19 @@ CREATE TABLE profiles (
   owners_own         INTEGER NOT NULL DEFAULT 0       -- déclaré par le propriétaire comme un autre profil à lui
 );
 
+-- Ce qu'un profil dit de ses propres goûts.
+CREATE TABLE profile_preferences (
+  profile_id       TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+  about            TEXT NOT NULL,                     -- quelques mots, 600 caractères au plus
+  liked_genres     TEXT NOT NULL,                     -- liste JSON de clés de genre
+  avoided_genres   TEXT NOT NULL,
+  watches          TEXT NOT NULL,                     -- liste JSON : 'film' | 'series' | 'anime' ; vide : tout
+  audience         TEXT NOT NULL,                     -- 'all' | 'from10' | 'from12' | 'from16' | 'adults'
+  max_film_minutes INTEGER,
+  films_from_year  INTEGER,
+  updated_at       TEXT NOT NULL
+);
+
 CREATE TABLE devices (
   id           TEXT PRIMARY KEY,
   profile_id   TEXT NOT NULL,                         -- le profil auquel il appartient

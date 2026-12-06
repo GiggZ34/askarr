@@ -1139,6 +1139,82 @@
         }
       }
     },
+    "/api/v1/me/preferences": {
+      "get": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "What the profile of the request stated of its own taste. The defaults, which say nothing, when it stated nothing. For every profile.",
+        "operationId": "get_preferences",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "Replaces what the profile of the request stated of its own taste: a few words, genres liked and avoided, what it watches, the audience, the longest film and the earliest year accepted. Every field is optional. The agent receives it with each message of a conversation, for every person the conversation is for.",
+        "operationId": "put_preferences",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Preferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`: more than 600 characters, a genre both liked and avoided, a number out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pairing": {
       "post": {
         "tags": [
@@ -2895,6 +2971,17 @@
           }
         }
       },
+      "Audience": {
+        "type": "string",
+        "description": "Who the titles must suit: the youngest person watching.",
+        "enum": [
+          "all",
+          "from10",
+          "from12",
+          "from16",
+          "adults"
+        ]
+      },
       "CastMember": {
         "type": "object",
         "required": [
@@ -3469,6 +3556,30 @@
           }
         },
         "additionalProperties": false
+      },
+      "Genre": {
+        "type": "string",
+        "description": "A genre a person can like or avoid. Films and series do not name their genres the\nsame way: these keys stand for both.",
+        "enum": [
+          "action",
+          "animation",
+          "adventure",
+          "comedy",
+          "crime",
+          "documentary",
+          "drama",
+          "family",
+          "fantasy",
+          "history",
+          "horror",
+          "music",
+          "mystery",
+          "romance",
+          "science_fiction",
+          "thriller",
+          "war",
+          "western"
+        ]
       },
       "Health": {
         "type": "object",
@@ -4261,6 +4372,56 @@
           "ios",
           "android"
         ]
+      },
+      "Preferences": {
+        "type": "object",
+        "description": "What a person states of their own taste. Everything is optional: the defaults say\nnothing.",
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "A few words of their own."
+          },
+          "audience": {
+            "$ref": "#/components/schemas/Audience"
+          },
+          "avoidedGenres": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Genre"
+            },
+            "description": "A limit for the agent, not a hint."
+          },
+          "filmsFromYear": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Nothing released before this year."
+          },
+          "likedGenres": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Genre"
+            }
+          },
+          "maxFilmMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Longest film accepted, in minutes."
+          },
+          "watches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Watched"
+            },
+            "description": "What they watch. Empty: everything."
+          }
+        },
+        "additionalProperties": false
       },
       "Profile": {
         "type": "object",
@@ -5773,6 +5934,15 @@
         "enum": [
           "watched",
           "in_progress"
+        ]
+      },
+      "Watched": {
+        "type": "string",
+        "description": "A kind of title a person watches.",
+        "enum": [
+          "film",
+          "series",
+          "anime"
         ]
       }
     },

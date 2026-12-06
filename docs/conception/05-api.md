@@ -52,6 +52,8 @@ anglais destiné aux journaux et au débogage.
 | `POST /pairing` | Sans authentification. Corps : `code`, `deviceName`, `platform`, `appVersion`. Rend le jeton d'appareil, une seule fois |
 | `POST /session/jellyfin` | Sans authentification. Corps : `username`, `password`, `deviceName`, `platform`, `appVersion`. Vérifie le nom et le mot de passe auprès du Jellyfin de l'installation, crée le profil à la première connexion et rend le jeton d'appareil. `403 owner_uses_pairing_code` pour le compte Jellyfin du propriétaire, `403 profile_removed`, `422 setting_missing` si Jellyfin n'est pas relié, `502 jellyfin_unauthorized` si Jellyfin refuse. Compte dans la même limite d'essais que l'appairage |
 | `GET /me` | Le profil et l'appareil de la requête |
+| `GET /me/preferences` | Ce que le profil a dit de ses goûts : `about`, `likedGenres`, `avoidedGenres`, `watches`, `audience`, `maxFilmMinutes`, `filmsFromYear`. Les valeurs par défaut ne disent rien |
+| `PUT /me/preferences` | Les remplace. Tous les champs sont facultatifs. `400` : plus de 600 caractères, un genre à la fois aimé et évité, un nombre hors bornes |
 | `GET /people` | Les autres personnes du foyer (`id`, `name`), le propriétaire d'abord : celles qu'on peut mentionner dans une discussion. Pour tous les profils |
 | `POST /pairing/codes` | Propriétaire. Crée un code pour appairer un autre de ses appareils. Rend `code`, `expiresAt` et le contenu du code QR |
 | `GET /devices` | Appareils, avec leur dernière activité et leur profil : tous pour le propriétaire, les siens pour un membre |
