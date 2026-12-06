@@ -5,18 +5,9 @@ use axum::{Json, extract::State};
 use super::extract::{ApiJson, CurrentProfile};
 use crate::{
     app::AppState,
-    error::{ApiError, ApiResult, ErrorBody},
-    preferences::{Preferences, PreferencesError},
+    error::{ApiResult, ErrorBody},
+    preferences::Preferences,
 };
-
-impl From<PreferencesError> for ApiError {
-    fn from(err: PreferencesError) -> Self {
-        match err {
-            PreferencesError::Invalid { field, reason } => ApiError::validation(field, reason),
-            PreferencesError::Db(e) => e.into(),
-        }
-    }
-}
 
 #[utoipa::path(
     get, path = "/api/v1/me/preferences", tag = "pairing",

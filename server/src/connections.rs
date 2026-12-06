@@ -220,12 +220,7 @@ impl Connections {
     ) -> Result<ConnectionTest, ConnectionError> {
         let stored = self.arr_target(kind).await?;
         let name = kind.service().display_name();
-        // The stored key only ever goes to the stored address: testing another address
-        // needs its key in the same request.
-        let (url, key) = match url {
-            Some(url) => (Some(url), api_key),
-            None => (stored.url, api_key.or(stored.api_key)),
-        };
+        let (url, key) = target(url, api_key, stored.url, stored.api_key);
         let Some(url) = url else {
             return Ok(missing(&format!("{name} address")));
         };
@@ -246,11 +241,7 @@ impl Connections {
     ) -> Result<ConnectionTest, ConnectionError> {
         let stored_url = self.settings.load::<ProwlarrSettings>().await?.url;
         let stored_key = self.settings.secret(secret_names::PROWLARR_API_KEY).await?;
-        // As for Radarr: the stored key only ever goes to the stored address.
-        let (url, key) = match url {
-            Some(url) => (Some(url), api_key),
-            None => (stored_url, api_key.or(stored_key)),
-        };
+        let (url, key) = target(url, api_key, stored_url, stored_key);
         let Some(url) = url else {
             return Ok(missing("Prowlarr address"));
         };
@@ -272,11 +263,7 @@ impl Connections {
     ) -> Result<ConnectionTest, ConnectionError> {
         let stored = self.settings.load::<QbittorrentSettings>().await?;
         let stored_password = self.settings.secret(secret_names::QBITTORRENT_PASSWORD).await?;
-        // As for Radarr: the stored password only ever goes to the stored address.
-        let (url, password) = match url {
-            Some(url) => (Some(url), password),
-            None => (stored.url, password.or(stored_password)),
-        };
+        let (url, password) = target(url, password, stored.url, stored_password);
         let Some(url) = url else {
             return Ok(missing("qBittorrent address"));
         };
@@ -587,6 +574,20 @@ fn validated_url(raw: &str) -> Result<String, ConnectionError> {
         })
     })?;
     Ok(raw.trim().trim_end_matches('/').to_owned())
+}
+
+/// The address to test and the secret to send it. The stored secret only ever goes to
+/// the stored address: testing another address needs its secret in the same request.
+fn target(
+    url: Option<String>,
+    secret: Option<String>,
+    stored_url: Option<String>,
+    stored_secret: Option<String>,
+) -> (Option<String>, Option<String>) {
+    match url {
+        Some(url) => (Some(url), secret),
+        None => (stored_url, secret.or(stored_secret)),
+    }
 }
 
 fn missing(what: &str) -> ConnectionTest {

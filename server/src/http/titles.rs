@@ -3,28 +3,27 @@
 
 use axum::{
     Json,
-    extract::{Path, Query, State, rejection::QueryRejection},
+    extract::{Path, State},
     http::StatusCode,
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use utoipa::ToSchema;
 
 use super::{
     UserAction,
-    extract::{ApiJson, CurrentDevice, CurrentProfile},
+    extract::{ApiJson, ApiQuery, CurrentDevice, CurrentProfile, TitlePath},
     to_the_end,
 };
 use crate::{
-    additions::{self, AdditionError, NewAddition},
+    additions::{self, NewAddition},
     app::AppState,
-    catalog::{self, CastMember, CatalogError, TitleDetails, TitleInfo, Trailer},
-    connectors::{ConnectorError, tmdb::MediaType},
+    catalog::{self, CastMember, TitleDetails, TitleInfo, Trailer},
+    connectors::tmdb::MediaType,
     error::{ApiError, ApiResult, ErrorBody},
-    library::{self, AddError, LibraryStatus, Title, TitleRef},
+    library::{self, LibraryStatus, Title, TitleRef},
     profiles::Profile,
-    sources::{SourceQuery, SourcesError, SourcesReport, SourcesStatus},
+    sources::{SourceQuery, SourcesReport, SourcesStatus},
     store::entities::addition,
 };
 
@@ -128,90 +127,6 @@ pub struct PageParams {
     page: Option<u64>,
 }
 
-impl From<ConnectorError> for ApiError {
-    fn from(err: ConnectorError) -> Self {
-        ApiError::new(StatusCode::BAD_GATEWAY, err.code(), err.to_string())
-    }
-}
-
-impl From<CatalogError> for ApiError {
-    fn from(err: CatalogError) -> Self {
-        match err {
-            CatalogError::MissingKey => ApiError::setting_missing("TMDB key"),
-            CatalogError::NotFound => ApiError::not_found("Title"),
-            CatalogError::UnknownGenre { .. } => ApiError::validation("genres", err.to_string()),
-            CatalogError::Connector(e) => e.into(),
-            CatalogError::Settings(e) => e.into(),
-            CatalogError::Db(e) => e.into(),
-        }
-    }
-}
-
-impl From<AddError> for ApiError {
-    fn from(err: AddError) -> Self {
-        match err {
-            AddError::SettingMissing(what) => ApiError::setting_missing(&what),
-            AddError::AlreadyInLibrary => ApiError::new(
-                StatusCode::CONFLICT,
-                "already_in_library",
-                "This title is already in the library.",
-            ),
-            AddError::NotEnoughDiskSpace { free_gb, min_gb } => ApiError::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "not_enough_disk_space",
-                err.to_string(),
-            )
-            .with_details(json!({ "freeSpaceGb": free_gb, "minFreeSpaceGb": min_gb })),
-            AddError::NoIdentifiedRelease => ApiError::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "no_identified_source",
-                "Another film has this name and this year, and no release says which one it is.",
-            ),
-            AddError::Connector(e) => e.into(),
-            AddError::Settings(e) => e.into(),
-        }
-    }
-}
-
-impl From<AdditionError> for ApiError {
-    fn from(err: AdditionError) -> Self {
-        let conflict = |code: &str, message: &str| ApiError::new(StatusCode::CONFLICT, code, message);
-        match err {
-            AdditionError::NoSource {
-                found,
-                under_limit,
-                limit_gb,
-            } => ApiError::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "no_source",
-                "The indexers have nothing to download for this title.",
-            )
-            .with_details(json!({
-                "found": found,
-                "underLimit": under_limit,
-                "limitGb": limit_gb,
-            })),
-            AdditionError::UnknownProposal => ApiError::not_found("Proposal"),
-            AdditionError::ProposalExpired => {
-                conflict("proposal_expired", "This proposal is too old to be confirmed.")
-            }
-            AdditionError::ProposalNotOpen => {
-                conflict("proposal_not_open", "This proposal was already handled.")
-            }
-            AdditionError::UnreadableTitle => ApiError::internal(),
-            AdditionError::Add(e) => e.into(),
-            AdditionError::Catalog(e) => e.into(),
-            AdditionError::Db(e) => e.into(),
-        }
-    }
-}
-
-fn query<T>(params: Result<Query<T>, QueryRejection>) -> ApiResult<T> {
-    params
-        .map(|Query(params)| params)
-        .map_err(|rejection| ApiError::validation("query", rejection.body_text()))
-}
-
 fn reference(details: &TitleDetails) -> TitleRef {
     TitleRef {
         media_type: details.info.media_type,
@@ -238,9 +153,8 @@ fn reference(details: &TitleDetails) -> TitleRef {
 pub async fn search(
     State(state): State<AppState>,
     CurrentProfile(profile): CurrentProfile,
-    params: Result<Query<SearchParams>, QueryRejection>,
+    ApiQuery(params): ApiQuery<SearchParams>,
 ) -> ApiResult<Json<SearchResults>> {
-    let params = query(params)?;
     let text = params.q.as_deref().map(str::trim).unwrap_or_default();
     if text.is_empty() {
         return Err(ApiError::validation("q", "required"));
@@ -354,9 +268,8 @@ pub async fn shelf(
     State(state): State<AppState>,
     CurrentProfile(profile): CurrentProfile,
     Path(shelf): Path<String>,
-    params: Result<Query<ShelfParams>, QueryRejection>,
+    ApiQuery(params): ApiQuery<ShelfParams>,
 ) -> ApiResult<Json<SearchResults>> {
-    let params = query(params)?;
     let scope = match params.kind.as_deref() {
         None | Some("") => None,
         Some(raw) => {
@@ -406,14 +319,8 @@ pub async fn shelf(
 pub async fn title_detail(
     State(state): State<AppState>,
     CurrentProfile(profile): CurrentProfile,
-    Path((media_type, tmdb_id)): Path<(String, String)>,
+    TitlePath { media_type, tmdb_id }: TitlePath,
 ) -> ApiResult<Json<TitleDetail>> {
-    let media_type = MediaType::parse(&media_type).ok_or_else(|| ApiError::not_found("Title"))?;
-    let tmdb_id: i32 = tmdb_id
-        .parse()
-        .ok()
-        .filter(|id| *id > 0)
-        .ok_or_else(|| ApiError::not_found("Title"))?;
     let details = state.catalog.details(media_type, tmdb_id).await?;
     let library = state.library.state(reference(&details)).await;
     // Something was downloaded for it, or is being: where from.
@@ -523,16 +430,10 @@ async fn added(
 pub async fn title_sources(
     State(state): State<AppState>,
     _device: CurrentDevice,
-    Path((media_type, tmdb_id)): Path<(String, String)>,
+    TitlePath { media_type, tmdb_id }: TitlePath,
 ) -> ApiResult<Json<SourcesReport>> {
-    let media_type = MediaType::parse(&media_type).ok_or_else(|| ApiError::not_found("Title"))?;
-    let tmdb_id: i32 = tmdb_id.parse().map_err(|_| ApiError::not_found("Title"))?;
     let details = state.catalog.details(media_type, tmdb_id).await?;
-    let report = state.sources.report(&additions::source_query(&details)).await;
-    let mut report = report.map_err(|error| match error {
-        SourcesError::Settings(e) => ApiError::from(e),
-        SourcesError::Connector(e) => ApiError::from(e),
-    })?;
+    let mut report = state.sources.report(&additions::source_query(&details)).await?;
     if media_type == MediaType::Movie {
         report.namesake = state.library.has_namesake(tmdb_id).await;
         if report.status == SourcesStatus::Checked {
@@ -552,9 +453,9 @@ pub async fn title_sources(
 pub async fn list_additions(
     State(state): State<AppState>,
     _device: CurrentDevice,
-    params: Result<Query<PageParams>, QueryRejection>,
+    ApiQuery(params): ApiQuery<PageParams>,
 ) -> ApiResult<Json<AdditionList>> {
-    let page = query(params)?.page.unwrap_or(1);
+    let page = params.page.unwrap_or(1);
     if page == 0 {
         return Err(ApiError::validation("page", "starts at 1"));
     }

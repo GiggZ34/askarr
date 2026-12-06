@@ -8,27 +8,12 @@ use super::extract::CurrentDevice;
 use crate::{
     app::AppState,
     error::{ApiError, ApiResult, ErrorBody},
-    reviews_index::IndexError,
 };
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ReindexReport {
     /// Reviews that can be found now.
     pub indexed: usize,
-}
-
-impl From<IndexError> for ApiError {
-    fn from(err: IndexError) -> Self {
-        match err {
-            IndexError::Embed(error) => {
-                ApiError::new(StatusCode::BAD_GATEWAY, error.code(), error.to_string())
-            }
-            IndexError::Store(message) => {
-                tracing::error!(error = message, "the review index failed");
-                ApiError::internal()
-            }
-        }
-    }
 }
 
 #[utoipa::path(

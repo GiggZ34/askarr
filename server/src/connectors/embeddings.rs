@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::json;
 use thiserror::Error;
 
-use super::{MAX_ANSWER_BYTES, decode_json};
+use super::{MAX_ANSWER_BYTES, decode_json, send_logged};
 use crate::config::RagProvider;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -19,6 +19,7 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 const BATCH: usize = 32;
 const VOYAGE_URL: &str = "https://api.voyageai.com";
 const MISTRAL_URL: &str = "https://api.mistral.ai";
+const PATH: &str = "/v1/embeddings";
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum EmbedError {
@@ -117,16 +118,17 @@ impl Embedder {
                 Purpose::Query => "query",
             });
         }
-        let response = self
+        let request = self
             .http
-            .post(format!("{}/v1/embeddings", self.base_url))
+            .post(format!("{}{PATH}", self.base_url))
             .bearer_auth(&self.api_key)
-            .timeout(TIMEOUT)
-            .json(&body)
-            .send()
+            .json(&body);
+        let response = send_logged("rag", PATH, request, TIMEOUT)
             .await
             // The address may carry nothing secret, but the error text is kept short.
             .map_err(|error| EmbedError::Unreachable(error.without_url().to_string()))?;
+        // Not `check_status`: a busy provider (429) is unreachable for now, and the
+        // codes are the option's own.
         match response.status() {
             status if status.is_success() => {}
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => return Err(EmbedError::Unauthorized),

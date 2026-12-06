@@ -61,7 +61,6 @@ pub async fn connect(url: &str) -> Result<Db, DbErr> {
     Ok(db)
 }
 
-/// Current time in UTC. Every stored date is UTC.
 /// The last page a list accepts: far beyond any real list, and small enough for its
 /// offset to stay a number every database takes.
 pub const MAX_LIST_PAGE: u64 = 100_000;
@@ -71,6 +70,16 @@ pub fn page_index(page: u64) -> u64 {
     page.clamp(1, MAX_LIST_PAGE) - 1
 }
 
+/// The page of a list held in memory, asked for from 1 and kept within what a list
+/// accepts, with the number of pages of `size` items.
+pub fn paginate<T>(items: Vec<T>, page: u64, size: u64) -> (Vec<T>, u64) {
+    let total_pages = (items.len() as u64).div_ceil(size);
+    let start = usize::try_from(page_index(page).saturating_mul(size)).unwrap_or(usize::MAX);
+    let size = usize::try_from(size).unwrap_or(usize::MAX);
+    (items.into_iter().skip(start).take(size).collect(), total_pages)
+}
+
+/// Current time in UTC. Every stored date is UTC.
 pub fn now() -> NaiveDateTime {
     Utc::now().naive_utc()
 }
