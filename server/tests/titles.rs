@@ -145,7 +145,7 @@ async fn search_gives_titles_with_their_library_state() {
     );
     assert_eq!(
         arrival["library"],
-        json!({ "status": "available", "progress": null })
+        json!({ "status": "available", "step": null, "progress": null })
     );
 
     let matrix = search(&app, &token, "q=matrix").await;
@@ -264,7 +264,7 @@ async fn library_state_is_unknown_when_a_service_does_not_answer() {
     let matrix = search(&app, &token, "q=matrix").await;
     assert_eq!(
         only(&matrix)["library"],
-        json!({ "status": "unknown", "progress": null })
+        json!({ "status": "unknown", "step": null, "progress": null })
     );
     // Sonarr still answers.
     let breaking_bad = search(&app, &token, "q=breaking").await;
@@ -379,7 +379,15 @@ async fn a_film_is_added_then_wanted_downloading_and_available() {
         state(search(&app, &token, "q=matrix").await),
         json!({
             "status": "downloading",
-            "progress": { "percent": 40, "episodesAvailable": null, "episodesTotal": null }
+            "step": "downloading",
+            "progress": {
+                "percent": 40,
+                "episodesAvailable": null,
+                "episodesTotal": null,
+                "bytesPerSecond": 12 * 1024 * 1024,
+                "secondsLeft": 480,
+                "sources": 24
+            }
         })
     );
 
@@ -425,7 +433,15 @@ async fn a_series_is_added_with_its_first_season_and_an_anime_as_anime() {
         detail.body["library"],
         json!({
             "status": "wanted",
-            "progress": { "percent": null, "episodesAvailable": 0, "episodesTotal": 9 }
+            "step": "waiting",
+            "progress": {
+                "percent": null,
+                "episodesAvailable": 0,
+                "episodesTotal": 9,
+                "bytesPerSecond": null,
+                "secondsLeft": null,
+                "sources": null
+            }
         })
     );
 

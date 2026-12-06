@@ -1169,6 +1169,11 @@ export interface components {
         };
         LibraryProgress: {
             /**
+             * Format: int64
+             * @description What is being received now. Known with qBittorrent only.
+             */
+            bytesPerSecond?: number | null;
+            /**
              * Format: int32
              * @description Series: episodes with a file.
              */
@@ -1183,13 +1188,29 @@ export interface components {
              * @description Share of the download already received, from 0 to 100.
              */
             percent?: number | null;
+            /**
+             * Format: int64
+             * @description Time left, as qBittorrent estimates it, or else Radarr or Sonarr.
+             */
+            secondsLeft?: number | null;
+            /**
+             * Format: int32
+             * @description People the download receives from now. Known with qBittorrent only.
+             */
+            sources?: number | null;
         };
         LibraryState: {
             progress?: components["schemas"]["LibraryProgress"] | null;
             status: components["schemas"]["LibraryStatus"];
+            step?: components["schemas"]["LibraryStep"] | null;
         };
         /** @enum {string} */
         LibraryStatus: "absent" | "available" | "downloading" | "wanted" | "unknown";
+        /**
+         * @description Where a title that is `wanted` or `downloading` is on its way to the library.
+         * @enum {string}
+         */
+        LibraryStep: "searching" | "waiting" | "queued" | "downloading" | "stalled" | "paused" | "importing" | "blocked";
         Limits: {
             /** Format: int32 */
             dailyMessageLimit: number;

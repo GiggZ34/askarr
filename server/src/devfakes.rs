@@ -139,7 +139,7 @@ async fn start_fakes(simulate_downloads: bool) -> std::io::Result<FakeServices> 
         sonarr_url: spawn(arr::router(sonarr.clone())).await?,
         jellyfin_url: spawn(jellyfin::router(jellyfin.clone())).await?,
         prowlarr_url: spawn(prowlarr::router(prowlarr.clone())).await?,
-        qbittorrent_url: spawn(qbittorrent::router()).await?,
+        qbittorrent_url: spawn(qbittorrent::router(vec![radarr.clone(), sonarr.clone()])).await?,
         openrouter_url: spawn(openrouter::router(openrouter.clone())).await?,
         tmdb,
         radarr,

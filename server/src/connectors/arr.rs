@@ -81,6 +81,9 @@ pub struct LibraryMovie {
     pub year: Option<i32>,
     /// When the film entered Radarr, such as `2024-05-01T18:30:00Z`.
     pub added: Option<String>,
+    /// Radarr looks for a download of it by itself.
+    #[serde(default = "default_true")]
+    pub monitored: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -113,10 +116,13 @@ pub struct LibrarySeries {
     /// When the series entered Sonarr, such as `2024-05-01T18:30:00Z`.
     pub added: Option<String>,
     pub imdb_id: Option<String>,
+    /// Sonarr looks for the downloads of it by itself.
+    #[serde(default = "default_true")]
+    pub monitored: bool,
 }
 
 /// One download in progress. `size` and `sizeleft` are bytes.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueueRecord {
     pub movie_id: Option<i32>,
@@ -125,6 +131,47 @@ pub struct QueueRecord {
     pub size: f64,
     #[serde(default)]
     pub sizeleft: f64,
+    /// Where the download client is with it: `queued`, `paused`, `downloading`,
+    /// `completed`, `warning`, `failed`, `delay`.
+    pub status: Option<String>,
+    /// Where the service is with it: `downloading`, `importPending`, `importing`,
+    /// `imported`, `importBlocked`, `failedPending`, `failed`.
+    pub tracked_download_state: Option<String>,
+    /// `ok`, or `warning` or `error` when something needs a look.
+    pub tracked_download_status: Option<String>,
+    /// The download in its client: for a torrent, its hash in upper case.
+    pub download_id: Option<String>,
+    /// Time left as the service estimates it: `hh:mm:ss`, or `d.hh:mm:ss`.
+    pub timeleft: Option<String>,
+}
+
+/// Something the service was asked to do, done or not.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Command {
+    #[serde(default)]
+    pub name: String,
+    /// `queued`, `started`, `completed`, `failed`…
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub body: CommandBody,
+}
+
+/// What a command is about. A search names the films or the series it looks for.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandBody {
+    #[serde(default)]
+    pub movie_ids: Vec<i32>,
+    pub series_id: Option<i32>,
+}
+
+impl Command {
+    /// A search for a download that is waiting its turn or running.
+    pub fn is_running_search(&self) -> bool {
+        self.name.contains("Search") && matches!(self.status.as_str(), "queued" | "started")
+    }
 }
 
 /// A film as Radarr's search by name gives it.
@@ -527,6 +574,11 @@ impl ArrClient {
             .get(&format!("/queue?page=1&pageSize={QUEUE_PAGE_SIZE}"))
             .await?;
         Ok(page.records)
+    }
+
+    /// What the service was asked to do lately, and is doing now.
+    pub async fn commands(&self) -> Result<Vec<Command>, ConnectorError> {
+        self.get("/command").await
     }
 
     /// Adds a film (`/movie`) or a series (`/series`) and returns its id in the service.

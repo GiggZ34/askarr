@@ -197,6 +197,7 @@ mod tests {
             ratio: 0.456,
             uploaded: 1.5 * BYTES_PER_GB,
             downloaded: 3.0 * BYTES_PER_GB,
+            ..Torrent::default()
         }
     }
 

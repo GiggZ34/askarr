@@ -3,13 +3,16 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import type { Schemas } from '@/api/client';
 import { Button, ButtonRow } from '@/components/ui';
+import { currentLanguage } from '@/i18n';
 import { fonts, radius, spacing, useColors } from '@/theme';
 
+import { speed, type StepLook, stepLook, timeLeft } from './download-step';
 import { serviceFor, type Title } from './media';
 
 type LibraryState = Schemas['LibraryState'];
 
-function ProgressBar({ percent, thin = false }: { percent: number; thin?: boolean }) {
+/** `still`: the bar of a download that does not move, drawn without the accent. */
+function ProgressBar({ percent, thin = false, still = false }: { percent: number; thin?: boolean; still?: boolean }) {
   const { t } = useTranslation();
   const colors = useColors();
   const height = thin ? 4 : 6;
@@ -21,9 +24,80 @@ function ProgressBar({ percent, thin = false }: { percent: number; thin?: boolea
       accessibilityValue={{ min: 0, max: 100, now: percent }}
       style={[thin && styles.thinBar, { height, borderRadius: height / 2, backgroundColor: colors.divider }]}
     >
-      <View style={{ width: `${percent}%`, height, borderRadius: height / 2, backgroundColor: colors.accent }} />
+      <View
+        style={{ width: `${percent}%`, height, borderRadius: height / 2, backgroundColor: still ? colors.faint : colors.accent }}
+      />
     </View>
   );
+}
+
+export function useToneColor(tone: StepLook['tone']): string {
+  const colors = useColors();
+  return {
+    warning: colors.warning,
+    accent: colors.accentText,
+    muted: colors.muted,
+    success: colors.success,
+    danger: colors.danger,
+  }[tone];
+}
+
+/**
+ * A title that is wanted or downloading, in a few words: its step, with the share
+ * received when it has a bar. `null` for the other states.
+ */
+export function useStepLine(state: LibraryState | null | undefined): { text: string; look: StepLook } | null {
+  const { t } = useTranslation();
+  const look = state ? stepLook(state) : null;
+  if (!look) return null;
+  const percent = state?.progress?.percent;
+  const text = look.bar && percent != null ? t('library.stepPercent', { step: t(look.label), percent }) : t(look.label);
+  return { text, look };
+}
+
+/** A title on its way to the library, on one line: its step, and its bar when it has one. */
+function StepBadge({ state }: { state: LibraryState }) {
+  const line = useStepLine(state);
+  const color = useToneColor(line?.look.tone ?? 'accent');
+  if (!line) return null;
+  const percent = state.progress?.percent;
+  if (line.look.bar) {
+    return (
+      <View style={styles.downloading}>
+        <Text style={[styles.badgeText, { color }]}>{line.text}</Text>
+        {percent == null ? null : <ProgressBar percent={percent} thin still={line.look.still} />}
+      </View>
+    );
+  }
+  return (
+    <View style={styles.badge}>
+      <View style={[styles.ring, { borderColor: color }]} />
+      <Text style={[styles.badgeText, { color }]}>{line.text}</Text>
+    </View>
+  );
+}
+
+/** What a running download says of itself: speed, time left, sources. */
+function useDownloadFacts(progress: LibraryState['progress']): string | null {
+  const { t } = useTranslation();
+  if (!progress) return null;
+  const facts: string[] = [];
+  if (progress.bytesPerSecond != null) {
+    const { unit, value } = speed(progress.bytesPerSecond);
+    facts.push(t(`library.speed.${unit}`, { value: value.toLocaleString(currentLanguage()) }));
+  }
+  if (progress.secondsLeft != null) {
+    const { hours, minutes } = timeLeft(progress.secondsLeft);
+    facts.push(
+      hours > 0
+        ? t('library.left.hours', { hours, minutes: String(minutes).padStart(2, '0') })
+        : t('library.left.minutes', { minutes }),
+    );
+  }
+  if (progress.sources != null) {
+    facts.push(t(progress.sources === 1 ? 'library.sourcesOne' : 'library.sourcesMany', { count: progress.sources }));
+  }
+  return facts.length > 0 ? facts.join(' · ') : null;
 }
 
 /** State of a title on one line, for a card or a row. Nothing for a title that is absent. */
@@ -41,23 +115,8 @@ export function LibraryBadge({ state }: { state: LibraryState }) {
         </View>
       );
     case 'wanted':
-      return (
-        <View style={styles.badge}>
-          <View style={[styles.ring, { borderColor: colors.warning }]} />
-          <Text style={[styles.badgeText, { color: colors.warning }]}>{t('library.wanted')}</Text>
-        </View>
-      );
-    case 'downloading': {
-      const percent = state.progress?.percent;
-      return (
-        <View style={styles.downloading}>
-          <Text style={[styles.badgeText, { color: colors.accentText }]}>
-            {percent == null ? t('library.downloading') : t('library.downloadingPercent', { percent })}
-          </Text>
-          {percent == null ? null : <ProgressBar percent={percent} thin />}
-        </View>
-      );
-    }
+    case 'downloading':
+      return <StepBadge state={state} />;
     case 'unknown':
       return <Text style={[styles.badgeText, { color: colors.muted }]}>{t('library.unknown')}</Text>;
   }
@@ -84,6 +143,9 @@ export function LibraryCard({
       ? t('library.episodes', { available: progress.episodesAvailable, total: progress.episodesTotal })
       : null;
   const detail = (text: string | null) => (text ? <Text style={[styles.detail, { color: colors.muted }]}>{text}</Text> : null);
+  const look = stepLook(title.library);
+  const stepColor = useToneColor(look?.tone ?? 'accent');
+  const facts = useDownloadFacts(progress);
 
   let content;
   switch (status) {
@@ -98,27 +160,28 @@ export function LibraryCard({
       );
       break;
     case 'wanted':
-      content = (
-        <>
-          <View style={styles.badge}>
-            <View style={[styles.ring, styles.large, { borderColor: colors.warning }]} />
-            <Text style={[styles.status, { color: colors.warning }]}>{t('library.wanted')}</Text>
-          </View>
-          {detail(t('library.wantedDetail', { service }))}
-        </>
-      );
-      break;
     case 'downloading':
-      content = (
+      if (!look) break;
+      content = look.bar ? (
         <>
           <View style={styles.spread}>
-            <Text style={[styles.status, { color: colors.accentText }]}>{t('library.downloading')}</Text>
+            <Text style={[styles.status, { color: stepColor }]}>{t(look.label)}</Text>
             {progress?.percent == null ? null : (
               <Text style={[styles.percent, { color: colors.text }]}>{t('library.percent', { percent: progress.percent })}</Text>
             )}
           </View>
-          {progress?.percent == null ? null : <ProgressBar percent={progress.percent} />}
+          {progress?.percent == null ? null : <ProgressBar percent={progress.percent} still={look.still} />}
+          {detail(look.detail ? t(look.detail, { service }) : facts)}
           {detail(episodes)}
+        </>
+      ) : (
+        <>
+          <View style={styles.badge}>
+            <View style={[styles.ring, styles.large, { borderColor: stepColor }]} />
+            <Text style={[styles.status, { color: stepColor }]}>{t(look.label)}</Text>
+          </View>
+          {detail(look.detail ? t(look.detail, { service }) : null)}
+          {status === 'downloading' ? detail(episodes) : null}
         </>
       );
       break;

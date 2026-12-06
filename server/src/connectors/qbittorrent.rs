@@ -34,7 +34,7 @@ struct MainData {
 }
 
 /// One torrent.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct Torrent {
     #[serde(default)]
     pub name: String,
@@ -60,6 +60,20 @@ pub struct Torrent {
     /// Bytes received.
     #[serde(default)]
     pub downloaded: f64,
+    #[serde(default)]
+    pub hash: String,
+    /// Where it is: `downloading`, `stalledDL`, `queuedDL`, `pausedDL`, `uploading`…
+    #[serde(default)]
+    pub state: String,
+    /// Bytes per second being received.
+    #[serde(default)]
+    pub dlspeed: f64,
+    /// Seconds left. 8640000 when qBittorrent cannot tell.
+    #[serde(default)]
+    pub eta: i64,
+    /// People it is receiving from now.
+    #[serde(default)]
+    pub num_seeds: i64,
 }
 
 fn unknown() -> i64 {
@@ -136,6 +150,12 @@ impl QbittorrentClient {
             return Err(invalid("the answer is not a version of qBittorrent".into()));
         }
         Ok(version)
+    }
+
+    /// Every torrent qBittorrent holds.
+    pub async fn torrents(&self) -> Result<Vec<Torrent>, ConnectorError> {
+        let cookie = self.sign_in().await?;
+        read_json(SERVICE, self.read(&cookie, "/torrents/info").await?).await
     }
 
     /// The totals of qBittorrent and every torrent it holds.

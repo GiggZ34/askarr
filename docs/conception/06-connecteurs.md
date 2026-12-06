@@ -159,8 +159,9 @@ Constats de l'essai n° 3 :
 ## 5. État d'un titre en bibliothèque
 
 Pour afficher l'état de 20 résultats sans 20 appels, `library` charge `GET /movie` et
-`GET /series` en entier, les indexe par identifiant et les garde 60 secondes en mémoire.
-Un ajout réussi vide ce cache.
+`GET /series` en entier, les indexe par identifiant et les garde 60 secondes en mémoire,
+15 secondes tant qu'un titre est cherché ou en téléchargement. Un ajout réussi vide ce
+cache.
 
 | État Askarr | Radarr | Sonarr |
 |---|---|---|
@@ -172,6 +173,28 @@ Un ajout réussi vide ce cache.
 
 Avant un ajout, la présence est relue par l'appel ciblé (`?tmdbId=` ou `?tvdbId=`), sans
 passer par le cache.
+
+**Étape.** `wanted` et `downloading` sont précisés par une étape, lue au même moment :
+
+| Étape | Ce qui la donne |
+|---|---|
+| `searching` | `GET /command` liste une recherche en attente ou en cours (`status` `queued` ou `started`, `name` contenant `Search`) dont le corps nomme le titre : `movieIds` chez Radarr, `seriesId` chez Sonarr. **[Vérifié]** le 2026-12-06 sur Sonarr (`MissingEpisodeSearch`, qui cherche épisode par épisode) ; **[À vérifier]** sur Radarr |
+| `waiting` | ni fichier, ni téléchargement, ni recherche, et le titre est suivi. Un titre non suivi n'a pas d'étape |
+| `importing` | file : `trackedDownloadState` vaut `importPending`, `importing` ou `imported` |
+| `blocked` | file : `trackedDownloadState` vaut `failed`, `failedPending` ou `importBlocked`, ou `importPending` avec un `trackedDownloadStatus` `warning` ou `error` |
+| `queued`, `downloading`, `stalled`, `paused` | l'état du torrent dans qBittorrent, trouvé par le `downloadId` de la file (son empreinte) : `queuedDL`, `metaDL`… ; `downloading` ; `stalledDL` sans source connectée ; `pausedDL` ou `stoppedDL`. Un torrent complet que le service n'a pas encore pris donne `importing` |
+| les mêmes, sans qBittorrent | le `status` de la file : `queued` ou `delay` ; `downloading` ; `warning` ; `paused` ; `completed` donne `importing`, `failed` donne `blocked` |
+
+Pour un téléchargement en cours, qBittorrent donne aussi la vitesse (`dlspeed`), le temps
+restant (`eta`, 8640000 quand il ne sait pas) et les sources connectées (`num_seeds`).
+Sans lui, le temps restant est le `timeleft` de la file. Une série qui télécharge
+plusieurs épisodes prend l'étape de celui qui avance ; un pack de saison, listé une fois
+par épisode, ne compte qu'une fois. Si `GET /command` ou qBittorrent ne répond pas,
+l'étape est moins précise mais l'état reste lu.
+
+Les états de la file et des torrents sont ceux que les services documentent : aucun
+téléchargement n'était en cours pour les relever sur l'installation de test.
+**[À vérifier]** au premier téléchargement.
 
 **Espace disque** : `freeSpace` du dossier racine visé, lu par `GET /rootfolder` juste
 avant l'ajout. Sur l'installation de test : 530 Go libres sur un volume de 537 Go.
@@ -314,7 +337,8 @@ français et son titre d'origine).
 
 ## 6 ter. qBittorrent (facultatif)
 
-Base : `{url}/api/v2`. Sert à montrer ce que le serveur partage. qBittorrent n'a pas de
+Base : `{url}/api/v2`. Sert à montrer ce que le serveur partage, et où en est un
+téléchargement. qBittorrent n'a pas de
 clé : Askarr ouvre une session avec le nom et le mot de passe à chaque lecture, et le
 mot de passe est gardé chiffré comme une clé.
 
@@ -324,6 +348,7 @@ mot de passe est gardé chiffré comme une clé.
 | Test de connexion | `GET /app/version` → `v5.3.1` en texte | **[Vérifié]** ; `403` sans cookie |
 | Totaux | `GET /sync/maindata` → `server_state.alltime_ul`, `up_info_speed`, `global_ratio` | **[Vérifié]** |
 | Fichiers | `GET /torrents/info` → `name`, `category`, `size`, `progress`, `num_complete`, `num_incomplete`, `ratio`, `uploaded`, `downloaded` | **[Vérifié]** |
+| Téléchargements | le même appel → `hash`, `state`, `dlspeed`, `eta`, `num_seeds` : l'étape d'un titre (section 5) | **[À vérifier]** |
 
 - **Fichiers partagés.** Seuls les torrents complets (`progress` à 1) sont listés.
 - **Ordre.** Le rapport des personnes en attente (`num_incomplete`) aux sources

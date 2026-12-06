@@ -3821,6 +3821,15 @@
       "LibraryProgress": {
         "type": "object",
         "properties": {
+          "bytesPerSecond": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What is being received now. Known with qBittorrent only.",
+            "minimum": 0
+          },
           "episodesAvailable": {
             "type": [
               "integer",
@@ -3845,6 +3854,24 @@
             "format": "int32",
             "description": "Share of the download already received, from 0 to 100.",
             "minimum": 0
+          },
+          "secondsLeft": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Time left, as qBittorrent estimates it, or else Radarr or Sonarr.",
+            "minimum": 0
+          },
+          "sources": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "People the download receives from now. Known with qBittorrent only.",
+            "minimum": 0
           }
         }
       },
@@ -3866,6 +3893,17 @@
           },
           "status": {
             "$ref": "#/components/schemas/LibraryStatus"
+          },
+          "step": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LibraryStep",
+                "description": "More precise than `status`, when it is known."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -3877,6 +3915,20 @@
           "downloading",
           "wanted",
           "unknown"
+        ]
+      },
+      "LibraryStep": {
+        "type": "string",
+        "description": "Where a title that is `wanted` or `downloading` is on its way to the library.",
+        "enum": [
+          "searching",
+          "waiting",
+          "queued",
+          "downloading",
+          "stalled",
+          "paused",
+          "importing",
+          "blocked"
         ]
       },
       "Limits": {
