@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Schemas } from '@/api/client';
-import { Star } from '@/components/icons';
+import { Icon, Star } from '@/components/icons';
 import { LibraryBadge } from '@/features/titles/library-state';
 import { titleMeta } from '@/features/titles/media';
 import { Poster } from '@/features/titles/poster';
@@ -16,7 +16,18 @@ type Proposal = Schemas['Proposal'];
  * A title the agent proposes: what it is, why it was picked, and its state. Adding goes
  * through the confirmation sheet, like everywhere else.
  */
-export function ProposalCard({ proposal, onOpen, onAdd }: { proposal: Proposal; onOpen: () => void; onAdd: () => void }) {
+export function ProposalCard({
+  proposal,
+  onOpen,
+  onAdd,
+  forPeople = 1,
+}: {
+  proposal: Proposal;
+  onOpen: () => void;
+  onAdd: () => void;
+  /** How many people the conversation is for: the reason then speaks to them all. */
+  forPeople?: number;
+}) {
   const { t } = useTranslation();
   const colors = useColors();
   const { title } = proposal;
@@ -44,7 +55,12 @@ export function ProposalCard({ proposal, onOpen, onAdd }: { proposal: Proposal; 
         </View>
       </View>
       <View style={[styles.why, { backgroundColor: colors.background }]}>
-        <Text style={[styles.whyLabel, { color: colors.accentText }]}>{t('discussion.why')}</Text>
+        <View style={styles.whyHead}>
+          {forPeople > 1 ? <Icon name="people" color={colors.accentText} size={14} strokeWidth={2.2} /> : null}
+          <Text style={[styles.whyLabel, { color: colors.accentText }]}>
+            {t(forPeople > 2 ? 'discussion.whyAll' : forPeople === 2 ? 'discussion.whyBoth' : 'discussion.why')}
+          </Text>
+        </View>
         <Text style={[styles.reason, { color: colors.text }]}>{proposal.reason}</Text>
       </View>
     </View>
@@ -96,6 +112,7 @@ const styles = StyleSheet.create({
   addText: { fontFamily: fonts.semibold, fontSize: 15 },
   state: { fontFamily: fonts.regular, fontSize: 15 },
   why: { borderRadius: 8, paddingVertical: 10, paddingHorizontal: spacing.m, gap: 4 },
+  whyHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   whyLabel: { fontFamily: fonts.semibold, fontSize: 12 },
   reason: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20 },
   pressed: { opacity: 0.55 },

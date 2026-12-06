@@ -39,7 +39,12 @@ export function useTurn() {
   const [refusal, setRefusal] = useState<unknown>(null);
 
   const send = useCallback(
-    async (text: string, choice: Schemas['NewConversation'] | null = null): Promise<boolean> => {
+    async (
+      text: string,
+      choice: Schemas['NewConversation'] | null = null,
+      /** The profiles the message invites to the conversation. */
+      mentions: string[] = [],
+    ): Promise<boolean> => {
       setRefusal(null);
       setLive({ userText: text, ids: [], text: '', tools: [], proposals: [] });
       let conversationId = id;
@@ -58,6 +63,7 @@ export function useTurn() {
           appVersion: APP_VERSION,
           conversationId,
           text,
+          mentions,
           onEvent: (event) => {
             started = true;
             setLive((turn) => {

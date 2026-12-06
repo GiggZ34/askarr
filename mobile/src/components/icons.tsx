@@ -23,6 +23,12 @@ const ICONS = {
   chevronLeft: [{ path: 'M15 5l-7 7 7 7' }],
   play: [{ path: 'M8 5l11 7-11 7z' }],
   person: [{ circle: [12, 8, 3.5] }, { path: 'M5 20c.8-3.5 3.5-5.5 7-5.5s6.2 2 7 5.5' }],
+  people: [
+    { circle: [9, 8, 3.5] },
+    { path: 'M2.5 20a6.5 6.5 0 0 1 13 0' },
+    { path: 'M16 4.6a3.5 3.5 0 0 1 0 6.8' },
+    { path: 'M18 14.2a6.5 6.5 0 0 1 3.5 5.8' },
+  ],
   lock: [{ rect: [5, 11, 14, 9, 2] }, { path: 'M8 11V8a4 4 0 0 1 8 0v3' }],
   arrowDown: [{ path: 'M12 4v15' }, { path: 'M6 13l6 6 6-6' }],
   phone: [{ rect: [7, 2.5, 10, 19, 2.5] }, { path: 'M11 18h2' }],

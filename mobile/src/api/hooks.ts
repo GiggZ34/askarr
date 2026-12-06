@@ -38,6 +38,8 @@ export function isProvider(value: string): value is ProviderId {
 
 /** How often a list is read again while one of its titles is waiting for or receiving its files. */
 const MOVING_REFRESH_MS = 20_000;
+/** How often a conversation shared with other people is read again while it is shown. */
+const SHARED_REFRESH_MS = 8000;
 /** How often a conversation is read again while an answer is written without this phone listening. */
 const ANSWER_REFRESH_MS = 2_000;
 /** How often a sign-in is read again while the owner enters the code on the provider's site. */
@@ -60,6 +62,7 @@ const keys = {
   status: ['status'] as const,
   devices: ['devices'] as const,
   me: ['me'] as const,
+  people: ['people'] as const,
   profiles: ['profiles'] as const,
   models: (provider: ProviderId) => ['providers', provider, 'models'] as const,
   catalogue: (provider: ProviderId) => ['providers', provider, 'catalogue'] as const,
@@ -315,6 +318,12 @@ export function useMe() {
   return useQuery({ queryKey: keys.me, queryFn: () => call((api) => api.GET('/api/v1/me')) });
 }
 
+/** The other people of the household: those a conversation can be shared with. */
+export function usePeople() {
+  const call = useApiCall();
+  return useQuery({ queryKey: keys.people, queryFn: () => call((api) => api.GET('/api/v1/people')) });
+}
+
 /** The people of the installation. Owner only. */
 export function useProfiles(enabled = true) {
   const call = useApiCall();
@@ -546,6 +555,8 @@ export function useConversation(id: string | null) {
     refetchInterval: (current) => {
       const messages = current.state.data?.messages ?? [];
       if (messages[messages.length - 1]?.status === 'streaming') return ANSWER_REFRESH_MS;
+      // Someone else may write in a conversation for several people: nothing tells this phone.
+      if ((current.state.data?.participants.length ?? 0) > 0) return SHARED_REFRESH_MS;
       const moving = messages.some((message) => message.proposals.some((proposal) => isMoving(proposal.title)));
       return moving ? MOVING_REFRESH_MS : false;
     },

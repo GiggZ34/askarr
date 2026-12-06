@@ -6,6 +6,9 @@ import { DictationProblemText, Listening, MicButton } from '@/features/dictation
 import { useDictation } from '@/features/dictation/use-dictation';
 import { fonts, useColors } from '@/theme';
 
+import { matching, mentionQuery, type Named, withMention } from './mentions';
+import { Initial } from './messages';
+
 /** Longest message the server accepts. */
 const MAX_MESSAGE_CHARS = 4000;
 
@@ -23,6 +26,7 @@ export function Composer({
   placeholder,
   model,
   onPickModel,
+  people,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -34,14 +38,43 @@ export function Composer({
   model?: string;
   /** Opens the choice of the model. Absent once the conversation has started: it keeps its model. */
   onPickModel?: () => void;
+  /** The people an `@` can mention. Absent where nobody can be invited. */
+  people?: Named[];
 }) {
   const { t } = useTranslation();
   const colors = useColors();
   const empty = value.trim() === '';
   const dictation = useDictation({ value, onChange, maxLength: MAX_MESSAGE_CHARS });
   const { listening } = dictation;
+  // What is typed after an "@" picks among the people of the household.
+  const typed = people && !answering && !listening ? mentionQuery(value) : null;
+  const offered = typed === null || !people ? [] : matching(people, typed);
   return (
-    <View style={[styles.box, { backgroundColor: colors.field, borderColor: colors.border }]}>
+    <View style={styles.whole}>
+      {offered.length > 0 ? (
+        <View
+          accessibilityLabel={t('discussion.mentionList')}
+          style={[styles.people, { backgroundColor: colors.surface, borderColor: colors.border }]}
+        >
+          {offered.map((person, index) => (
+            <Pressable
+              key={person.id}
+              accessibilityRole="button"
+              accessibilityLabel={t('discussion.mention', { name: person.name })}
+              onPress={() => onChange(withMention(value, person.name))}
+              style={({ pressed }) => [
+                styles.person,
+                index === 0 && { backgroundColor: colors.divider },
+                pressed && styles.pressed,
+              ]}
+            >
+              <Initial name={person.name} size={32} onTint={index === 0} />
+              <Text style={[styles.personName, { color: colors.text }]}>{person.name}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      <View style={[styles.box, { backgroundColor: colors.field, borderColor: colors.border }]}>
       {answering ? (
         <Text style={[styles.answering, { color: colors.faint }]}>{t('discussion.answering')}</Text>
       ) : (
@@ -107,11 +140,16 @@ export function Composer({
           </Pressable>
         )}
       </View>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  whole: { gap: 8 },
+  people: { borderWidth: 1, borderRadius: 16, padding: 6, gap: 2 },
+  person: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 12, borderRadius: 10 },
+  personName: { fontFamily: fonts.semibold, fontSize: 16 },
   box: { borderWidth: 1, borderRadius: 24, paddingTop: 6, paddingBottom: 8, paddingHorizontal: 8, gap: 4 },
   input: {
     minHeight: 44,

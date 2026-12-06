@@ -4,14 +4,67 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Icon } from '@/components/icons';
 import { fonts, useColors } from '@/theme';
 
+import { type Named, splitMentions } from './mentions';
 import type { ToolActivity } from './use-turn';
 
-/** What the person wrote. */
-export function UserBubble({ text }: { text: string }) {
+/** The first letter of a name in a disc: who someone is, at a glance. */
+export function Initial({ name, size, onTint = false }: { name: string; size: number; onTint?: boolean }) {
   const colors = useColors();
   return (
-    <View style={[styles.bubble, { backgroundColor: colors.accent }]}>
-      <Text style={[styles.text, { color: colors.onAccent }]}>{text}</Text>
+    <View
+      aria-hidden
+      style={[
+        styles.initial,
+        // On a tinted row or chip, the disc takes the colour of the card to stay visible.
+        { width: size, height: size, borderRadius: size / 2, backgroundColor: onTint ? colors.surface : colors.divider },
+      ]}
+    >
+      <Text style={[styles.initialText, { color: colors.accentText, fontSize: size / 2 - 2 }]}>
+        {name.trim().charAt(0).toUpperCase()}
+      </Text>
+    </View>
+  );
+}
+
+/** A message with the people it mentions set apart. */
+function Mentions({ text, people }: { text: string; people: Named[] }) {
+  return splitMentions(text, people).map((part, index) =>
+    part.mention ? (
+      <Text key={index} style={styles.strong}>
+        {part.text}
+      </Text>
+    ) : (
+      part.text
+    ),
+  );
+}
+
+/** What the person wrote. */
+export function UserBubble({ text, people = [] }: { text: string; people?: Named[] }) {
+  const colors = useColors();
+  return (
+    <View style={[styles.bubble, styles.mine, { backgroundColor: colors.accent }]}>
+      <Text style={[styles.text, { color: colors.onAccent }]}>
+        <Mentions text={text} people={people} />
+      </Text>
+    </View>
+  );
+}
+
+/** What someone else wrote in a conversation shared with them. */
+export function OtherBubble({ name, text, people = [] }: { name: string; text: string; people?: Named[] }) {
+  const colors = useColors();
+  return (
+    <View style={styles.other}>
+      <View style={styles.author}>
+        <Initial name={name} size={20} />
+        <Text style={[styles.authorName, { color: colors.muted }]}>{name}</Text>
+      </View>
+      <View style={[styles.bubble, styles.theirs, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <Text style={[styles.text, { color: colors.text }]}>
+          <Mentions text={text} people={people} />
+        </Text>
+      </View>
     </View>
   );
 }
@@ -76,14 +129,14 @@ export function Activity({ tools }: { tools: ToolActivity[] }) {
 }
 
 const styles = StyleSheet.create({
-  bubble: {
-    alignSelf: 'flex-end',
-    maxWidth: '85%',
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: 16,
-    borderBottomRightRadius: 4,
-  },
+  bubble: { maxWidth: '85%', paddingVertical: 12, paddingHorizontal: 14, borderRadius: 16 },
+  mine: { alignSelf: 'flex-end', borderBottomRightRadius: 4 },
+  theirs: { alignSelf: 'flex-start', borderWidth: 1, borderBottomLeftRadius: 4 },
+  other: { gap: 6 },
+  author: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  authorName: { fontFamily: fonts.semibold, fontSize: 13 },
+  initial: { alignItems: 'center', justifyContent: 'center' },
+  initialText: { fontFamily: fonts.semibold },
   text: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 22 },
   strong: { fontFamily: fonts.semibold },
   activity: { gap: 10 },
