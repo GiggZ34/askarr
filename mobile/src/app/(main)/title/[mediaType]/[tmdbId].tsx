@@ -5,7 +5,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useManualRefresh, useTitle } from '@/api/hooks';
-import { Icon, Star } from '@/components/icons';
+import { Icon } from '@/components/icons';
 import { AboveKeyboard, Button, ButtonRow, LoadError, Loading } from '@/components/ui';
 import { MyRating } from '@/features/fiches/my-rating';
 import { AddSheet } from '@/features/titles/add-sheet';
@@ -13,11 +13,11 @@ import { CastStrip } from '@/features/titles/cast-strip';
 import { Facts } from '@/features/titles/facts';
 import { Gallery } from '@/features/titles/gallery';
 import { LibraryBadge, LibraryCard } from '@/features/titles/library-state';
-import { type MediaType, serviceFor } from '@/features/titles/media';
+import { type MediaType, serviceFor, titleChips, watchedText } from '@/features/titles/media';
 import { Poster } from '@/features/titles/poster';
+import { TitleChips, TmdbRating } from '@/features/titles/title-head';
 import { TitleHero } from '@/features/titles/title-hero';
 import { currentLanguage } from '@/i18n';
-import { formatRating, runtimeParts } from '@/lib/format';
 import { openWebPage } from '@/lib/links';
 import { fonts, spacing, useColors } from '@/theme';
 
@@ -111,24 +111,8 @@ export default function TitleScreen() {
     if (trailer) openWebPage(trailer.url);
   };
 
-  const chips: { label: string; accent?: boolean }[] = [{ label: t(`media.${data.mediaType}`) }];
-  if (data.isAnime) chips.push({ label: t('media.anime'), accent: true });
-  if (data.year) chips.push({ label: String(data.year) });
-  if (data.runtimeMinutes) {
-    const runtime = runtimeParts(data.runtimeMinutes);
-    chips.push({ label: t(runtime.hours > 0 ? 'media.runtimeHours' : 'media.runtimeMinutes', runtime) });
-  }
-  if (data.seasons) chips.push({ label: t(data.seasons > 1 ? 'media.seasonsMany' : 'media.seasonsOne', { n: data.seasons }) });
-  if (data.episodes) chips.push({ label: t(data.episodes > 1 ? 'media.episodesMany' : 'media.episodesOne', { n: data.episodes }) });
-  for (const genre of data.genres) chips.push({ label: genre });
-
-  const watched = data.fiche
-    ? data.fiche.watchedAt
-      ? t('fiche.watchedOn', {
-          date: new Date(data.fiche.watchedAt).toLocaleDateString(language, { day: 'numeric', month: 'short' }),
-        })
-      : t('fiche.watched')
-    : null;
+  const chips = titleChips(t, data);
+  const watched = watchedText(t, data.fiche, language);
 
   return (
     <Frame>
@@ -167,34 +151,10 @@ export default function TitleScreen() {
             </View>
           </View>
 
-          <View style={styles.chips}>
-            {chips.map((chip, index) => (
-              <Text
-                key={`${chip.label}-${index}`}
-                style={[
-                  styles.chip,
-                  chip.accent
-                    ? { fontFamily: fonts.semibold, backgroundColor: colors.accent, borderColor: colors.accent, color: colors.onAccent }
-                    : { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text },
-                ]}
-              >
-                {chip.label}
-              </Text>
-            ))}
-          </View>
+          <TitleChips chips={chips} />
 
           <View style={styles.state}>
-            {data.tmdbRating == null ? null : (
-              <View
-                accessible
-                accessibilityLabel={t('media.rating', { rating: formatRating(data.tmdbRating, language) })}
-                style={styles.rating}
-              >
-                <Star color={colors.accentText} size={16} />
-                <Text style={[styles.ratingValue, { color: colors.text }]}>{formatRating(data.tmdbRating, language)}</Text>
-                <Text style={[styles.ratingSource, { color: colors.muted }]}>{t('media.ratingSource')}</Text>
-              </View>
-            )}
+            {data.tmdbRating == null ? null : <TmdbRating rating={data.tmdbRating} language={language} />}
             <LibraryBadge state={data.library} />
             {watched ? <Text style={[styles.watched, { color: colors.muted }]}>{watched}</Text> : null}
           </View>
@@ -307,20 +267,7 @@ const styles = StyleSheet.create({
   headText: { flex: 1, gap: 4 },
   title: { fontFamily: fonts.title, fontSize: 26, lineHeight: 30, letterSpacing: -0.5 },
   by: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 19 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.s },
-  chip: {
-    borderWidth: 1,
-    borderRadius: 8,
-    overflow: 'hidden',
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    fontFamily: fonts.regular,
-    fontSize: 13,
-  },
   state: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.l, rowGap: spacing.s },
-  rating: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  ratingValue: { fontFamily: fonts.bold, fontSize: 16 },
-  ratingSource: { fontFamily: fonts.regular, fontSize: 13 },
   watched: { fontFamily: fonts.regular, fontSize: 15 },
   actions: { gap: spacing.s },
   section: { gap: 10 },

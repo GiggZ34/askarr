@@ -31,3 +31,31 @@ export function titleMeta(t: TFunction, title: Schemas['TitleInfo'], runtimeMinu
   if (counts.length > 0) parts.push(counts.join(', '));
   return parts.join(' · ');
 }
+
+export type TitleChip = { label: string; accent?: boolean };
+
+/** What a title is, in short labels under its name: kind, anime, year, length, genres. */
+export function titleChips(t: TFunction, title: Schemas['TitleDetail']): TitleChip[] {
+  const chips: TitleChip[] = [{ label: t(`media.${title.mediaType}`) }];
+  if (title.isAnime) chips.push({ label: t('media.anime'), accent: true });
+  if (title.year) chips.push({ label: String(title.year) });
+  if (title.runtimeMinutes) {
+    const runtime = runtimeParts(title.runtimeMinutes);
+    chips.push({ label: t(runtime.hours > 0 ? 'media.runtimeHours' : 'media.runtimeMinutes', runtime) });
+  }
+  if (title.seasons) chips.push({ label: t(title.seasons > 1 ? 'media.seasonsMany' : 'media.seasonsOne', { n: title.seasons }) });
+  if (title.episodes) chips.push({ label: t(title.episodes > 1 ? 'media.episodesMany' : 'media.episodesOne', { n: title.episodes }) });
+  for (const genre of title.genres) chips.push({ label: genre });
+  return chips;
+}
+
+/** "Watched on 12 Mar", or "Watched" without a day. None when the person has no review of it. */
+export function watchedText(t: TFunction, fiche: Schemas['FicheSummary'] | null | undefined, language: string): string | null {
+  return fiche
+    ? fiche.watchedAt
+      ? t('fiche.watchedOn', {
+          date: new Date(fiche.watchedAt).toLocaleDateString(language, { day: 'numeric', month: 'short' }),
+        })
+      : t('fiche.watched')
+    : null;
+}
