@@ -5,20 +5,9 @@ use axum::{Json, extract::State};
 use super::extract::CurrentProfile;
 use crate::{
     app::AppState,
-    error::{ApiError, ApiResult, ErrorBody},
-    jellyfin_import::{ImportError, ImportReport},
+    error::{ApiResult, ErrorBody},
+    jellyfin_import::ImportReport,
 };
-
-impl From<ImportError> for ApiError {
-    fn from(err: ImportError) -> Self {
-        match err {
-            ImportError::NotConnected => ApiError::setting_missing("Jellyfin connection"),
-            ImportError::Connector(e) => e.into(),
-            ImportError::Settings(e) => e.into(),
-            ImportError::Db(e) => e.into(),
-        }
-    }
-}
 
 #[utoipa::path(
     post, path = "/api/v1/jellyfin/sync", tag = "fiches",

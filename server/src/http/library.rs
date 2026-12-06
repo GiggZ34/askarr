@@ -3,16 +3,13 @@
 
 use std::collections::HashMap;
 
-use axum::{
-    Json,
-    extract::{Query, State, rejection::QueryRejection},
-};
+use axum::{Json, extract::State};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinSet;
 use utoipa::ToSchema;
 
-use super::extract::{CurrentDevice, CurrentProfile};
+use super::extract::{ApiQuery, CurrentDevice, CurrentProfile};
 use crate::{
     app::AppState,
     catalog::TitleInfo,
@@ -21,10 +18,11 @@ use crate::{
     fiches::{FicheSummary, WatchStatus},
     library::{OwnedTitle, Reading, Title},
     sharing::{self, SharingReport},
+    store,
 };
 
 /// Titles per page.
-const PAGE_SIZE: usize = 20;
+const PAGE_SIZE: u64 = 20;
 
 /// A title of the library.
 #[derive(Debug, Serialize, ToSchema)]
@@ -174,9 +172,8 @@ async fn describe(state: &AppState, titles: &[OwnedTitle]) -> Vec<TitleInfo> {
 pub async fn list_library(
     State(state): State<AppState>,
     CurrentProfile(profile): CurrentProfile,
-    params: Result<Query<ListParams>, QueryRejection>,
+    ApiQuery(params): ApiQuery<ListParams>,
 ) -> ApiResult<Json<LibraryList>> {
-    let Query(params) = params.map_err(|rejection| ApiError::validation("query", rejection.body_text()))?;
     let media_type = match params.kind.as_deref() {
         None | Some("") => None,
         Some(raw) => {
@@ -219,11 +216,8 @@ pub async fn list_library(
     let keys: Vec<(MediaType, i32)> = owned.titles.iter().map(key).collect();
     let mut fiches = state.fiches.summaries(&profile.id, &keys).await?;
     let kept = select(owned.titles, &fiches, watch, params.rated, sort);
-    let total = kept.len();
-    let start = usize::try_from(page - 1)
-        .unwrap_or(usize::MAX)
-        .saturating_mul(PAGE_SIZE);
-    let shown: Vec<OwnedTitle> = kept.into_iter().skip(start).take(PAGE_SIZE).collect();
+    let total = kept.len() as u64;
+    let (shown, total_pages) = store::paginate(kept, page, PAGE_SIZE);
     let described = describe(&state, &shown).await;
 
     Ok(Json(LibraryList {
@@ -240,8 +234,8 @@ pub async fn list_library(
             })
             .collect(),
         page,
-        total_pages: (total.div_ceil(PAGE_SIZE)) as u64,
-        total: total as u64,
+        total_pages,
+        total,
         unread,
     }))
 }

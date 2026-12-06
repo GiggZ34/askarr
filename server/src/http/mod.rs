@@ -1,6 +1,7 @@
 //! HTTP API under `/api/v1` (docs/conception/05-api.md).
 
 pub mod conversations;
+mod errors;
 pub mod extract;
 pub mod fiches;
 pub mod jellyfin;

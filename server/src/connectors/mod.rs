@@ -141,7 +141,7 @@ pub(crate) async fn send_read(
         let started = Instant::now();
         match build().send().await {
             Ok(response) => {
-                log_call(service, path, Some(response.status()), started);
+                log_call(service.as_str(), path, Some(response.status()), started);
                 let retryable = matches!(
                     response.status(),
                     StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT
@@ -153,7 +153,7 @@ pub(crate) async fn send_read(
                 return Ok(response);
             }
             Err(err) => {
-                log_call(service, path, None, started);
+                log_call(service.as_str(), path, None, started);
                 last_error = describe(&err);
             }
         }
@@ -180,13 +180,26 @@ pub(crate) async fn send_once(
     request: RequestBuilder,
     wait: Duration,
 ) -> Result<Response, ConnectorError> {
+    send_logged(service.as_str(), path, request, wait)
+        .await
+        .map_err(|err| ConnectorError::Unreachable {
+            service,
+            detail: describe(&err),
+        })
+}
+
+/// Sends a request once, waits this long for its answer, and logs the call under
+/// `label`: for a caller that is not one of the [`Service`]s.
+pub(crate) async fn send_logged(
+    label: &str,
+    path: &str,
+    request: RequestBuilder,
+    wait: Duration,
+) -> reqwest::Result<Response> {
     let started = Instant::now();
     let result = request.timeout(wait).send().await;
-    log_call(service, path, result.as_ref().ok().map(Response::status), started);
-    result.map_err(|err| ConnectorError::Unreachable {
-        service,
-        detail: describe(&err),
-    })
+    log_call(label, path, result.as_ref().ok().map(Response::status), started);
+    result
 }
 
 /// The largest answer read from a service. The whole library of a large installation
@@ -260,9 +273,9 @@ pub(crate) fn check_status(service: Service, response: Response) -> Result<Respo
     })
 }
 
-fn log_call(service: Service, path: &str, status: Option<StatusCode>, started: Instant) {
+fn log_call(label: &str, path: &str, status: Option<StatusCode>, started: Instant) {
     tracing::debug!(
-        service = service.as_str(),
+        service = label,
         path,
         status = status.map(|s| s.as_u16()),
         duration_ms = started.elapsed().as_millis() as u64,

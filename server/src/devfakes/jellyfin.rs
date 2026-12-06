@@ -152,12 +152,6 @@ impl JellyfinFake {
     pub fn end_session(&self) {
         self.state().sessions.retain(|(_, id, _)| id != USER_ID);
     }
-
-    /// Ends the sessions of a member.
-    pub fn end_member_session(&self, name: &str) {
-        let id = member_id(name);
-        self.state().sessions.retain(|(_, known, _)| *known != id);
-    }
 }
 
 #[derive(Deserialize)]

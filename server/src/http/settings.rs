@@ -2,13 +2,12 @@
 
 use axum::{
     Json,
-    body::Bytes,
     extract::{Path, State},
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use super::extract::{ApiJson, CurrentDevice};
+use super::extract::{ApiJson, CurrentDevice, OptionalJson};
 use crate::{
     app::AppState,
     connections::{ArrOptions, ConnectionTest, ConnectionTestRequest},
@@ -131,7 +130,6 @@ pub struct SettingsView {
 /// they hold for every title; they are saved only once the service took them.
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-#[allow(dead_code)] // Documentation only: the body is handled as a merge patch.
 pub struct SettingsPatch {
     pub language: Option<String>,
     pub daily_message_limit: Option<u32>,
@@ -357,15 +355,9 @@ pub async fn test_connection(
     State(state): State<AppState>,
     _device: CurrentDevice,
     Path(service): Path<String>,
-    body: Bytes,
+    OptionalJson(request): OptionalJson<ConnectionTestRequest>,
 ) -> ApiResult<Json<ConnectionTest>> {
     let service = parse_service(&service)?;
-    let request = if body.iter().all(u8::is_ascii_whitespace) {
-        ConnectionTestRequest::default()
-    } else {
-        serde_json::from_slice(&body)
-            .map_err(|e| ApiError::validation("body", crate::settings::serde_message(&e)))?
-    };
     Ok(Json(state.connections.test(service, request).await?))
 }
 

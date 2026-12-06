@@ -4,20 +4,21 @@ use std::collections::HashSet;
 
 use axum::{
     Json,
-    extract::{Path, Query, State, rejection::QueryRejection},
+    extract::{Path, State},
     http::StatusCode,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use super::extract::{ApiJson, CurrentProfile};
+use super::extract::{ApiJson, ApiQuery, CurrentProfile, TitlePath};
 use crate::{
     app::AppState,
     connectors::tmdb::MediaType,
     error::{ApiError, ApiResult, ErrorBody},
-    fiches::{Fiche, FicheError, FicheFilter, FicheInput, FicheSort, PAGE_SIZE},
+    fiches::{Fiche, FicheFilter, FicheInput, FicheSort, PAGE_SIZE},
     library::Reading,
+    store,
 };
 
 /// What the person writes. A field left out or `null` empties the stored one.
@@ -50,17 +51,6 @@ pub struct ListParams {
     page: Option<u64>,
 }
 
-impl From<FicheError> for ApiError {
-    fn from(err: FicheError) -> Self {
-        match err {
-            FicheError::NotFound => ApiError::not_found("Record"),
-            FicheError::Invalid { field, reason } => ApiError::validation(field, reason),
-            FicheError::Catalog(e) => e.into(),
-            FicheError::Db(e) => e.into(),
-        }
-    }
-}
-
 #[utoipa::path(
     put, path = "/api/v1/titles/{mediaType}/{tmdbId}/fiche", tag = "fiches",
     description = "Writes the record of a title: its rating, its review, when it was watched. Creates the record at the first call. A title with a record counts as watched.",
@@ -79,15 +69,9 @@ impl From<FicheError> for ApiError {
 pub async fn put_fiche(
     State(state): State<AppState>,
     CurrentProfile(profile): CurrentProfile,
-    Path((media_type, tmdb_id)): Path<(String, String)>,
+    TitlePath { media_type, tmdb_id }: TitlePath,
     ApiJson(body): ApiJson<FicheBody>,
 ) -> ApiResult<Json<Fiche>> {
-    let media_type = MediaType::parse(&media_type).ok_or_else(|| ApiError::not_found("Title"))?;
-    let tmdb_id: i32 = tmdb_id
-        .parse()
-        .ok()
-        .filter(|id| *id > 0)
-        .ok_or_else(|| ApiError::not_found("Title"))?;
     let input = FicheInput {
         rating: body.rating,
         review: body.review,
@@ -116,9 +100,8 @@ pub async fn put_fiche(
 pub async fn list_fiches(
     State(state): State<AppState>,
     CurrentProfile(profile): CurrentProfile,
-    params: Result<Query<ListParams>, QueryRejection>,
+    ApiQuery(params): ApiQuery<ListParams>,
 ) -> ApiResult<Json<FicheList>> {
-    let Query(params) = params.map_err(|rejection| ApiError::validation("query", rejection.body_text()))?;
     let media_type = match params.kind.as_deref() {
         None | Some("") => None,
         Some(raw) => {
@@ -143,15 +126,7 @@ pub async fn list_fiches(
         None => state.fiches.list(&profile.id, filter, page).await?,
         Some(owned) => {
             let kept = by_ownership(&state, state.fiches.all(&profile.id, filter).await?, owned).await;
-            let total_pages = (kept.len() as u64).div_ceil(PAGE_SIZE);
-            let start = usize::try_from(crate::store::page_index(page).saturating_mul(PAGE_SIZE))
-                .unwrap_or(usize::MAX);
-            let items = kept
-                .into_iter()
-                .skip(start)
-                .take(usize::try_from(PAGE_SIZE).unwrap_or(usize::MAX))
-                .collect();
-            (items, total_pages)
+            store::paginate(kept, page, PAGE_SIZE)
         }
     };
     Ok(Json(FicheList {

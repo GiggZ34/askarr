@@ -5,8 +5,7 @@ use std::{convert::Infallible, time::Duration};
 
 use axum::{
     Json,
-    body::Bytes,
-    extract::{Path, Query, State, rejection::QueryRejection},
+    extract::{Path, State},
     http::StatusCode,
     response::sse::{Event, KeepAlive, Sse},
 };
@@ -14,11 +13,10 @@ use serde::{Deserialize, Serialize};
 use tokio_stream::{Stream, StreamExt, wrappers::UnboundedReceiverStream};
 use utoipa::ToSchema;
 
-use super::extract::{ApiJson, CurrentProfile};
+use super::extract::{ApiJson, ApiQuery, CurrentProfile, OptionalJson, TitlePath};
 use crate::{
     agent::{AgentError, Conversation, ConversationDetail, ConversationSummary, TurnEvent},
     app::AppState,
-    connectors::tmdb::MediaType,
     error::{ApiError, ApiResult, ErrorBody},
     settings::ProviderId,
 };
@@ -86,17 +84,6 @@ impl From<AgentError> for ApiError {
     }
 }
 
-/// The body of a conversation to create: optional, so an empty one or `null` is the
-/// defaults.
-fn wanted(body: &Bytes) -> Result<NewConversation, ApiError> {
-    if body.iter().all(u8::is_ascii_whitespace) {
-        return Ok(NewConversation::default());
-    }
-    serde_json::from_slice::<Option<NewConversation>>(body)
-        .map(Option::unwrap_or_default)
-        .map_err(|error| ApiError::validation("body", error.to_string()))
-}
-
 /// The events of a turn, as server-sent events.
 fn turn_stream(
     events: tokio::sync::mpsc::UnboundedReceiver<TurnEvent>,
@@ -118,9 +105,8 @@ fn turn_stream(
 pub async fn list_conversations(
     State(state): State<AppState>,
     CurrentProfile(profile): CurrentProfile,
-    params: Result<Query<PageParams>, QueryRejection>,
+    ApiQuery(params): ApiQuery<PageParams>,
 ) -> ApiResult<Json<ConversationList>> {
-    let Query(params) = params.map_err(|rejection| ApiError::validation("query", rejection.body_text()))?;
     let page = params.page.unwrap_or(1);
     if page == 0 {
         return Err(ApiError::validation("page", "starts at 1"));
@@ -146,9 +132,8 @@ pub async fn list_conversations(
 pub async fn create_conversation(
     State(state): State<AppState>,
     CurrentProfile(profile): CurrentProfile,
-    body: Bytes,
+    OptionalJson(wanted): OptionalJson<NewConversation>,
 ) -> ApiResult<(StatusCode, Json<Conversation>)> {
-    let wanted = wanted(&body)?;
     let conversation = state
         .agent
         .create(&profile, wanted.provider, wanted.model)
@@ -237,16 +222,9 @@ pub async fn send_message(
 pub async fn start_review_interview(
     State(state): State<AppState>,
     CurrentProfile(profile): CurrentProfile,
-    Path((media_type, tmdb_id)): Path<(String, String)>,
-    body: Bytes,
+    TitlePath { media_type, tmdb_id }: TitlePath,
+    OptionalJson(wanted): OptionalJson<NewConversation>,
 ) -> ApiResult<(StatusCode, Json<Conversation>)> {
-    let media_type = MediaType::parse(&media_type).ok_or_else(|| ApiError::not_found("Title"))?;
-    let tmdb_id: i32 = tmdb_id
-        .parse()
-        .ok()
-        .filter(|id| *id > 0)
-        .ok_or_else(|| ApiError::not_found("Title"))?;
-    let wanted = wanted(&body)?;
     let details = state.catalog.details(media_type, tmdb_id).await?;
     let about = state.catalog.remember(&details).await?;
     let conversation = state
