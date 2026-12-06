@@ -654,7 +654,9 @@ async fn a_turn_that_panics_frees_its_conversation() {
 
 #[tokio::test]
 async fn one_turn_at_a_time_in_a_conversation() {
-    let (app, token) = ready(vec![Step::Wait { ms: 400 }, Step::Text("Oui.".into())]).await;
+    // The first turn lasts long enough for the second message to find it under way,
+    // on a slow database too: at 400 ms it was sometimes over by then.
+    let (app, token) = ready(vec![Step::Wait { ms: 3_000 }, Step::Text("Oui.".into())]).await;
     let conversation = new_conversation(&app, &token).await;
 
     let (first, second) = tokio::join!(say(&app, &token, &conversation, "un"), async {
