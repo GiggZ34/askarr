@@ -14,6 +14,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
 import { useColorScheme } from 'react-native';
 
+import { ClosesKeyboardOnTap } from '@/components/ui';
 import { restoreLanguage } from '@/i18n';
 import { SessionProvider, useSession } from '@/session/session';
 import { useColors } from '@/theme';
@@ -82,5 +83,9 @@ function Navigation() {
 
   if (state.status === 'loading') return null;
   // Each group sends the phone to the other one when its pairing state does not match.
-  return <Stack screenOptions={{ headerShown: false }} />;
+  return (
+    <ClosesKeyboardOnTap>
+      <Stack screenOptions={{ headerShown: false }} />
+    </ClosesKeyboardOnTap>
+  );
 }

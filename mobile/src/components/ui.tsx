@@ -128,6 +128,25 @@ function useFocusedFieldInView(scroll: RefObject<Page | null>, offset: RefObject
 }
 
 /**
+ * Closes the keyboard on a tap that nothing else takes: a title, a margin, the space
+ * around a field. A list already closes it on a tap of its own background; outside of
+ * the lists nothing did. Buttons, fields and lists take their taps first, so that
+ * pressing one of them leaves the keyboard as it is.
+ */
+export function ClosesKeyboardOnTap({ children }: { children: ReactNode }) {
+  return (
+    <View
+      style={styles.flex}
+      // A field being typed in, whether the keyboard on screen or one plugged in.
+      onStartShouldSetResponder={() => TextInput.State.currentlyFocusedInput() != null}
+      onResponderRelease={() => Keyboard.dismiss()}
+    >
+      {children}
+    </View>
+  );
+}
+
+/**
  * Fills the screen and, on Android, ends above the keyboard: there the window no longer
  * shrinks when the keyboard opens, so what is at the bottom would stay under it. On iOS
  * the scroll views make room for the keyboard themselves.
