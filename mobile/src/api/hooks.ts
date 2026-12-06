@@ -573,7 +573,7 @@ export function useConversation(id: string | null) {
       const messages = current.state.data?.messages ?? [];
       if (messages[messages.length - 1]?.status === 'streaming') return ANSWER_REFRESH_MS;
       // Someone else may write in a conversation for several people: nothing tells this phone.
-      if ((current.state.data?.participants.length ?? 0) > 0) return SHARED_REFRESH_MS;
+      if ((current.state.data?.participants?.length ?? 0) > 0) return SHARED_REFRESH_MS;
       const moving = messages.some((message) => message.proposals.some((proposal) => isMoving(proposal.title)));
       return moving ? MOVING_REFRESH_MS : false;
     },
