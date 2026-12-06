@@ -86,7 +86,7 @@ pub async fn get_proposal(
         (status = 200, body = Confirmation),
         (status = 404, body = ErrorBody),
         (status = 409, body = ErrorBody, description = "`proposal_expired`, `proposal_not_open` or `already_in_library`"),
-        (status = 422, body = ErrorBody, description = "`not_enough_disk_space`, `setting_missing`, `no_source` (the indexers have nothing; `force=true` adds anyway)"),
+        (status = 422, body = ErrorBody, description = "`not_enough_disk_space`, `setting_missing`, `no_source` (the indexers have nothing; `force=true` adds anyway), `no_identified_source` (a film with a namesake, and no release says which film it is; `force=true` lets Radarr choose)"),
         (status = 502, body = ErrorBody, description = "`radarr_unreachable`, `sonarr_unauthorized`, …"),
     )
 )]
@@ -151,6 +151,7 @@ async fn confirmed(
             tvdb_id: title.tvdb_id,
         },
         is_anime: title.is_anime,
+        forced: force,
     };
     match state.library.add(UserAction::tap(), request).await {
         Ok(added) => {

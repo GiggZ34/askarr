@@ -782,7 +782,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description What the indexers have for a title, read through Prowlarr: releases found, how many fit under the size limit of the films, how many people share the best one. An estimate, kept half an hour. Without Prowlarr, `status` is `not_configured`. */
+        /** @description What the indexers have for a title, read through Prowlarr: releases found, how many fit under the size limit of the films, how many people share the best one. An estimate, kept half an hour. Without Prowlarr, `status` is `not_configured`. For a film, also whether another film has its name and its year, and how many releases carry its id. */
         get: operations["title_sources"];
         put?: never;
         post?: never;
@@ -1834,8 +1834,19 @@ export interface components {
              * @description Releases found. 0 unless `status` is `checked`.
              */
             found: number;
+            /**
+             * Format: int32
+             * @description Films: the releases that carry the id of the film, on TMDB or on IMDb.
+             */
+            identified?: number | null;
             /** Format: double */
             limitGb?: number | null;
+            /**
+             * @description Films: another film has this name and this year. Radarr tells a release by its
+             *     name and its year, and could download the other one: on an addition, Askarr
+             *     then chooses the release itself, among those that say which film they are.
+             */
+            namesake: boolean;
             /** @description The most shared releases, at most 5. */
             releases: components["schemas"]["SourceRelease"][];
             status: components["schemas"]["SourcesStatus"];
@@ -2783,7 +2794,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `not_enough_disk_space`, `setting_missing`, `no_source` (the indexers have nothing, or nothing under the size limit; `force` adds anyway) */
+            /** @description `not_enough_disk_space`, `setting_missing`, `no_source` (the indexers have nothing, or nothing under the size limit; `force` adds anyway), `no_identified_source` (a film with a namesake, and no release says which film it is; `force` lets Radarr choose) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3227,7 +3238,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `not_enough_disk_space`, `setting_missing`, `no_source` (the indexers have nothing; `force=true` adds anyway) */
+            /** @description `not_enough_disk_space`, `setting_missing`, `no_source` (the indexers have nothing; `force=true` adds anyway), `no_identified_source` (a film with a namesake, and no release says which film it is; `force=true` lets Radarr choose) */
             422: {
                 headers: {
                     [name: string]: unknown;

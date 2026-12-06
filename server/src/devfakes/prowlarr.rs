@@ -1,9 +1,9 @@
 //! Fake Prowlarr: its status, and a search that answers from the fake catalogue.
 //!
 //! By TMDB id, as an indexer that knows ids does, a title has two releases: one of
-//! 3.5 GB shared by 120 people, one of 12 GB shared by 40. By words, as the other
-//! indexers do, it has one of 1.2 GB shared by 15, and a stranger comes back with it,
-//! which Askarr must leave out.
+//! 3.5 GB shared by 120 people, one of 12 GB shared by 40, each carrying the id. By
+//! words, as the other indexers do, it has one of 1.2 GB shared by 15 that carries no
+//! id, and a stranger comes back with it, which Askarr must leave out.
 
 use std::{
     collections::HashMap,
@@ -35,6 +35,8 @@ struct FakeState {
     searches: usize,
     /// Titles the indexers have nothing for.
     missing: Vec<i32>,
+    /// No release says which title it is.
+    without_ids: bool,
 }
 
 /// Handle on the fake Prowlarr. The tests use it to empty the indexers of a title and to
@@ -50,6 +52,11 @@ impl ProwlarrFake {
     /// From now on the indexers have nothing for this title.
     pub fn without(&self, tmdb_id: i32) {
         self.state().missing.push(tmdb_id);
+    }
+
+    /// From now on no release carries the id of its title.
+    pub fn without_ids(&self) {
+        self.state().without_ids = true;
     }
 
     pub fn searches(&self) -> usize {
@@ -75,7 +82,7 @@ async fn status(headers: HeaderMap) -> Response {
     Json(json!({ "appName": "Prowlarr", "instanceName": "Prowlarr", "version": VERSION })).into_response()
 }
 
-fn release(title: &FakeTitle, name: String, gb: f64, seeders: i64, indexer: &str) -> Value {
+fn release(title: &FakeTitle, name: String, gb: f64, seeders: i64, indexer: &str, with_id: bool) -> Value {
     json!({
         "guid": format!("{indexer}-{}-{gb}", title.tmdb_id),
         "title": name,
@@ -84,7 +91,7 @@ fn release(title: &FakeTitle, name: String, gb: f64, seeders: i64, indexer: &str
         "leechers": seeders / 10,
         "indexer": indexer,
         "protocol": "torrent",
-        "tmdbId": title.tmdb_id,
+        "tmdbId": if with_id { title.tmdb_id } else { 0 },
         "categories": [{ "id": if title.media_type == MediaType::Movie { 2000 } else { 5000 } }],
     })
 }
@@ -107,10 +114,10 @@ async fn search(
     if refused(&headers) {
         return unauthorized();
     }
-    let missing = {
+    let (missing, with_ids) = {
         let mut state = fake.state();
         state.searches += 1;
-        state.missing.clone()
+        (state.missing.clone(), !state.without_ids)
     };
     let query = params.get("query").cloned().unwrap_or_default();
     let kind = params.get("type").map(String::as_str).unwrap_or("search");
@@ -138,6 +145,7 @@ async fn search(
                         3.5,
                         120,
                         "IdIndexer",
+                        with_ids,
                     ),
                     release(
                         title,
@@ -145,6 +153,7 @@ async fn search(
                         12.0,
                         40,
                         "IdIndexer",
+                        with_ids,
                     ),
                 ]
             })
@@ -163,7 +172,16 @@ async fn search(
         .iter()
         .filter(known)
         .filter(|title| !name.is_empty() && title.matches(&name))
-        .map(|title| release(title, dotted(title, title.title, "720p"), 1.2, 15, "WordIndexer"))
+        .map(|title| {
+            release(
+                title,
+                dotted(title, title.title, "720p"),
+                1.2,
+                15,
+                "WordIndexer",
+                false,
+            )
+        })
         .collect();
     if !found.is_empty() {
         found.push(json!({

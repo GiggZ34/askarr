@@ -170,8 +170,18 @@ pub(crate) async fn send_write(
     path: &str,
     request: RequestBuilder,
 ) -> Result<Response, ConnectorError> {
+    send_once(service, path, request, WRITE_TIMEOUT).await
+}
+
+/// Sends a request once, and waits this long for its answer.
+pub(crate) async fn send_once(
+    service: Service,
+    path: &str,
+    request: RequestBuilder,
+    wait: Duration,
+) -> Result<Response, ConnectorError> {
     let started = Instant::now();
-    let result = request.timeout(WRITE_TIMEOUT).send().await;
+    let result = request.timeout(wait).send().await;
     log_call(service, path, result.as_ref().ok().map(Response::status), started);
     result.map_err(|err| ConnectorError::Unreachable {
         service,

@@ -12,7 +12,7 @@ use axum::{
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, put},
+    routing::{delete, get, put},
 };
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
@@ -24,6 +24,8 @@ use super::{
 use crate::connectors::tmdb::MediaType;
 
 const BYTES_PER_GB: i64 = 1_000_000_000;
+/// Added to the TMDB id of a film to make the id of its namesake.
+const NAMESAKE_OFFSET: i32 = 1_000_000;
 /// Size given to every download of the queue.
 const DOWNLOAD_BYTES: f64 = 4_000_000_000.0;
 /// Simulated downloads: a title added waits this long, then downloads this long. Askarr
@@ -140,6 +142,12 @@ struct ArrState {
     refuse_changes: bool,
     /// How long an addition waits before it is answered.
     addition_wait: Option<Duration>,
+    /// Radarr: films another film shares its name and its year with.
+    namesakes: Vec<i32>,
+    /// Radarr: no release says which film it is.
+    releases_without_ids: bool,
+    /// Radarr: the releases it was asked to download, by their guid.
+    downloads: Vec<String>,
 }
 
 impl ArrState {
@@ -224,6 +232,9 @@ impl ArrFake {
             next_format_id: 1,
             refuse_changes: false,
             addition_wait: None,
+            namesakes: Vec::new(),
+            releases_without_ids: false,
+            downloads: Vec::new(),
             // As a new Sonarr has them: a remux starts above what an hour limit allows.
             definitions: vec![
                 json!({ "id": 1, "quality": { "id": 1, "name": "SDTV" }, "title": "SDTV", "minSize": 2.0, "preferredSize": 95.0, "maxSize": 100.0 }),
@@ -328,6 +339,21 @@ impl ArrFake {
         self.state().posted.clone()
     }
 
+    /// Radarr: from now on another film has the name and the year of this one.
+    pub fn with_namesake(&self, tmdb_id: i32) {
+        self.state().namesakes.push(tmdb_id);
+    }
+
+    /// Radarr: from now on no release says which film it is.
+    pub fn releases_without_ids(&self) {
+        self.state().releases_without_ids = true;
+    }
+
+    /// Radarr: the releases it was asked to download, by their guid.
+    pub fn downloads(&self) -> Vec<String> {
+        self.state().downloads.clone()
+    }
+
     /// From now on the service takes this long to answer an addition.
     pub fn answer_additions_after(&self, wait: Duration) {
         self.state().addition_wait = Some(wait);
@@ -345,6 +371,9 @@ pub(super) fn router(fake: ArrFake) -> Router {
         MediaType::Movie => router
             .route("/api/v3/movie", get(list).post(add))
             .route("/api/v3/movie/lookup/tmdb", get(lookup_movie))
+            .route("/api/v3/movie/lookup", get(find_movies))
+            .route("/api/v3/movie/{id}", delete(remove_movie))
+            .route("/api/v3/release", get(releases).post(download))
             .route(
                 "/api/v3/customformat",
                 get(custom_formats).post(add_custom_format),
@@ -631,6 +660,112 @@ async fn lookup_movie(
     }
 }
 
+/// `GET /movie/lookup?term=`: the films whose name holds the words, a year at the end
+/// left aside. A film with a namesake comes back with it.
+async fn find_movies(
+    State(fake): State<ArrFake>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    let words = params.get("term").cloned().unwrap_or_default().to_lowercase();
+    let name = words
+        .rsplit_once(' ')
+        .filter(|(_, last)| last.len() == 4 && last.chars().all(|c| c.is_ascii_digit()))
+        .map_or(words.as_str(), |(name, _)| name);
+    let mut found = Vec::new();
+    for title in CATALOGUE
+        .iter()
+        .filter(|t| t.media_type == MediaType::Movie && !name.is_empty() && t.matches(name))
+    {
+        found.push(title.lookup());
+        if state.namesakes.contains(&title.tmdb_id) {
+            let mut other = title.lookup();
+            other["tmdbId"] = json!(title.tmdb_id + NAMESAKE_OFFSET);
+            other["imdbId"] = json!(format!("tt{:07}", title.tmdb_id + NAMESAKE_OFFSET));
+            found.push(other);
+        }
+    }
+    Json(found).into_response()
+}
+
+/// `GET /release?movieId=`: what the indexers have for a film of the library, in the
+/// order Radarr prefers. The first carries no id, the second is refused, the third is
+/// the one to take, and the last is known by its IMDb id alone.
+async fn releases(
+    State(fake): State<ArrFake>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    let id: Option<i32> = params.get("movieId").and_then(|raw| raw.parse().ok());
+    let Some(item) = state.items.iter().find(|item| Some(item.id) == id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let title = item.title;
+    let with_ids = !state.releases_without_ids;
+    let name = title.original_title.replace(' ', ".");
+    let release = |guid: &str, indexer: i32, quality: &str, tmdb: bool, imdb: bool, rejected: bool| {
+        json!({
+            "guid": format!("{}:{guid}", item.id),
+            "indexerId": indexer,
+            "title": format!("{name}.{}.{quality}-FAKE", title.year),
+            "tmdbId": if tmdb && with_ids { title.tmdb_id } else { 0 },
+            "imdbId": if imdb && with_ids { title.tmdb_id } else { 0 },
+            "rejected": rejected,
+            "rejections": if rejected { json!(["Too large"]) } else { json!([]) },
+        })
+    };
+    Json(json!([
+        release("unknown-2160p", 2, "2160p", false, false, false),
+        release("known-remux", 1, "REMUX", true, true, true),
+        release("known-1080p", 1, "1080p", true, true, false),
+        release("known-720p", 3, "720p", false, true, false),
+    ]))
+    .into_response()
+}
+
+/// `POST /release`: downloads one of the releases listed, named by its guid.
+async fn download(State(fake): State<ArrFake>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    let mut state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    let Some(guid) = body["guid"].as_str() else {
+        return validation("NotEmptyValidator", "No release");
+    };
+    let movie: Option<i32> = guid.split_once(':').and_then(|(id, _)| id.parse().ok());
+    let simulate = state.simulate_downloads;
+    let Some(item) = state.items.iter_mut().find(|item| Some(item.id) == movie) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    // The download starts now.
+    item.simulated = simulate;
+    item.added_at = Instant::now();
+    state.downloads.push(guid.to_owned());
+    Json(body).into_response()
+}
+
+/// `DELETE /movie/{id}`.
+async fn remove_movie(State(fake): State<ArrFake>, headers: HeaderMap, Path(id): Path<i32>) -> Response {
+    let mut state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    let before = state.items.len();
+    state.items.retain(|item| item.id != id);
+    if state.items.len() == before {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    Json(json!({})).into_response()
+}
+
 /// `term` is `tmdb:<id>`, `tvdb:<id>` or a text.
 async fn lookup_series(
     State(fake): State<ArrFake>,
@@ -702,7 +837,8 @@ async fn add(State(fake): State<ArrFake>, headers: HeaderMap, Json(mut body): Js
         .and_then(Value::as_str)
         .unwrap_or("standard")
         .to_owned();
-    let simulated = state.simulate_downloads;
+    // Told not to search, the service downloads nothing by itself.
+    let simulated = state.simulate_downloads && body["addOptions"]["searchForMovie"] != false;
     let id = state.insert(title, Stage::Wanted, simulated, &series_type);
     state.posted.push(body.clone());
     body["id"] = json!(id);

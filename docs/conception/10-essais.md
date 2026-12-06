@@ -558,3 +558,23 @@ pour un ajout et pour la lecture des sources ([05-api.md](05-api.md), section 6)
 
 Non mesuré : la durée réelle de cet ajout ce jour-là. Refaite ensuite, la recherche
 chez les indexeurs a pris 4 secondes.
+
+## Film homonyme
+
+Le 2026-12-05, sur l'installation de test, l'ajout d'un film a téléchargé un autre film
+du même nom et de la même année. Ce qui a été constaté :
+
+- Askarr avait ajouté le bon film dans Radarr.
+- Radarr avait pris une version reconnue à son nom et à son année ; l'indexeur ne
+  donnait aucun identifiant pour elle. La durée du fichier était celle de l'autre film.
+- La recherche par nom de Radarr rend cinq films de ce nom cette année-là.
+- Sur 74 versions listées par Radarr, 8 portaient l'identifiant du bon film.
+
+Réparé à la main le 2026-12-06 : version bloquée, fichier supprimé, version portant le
+bon identifiant envoyée à `POST /release` ; la durée du nouveau fichier est la bonne.
+Depuis, Askarr choisit lui-même la version d'un film qui a un homonyme
+([01-produit.md](01-produit.md), section 5 ; [06-connecteurs.md](06-connecteurs.md),
+section 3).
+
+Non essayé sur une vraie installation : l'ajout par Askarr d'un film qui a un homonyme,
+et le retrait du film quand aucune version n'est identifiée.

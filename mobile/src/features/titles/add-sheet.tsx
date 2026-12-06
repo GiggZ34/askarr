@@ -10,7 +10,11 @@ import { currentLanguage, errorText } from '@/i18n';
 import { formatSize } from '@/features/connections/size';
 import { fonts, radius, spacing, useColors } from '@/theme';
 
+import { addState } from './add-state';
 import { serviceFor, type Title } from './media';
+
+/** Refusals the sheet turns into a state of its own, with "add all the same". */
+const REFUSALS_SHOWN_ABOVE = ['no_source', 'no_identified_source'];
 
 /**
  * Asks before adding a title: nothing reaches Radarr or Sonarr without this tap.
@@ -51,17 +55,20 @@ function Sheet({ title, proposalId, onClose }: { title: Title; proposalId?: stri
   // With Prowlarr, the sheet says what the indexers have before anything is added.
   const settings = useSettings();
   const watched = Boolean(settings.data?.prowlarr?.url) && settings.data?.prowlarr?.apiKey.isSet === true;
-  const sources = useTitleSources(title.mediaType, title.tmdbId, watched);
+  // A film is also asked whether another one has its name and its year.
+  const sources = useTitleSources(title.mediaType, title.tmdbId, watched || title.mediaType === 'movie');
   const found = sources.data?.status === 'checked' ? sources.data : undefined;
-  // Nothing to download: the indexers have no release, or none under the size limit.
-  // The server says the same when the addition is asked before this check is back.
-  const nothing =
-    (found !== undefined && (found.found === 0 || found.underLimit === 0)) ||
-    (add.error instanceof ApiError && add.error.code === 'no_source');
+  const state = addState(sources.data, add.error instanceof ApiError ? add.error.code : undefined);
+  const nothing = state === 'nothing';
+  const unsure = state === 'unsure';
+  const namesake = sources.data?.namesake === true || unsure;
+  // Added all the same: the server then leaves the choice of the release to the service.
+  const force = state !== 'ready';
   const submit = () =>
     proposalId
-      ? confirm.mutate({ id: proposalId, force: nothing }, { onSuccess: onClose })
-      : addByHand.mutate({ mediaType: title.mediaType, tmdbId: title.tmdbId, force: nothing }, { onSuccess: onClose });
+      ? confirm.mutate({ id: proposalId, force }, { onSuccess: onClose })
+      : addByHand.mutate({ mediaType: title.mediaType, tmdbId: title.tmdbId, force }, { onSuccess: onClose });
+  const withYear = title.year != null;
   const service = serviceFor(title.mediaType);
   const serviceName = t(`services.${service}`);
   const series = title.mediaType === 'tv';
@@ -78,8 +85,14 @@ function Sheet({ title, proposalId, onClose }: { title: Title; proposalId?: stri
     >
       <View style={[styles.handle, { backgroundColor: colors.border }]} />
       <Text accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
-        {nothing ? t('add.noneTitle') : t(series ? 'add.seriesTitle' : 'add.movieTitle')}
+        {nothing ? t('add.noneTitle') : unsure ? t('add.unsureTitle') : t(series ? 'add.seriesTitle' : 'add.movieTitle')}
       </Text>
+      {unsure ? (
+        <Notice tone="warning">{t(withYear ? 'add.unsure' : 'add.unsureSameYear', { year: title.year })}</Notice>
+      ) : null}
+      {namesake && state === 'ready' ? (
+        <Notice>{t(withYear ? 'add.namesake' : 'add.namesakeSameYear', { year: title.year })}</Notice>
+      ) : null}
       {nothing ? (
         <Notice tone="warning">
           {found?.underLimit === 0 && found.found > 0 && found.limitGb != null
@@ -104,7 +117,14 @@ function Sheet({ title, proposalId, onClose }: { title: Title; proposalId?: stri
             ) : (
               <Fact label={t('add.versions')} value={String(found.found)} tone={found.found === 0 ? 'warning' : undefined} />
             )}
-            {found.bestSeeders != null && !nothing ? (
+            {namesake && found.identified != null ? (
+              <Fact
+                label={t('add.identified')}
+                value={String(found.identified)}
+                tone={found.identified > 0 ? 'success' : 'warning'}
+              />
+            ) : null}
+            {found.bestSeeders != null && state === 'ready' ? (
               <Fact
                 label={t('add.sources')}
                 value={t('add.upTo', { count: found.bestSeeders })}
@@ -114,14 +134,14 @@ function Sheet({ title, proposalId, onClose }: { title: Title; proposalId?: stri
           </>
         ) : null}
       </View>
-      {add.isError && !(add.error instanceof ApiError && add.error.code === 'no_source') ? (
+      {add.isError && !(add.error instanceof ApiError && REFUSALS_SHOWN_ABOVE.includes(add.error.code)) ? (
         <AddFailure error={add.error} service={service} onFix={fix} />
       ) : null}
       <View style={styles.actions}>
         <ButtonRow>
           <Button
-            title={t(nothing ? 'add.anyway' : 'library.add')}
-            variant={nothing ? 'secondary' : 'primary'}
+            title={t(force ? 'add.anyway' : 'library.add')}
+            variant={force ? 'secondary' : 'primary'}
             loading={add.isPending}
             onPress={submit}
           />

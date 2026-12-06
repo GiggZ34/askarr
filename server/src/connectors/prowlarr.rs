@@ -45,6 +45,10 @@ pub struct Release {
     pub leechers: Option<i64>,
     pub indexer: Option<String>,
     pub guid: Option<String>,
+    /// The film the indexer says this is. Absent or 0: the indexer does not say.
+    pub tmdb_id: Option<i64>,
+    /// The same, as the number of an IMDb id.
+    pub imdb_id: Option<i64>,
 }
 
 #[derive(Clone)]

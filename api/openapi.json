@@ -1088,7 +1088,7 @@
             }
           },
           "422": {
-            "description": "`not_enough_disk_space`, `setting_missing`, `no_source` (the indexers have nothing, or nothing under the size limit; `force` adds anyway)",
+            "description": "`not_enough_disk_space`, `setting_missing`, `no_source` (the indexers have nothing, or nothing under the size limit; `force` adds anyway), `no_identified_source` (a film with a namesake, and no release says which film it is; `force` lets Radarr choose)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1612,7 +1612,7 @@
             }
           },
           "422": {
-            "description": "`not_enough_disk_space`, `setting_missing`, `no_source` (the indexers have nothing; `force=true` adds anyway)",
+            "description": "`not_enough_disk_space`, `setting_missing`, `no_source` (the indexers have nothing; `force=true` adds anyway), `no_identified_source` (a film with a namesake, and no release says which film it is; `force=true` lets Radarr choose)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2778,7 +2778,7 @@
         "tags": [
           "titles"
         ],
-        "description": "What the indexers have for a title, read through Prowlarr: releases found, how many fit under the size limit of the films, how many people share the best one. An estimate, kept half an hour. Without Prowlarr, `status` is `not_configured`.",
+        "description": "What the indexers have for a title, read through Prowlarr: releases found, how many fit under the size limit of the films, how many people share the best one. An estimate, kept half an hour. Without Prowlarr, `status` is `not_configured`. For a film, also whether another film has its name and its year, and how many releases carry its id.",
         "operationId": "title_sources",
         "parameters": [
           {
@@ -5570,7 +5570,8 @@
         "required": [
           "status",
           "found",
-          "releases"
+          "releases",
+          "namesake"
         ],
         "properties": {
           "bestSeeders": {
@@ -5594,12 +5595,25 @@
             "description": "Releases found. 0 unless `status` is `checked`.",
             "minimum": 0
           },
+          "identified": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Films: the releases that carry the id of the film, on TMDB or on IMDb.",
+            "minimum": 0
+          },
           "limitGb": {
             "type": [
               "number",
               "null"
             ],
             "format": "double"
+          },
+          "namesake": {
+            "type": "boolean",
+            "description": "Films: another film has this name and this year. Radarr tells a release by its\nname and its year, and could download the other one: on an addition, Askarr\nthen chooses the release itself, among those that say which film they are."
           },
           "releases": {
             "type": "array",

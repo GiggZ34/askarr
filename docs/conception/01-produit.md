@@ -269,6 +269,13 @@ sur le réseau privé, l'application le dit clairement et propose de réessayer.
 - **Séries** : première saison seulement. Les saisons suivantes se demandent dans Sonarr.
 - **Animes** : une série d'animation d'origine japonaise est ajoutée dans Sonarr avec le
   type « anime » ; un film d'animation japonais va dans Radarr comme tout film.
+- **Films du même nom** : quand un autre film porte le même nom la même année, Radarr
+  peut télécharger l'autre, car il reconnaît un fichier à son nom et à son année. Askarr
+  choisit alors lui-même, parmi les versions que Radarr accepte, la première qui porte
+  l'identifiant du film, et laisse le film non suivi dans Radarr pour que le fichier ne
+  soit pas remplacé ensuite. Si aucune version ne dit de quel film il s'agit, la fiche
+  d'ajout prévient ; « Ajouter quand même » laisse Radarr choisir. **[Décidé]** le
+  2026-12-06. Les séries ne sont pas concernées.
 - **Espace disque** : pas d'ajout si l'espace libre du dossier visé est sous le seuil
   réglé (50 Go par défaut **[Proposé]**).
 - **Plafond** : au-delà du nombre de messages du jour, l'agent refuse jusqu'au lendemain ;

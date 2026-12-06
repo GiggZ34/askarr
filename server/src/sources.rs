@@ -95,6 +95,15 @@ pub struct SourcesReport {
     /// The most shared releases, at most 5.
     pub releases: Vec<SourceRelease>,
     pub checked_at: Option<DateTime<Utc>>,
+    /// Films: another film has this name and this year. Radarr tells a release by its
+    /// name and its year, and could download the other one: on an addition, Askarr
+    /// then chooses the release itself, among those that say which film they are.
+    pub namesake: bool,
+    /// Films: the releases that carry the id of the film, on TMDB or on IMDb.
+    pub identified: Option<u32>,
+    /// The TMDB and IMDb ids each release carries, 0 for none.
+    #[serde(skip)]
+    ids: Vec<(i64, i64)>,
 }
 
 impl SourcesReport {
@@ -107,7 +116,20 @@ impl SourcesReport {
             best_seeders: None,
             releases: Vec::new(),
             checked_at: None,
+            namesake: false,
+            identified: None,
+            ids: Vec::new(),
         }
+    }
+
+    /// How many releases carry the id of this film. `imdb` is the number of its IMDb id.
+    pub fn identified_as(&self, tmdb_id: i32, imdb: Option<i64>) -> u32 {
+        let identified = self
+            .ids
+            .iter()
+            .filter(|(tmdb, found)| *tmdb == i64::from(tmdb_id) || imdb.is_some_and(|imdb| imdb == *found))
+            .count();
+        u32::try_from(identified).unwrap_or(u32::MAX)
     }
 
     /// Whether adding the title would be asking for something the indexers do not
@@ -473,6 +495,12 @@ fn summarize(releases: Vec<Release>, limit_gb: Option<f64>) -> SourcesReport {
             })
             .collect(),
         checked_at: Some(Utc::now()),
+        namesake: false,
+        identified: None,
+        ids: unique
+            .iter()
+            .map(|release| (release.tmdb_id.unwrap_or(0), release.imdb_id.unwrap_or(0)))
+            .collect(),
     }
 }
 
@@ -505,7 +533,31 @@ mod tests {
             leechers: None,
             indexer: Some("C411".into()),
             guid: Some(guid.to_owned()),
+            tmdb_id: None,
+            imdb_id: None,
         }
+    }
+
+    #[test]
+    fn a_release_is_identified_by_the_id_it_carries() {
+        let with = |guid: &str, tmdb_id: Option<i64>, imdb_id: Option<i64>| Release {
+            tmdb_id,
+            imdb_id,
+            ..release("Alone.2020.1080p", 2.0, Some(10), guid)
+        };
+        let report = summarize(
+            vec![
+                with("on-tmdb", Some(509_635), None),
+                with("on-imdb", Some(0), Some(7_711_170)),
+                with("the-other-film", Some(0), Some(10_192_566)),
+                with("unknown", None, None),
+            ],
+            None,
+        );
+        assert_eq!(report.found, 4);
+        assert_eq!(report.identified_as(509_635, Some(7_711_170)), 2);
+        // Without the IMDb id of the film, only the TMDB id counts.
+        assert_eq!(report.identified_as(509_635, None), 1);
     }
 
     #[test]
