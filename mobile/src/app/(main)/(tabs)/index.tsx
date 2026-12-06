@@ -27,6 +27,7 @@ import { type LiveTurn, useTurn } from '@/features/discussion/use-turn';
 import { profileName } from '@/features/profiles/name';
 import { type ModelPick, pickName, shortModelName, useProviders } from '@/features/providers/models';
 import { AddSheet } from '@/features/titles/add-sheet';
+import { useOpenTitle } from '@/features/titles/open-title';
 import { errorCodeText, errorText } from '@/i18n';
 import { useIsOwner } from '@/session/session';
 import { fonts, spacing, useColors } from '@/theme';
@@ -112,11 +113,8 @@ export default function DiscussionScreen() {
     // A message the server refused goes back in the field, to be sent again.
     if (!(await send(message, next ?? null, mentions))) setText(message);
   };
-  const openTitle = (proposal: Proposal) =>
-    router.push({
-      pathname: '/title/[mediaType]/[tmdbId]',
-      params: { mediaType: proposal.title.mediaType, tmdbId: String(proposal.title.tmdbId) },
-    });
+  const openPage = useOpenTitle();
+  const openTitle = (proposal: Proposal) => openPage(proposal.title);
   const toProvider = () => router.push('/models');
   // Someone invited writes with the provider the conversation was opened with.
   const providerMissing = ready && !fallback && !invited;

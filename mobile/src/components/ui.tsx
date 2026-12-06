@@ -347,6 +347,26 @@ export function ButtonRow({ children }: { children: ReactNode }) {
   return <View style={styles.buttonRow}>{children}</View>;
 }
 
+/** "Show more" under a list read page after page, while the server has more. */
+export function MoreButton({
+  list,
+}: {
+  list: { hasNextPage: boolean; isFetchingNextPage: boolean; fetchNextPage: () => unknown };
+}) {
+  const { t } = useTranslation();
+  if (!list.hasNextPage) return null;
+  return (
+    <ButtonRow>
+      <Button
+        title={t('journal.more')}
+        variant="secondary"
+        loading={list.isFetchingNextPage}
+        onPress={() => void list.fetchNextPage()}
+      />
+    </ButtonRow>
+  );
+}
+
 const NOTICE_ICON: Record<Tone, IconName> = { info: 'info', success: 'check', warning: 'warning', error: 'error' };
 
 /** Short message about what just happened or what is expected. */

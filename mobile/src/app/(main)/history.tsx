@@ -6,7 +6,7 @@ import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Schemas } from '@/api/client';
 import { useConversations, useDeleteConversation, useManualRefresh, useMe } from '@/api/hooks';
 import { Icon } from '@/components/icons';
-import { Button, ButtonRow, Divider, LoadError, Loading, Notice, Paragraph, Screen, Section } from '@/components/ui';
+import { Divider, LoadError, Loading, MoreButton, Notice, Paragraph, Screen, Section } from '@/components/ui';
 import { useCurrentConversation } from '@/features/discussion/current';
 import { profileName } from '@/features/profiles/name';
 import { currentLanguage, errorText } from '@/i18n';
@@ -91,16 +91,7 @@ export default function HistoryScreen() {
         );
       })}
       {remove.isError ? <Notice tone="error">{errorText(t, remove.error)}</Notice> : null}
-      {conversations.hasNextPage ? (
-        <ButtonRow>
-          <Button
-            title={t('journal.more')}
-            variant="secondary"
-            loading={conversations.isFetchingNextPage}
-            onPress={() => void conversations.fetchNextPage()}
-          />
-        </ButtonRow>
-      ) : null}
+      <MoreButton list={conversations} />
     </Screen>
   );
 }

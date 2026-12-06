@@ -68,6 +68,7 @@ const keys = {
   models: (provider: ProviderId) => ['providers', provider, 'models'] as const,
   catalogue: (provider: ProviderId) => ['providers', provider, 'catalogue'] as const,
   login: (provider: ProviderId) => ['providers', provider, 'login'] as const,
+  allOptions: ['options'] as const,
   options: (service: ArrService) => ['options', service] as const,
   titles: ['titles'] as const,
   search: (query: string, scope: SearchScope) => ['titles', 'search', query, scope] as const,
@@ -75,14 +76,35 @@ const keys = {
   shelf: (shelf: string, type: string | undefined) => ['titles', 'shelf', shelf, type ?? 'all'] as const,
   title: (mediaType: Schemas['MediaType'], tmdbId: number) => ['titles', 'detail', mediaType, tmdbId] as const,
   additions: ['additions'] as const,
+  fiches: ['fiches'] as const,
   fiche: (id: string) => ['fiches', 'one', id] as const,
   // Under `titles`: an addition or a rating changes these lists too.
   library: (mediaType: Schemas['MediaType'], filter: LibraryFilter) => ['titles', 'library', mediaType, filter] as const,
   elsewhere: (mediaType: Schemas['MediaType']) => ['titles', 'elsewhere', mediaType] as const,
+  sources: (mediaType: Schemas['MediaType'], tmdbId: number) => ['titles', 'sources', mediaType, tmdbId] as const,
+  sharing: ['sharing'] as const,
 };
 
 function isMoving(title: Schemas['Title']): boolean {
   return title.library.status === 'wanted' || title.library.status === 'downloading';
+}
+
+/** The page after the last one read, if the server has more. */
+function nextPage(last: { page: number; totalPages: number }): number | undefined {
+  return last.page < last.totalPages ? last.page + 1 : undefined;
+}
+
+/** For `refreshWhileMoving`, when the items of a list are the titles themselves. */
+function itself(title: Schemas['Title']): Schemas['Title'] {
+  return title;
+}
+
+/** Interval for a paged list: read again while one of its titles is moving. */
+function refreshWhileMoving<Item>(titleOf: (item: Item) => Schemas['Title']) {
+  return (current: { state: { data?: { pages: { items: Item[] }[] } } }) =>
+    current.state.data?.pages.some((page) => page.items.some((item) => isMoving(titleOf(item))))
+      ? MOVING_REFRESH_MS
+      : false;
 }
 
 /**
@@ -113,7 +135,7 @@ export function usePatchSettings(section: SettingsSection) {
     onSuccess: (settings) => {
       queryClient.setQueryData(keys.settings, settings);
       void queryClient.invalidateQueries({ queryKey: keys.status });
-      void queryClient.invalidateQueries({ queryKey: ['options'] });
+      void queryClient.invalidateQueries({ queryKey: keys.allOptions });
       // The models a provider offers follow its settings.
       void queryClient.invalidateQueries({
         predicate: (query) => query.queryKey[0] === 'providers' && query.queryKey[2] === 'models',
@@ -181,7 +203,7 @@ export function useJellyfinSync() {
       void queryClient.invalidateQueries({ queryKey: keys.settings });
       void queryClient.invalidateQueries({ queryKey: keys.status });
       void queryClient.invalidateQueries({ queryKey: keys.titles });
-      void queryClient.invalidateQueries({ queryKey: ['fiches'] });
+      void queryClient.invalidateQueries({ queryKey: keys.fiches });
     },
   });
 }
@@ -416,10 +438,9 @@ export function useTitleShelf(shelf: TitleShelf, type: Schemas['MediaType'] | un
         api.GET('/api/v1/titles/shelves/{shelf}', { params: { path: { shelf }, query: { type, page: pageParam } } }),
       ),
     initialPageParam: 1,
-    getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
+    getNextPageParam: nextPage,
     staleTime: SHELF_FRESH_MS,
-    refetchInterval: (current) =>
-      current.state.data?.pages.some((page) => page.items.some(isMoving)) ? MOVING_REFRESH_MS : false,
+    refetchInterval: refreshWhileMoving(itself),
   });
 }
 
@@ -441,10 +462,9 @@ export function useTitleSearch(query: string, scope: SearchScope) {
         }),
       ),
     initialPageParam: 1,
-    getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
+    getNextPageParam: nextPage,
     enabled: query !== '',
-    refetchInterval: (current) =>
-      current.state.data?.pages.some((page) => page.items.some(isMoving)) ? MOVING_REFRESH_MS : false,
+    refetchInterval: refreshWhileMoving(itself),
   });
 }
 
@@ -515,10 +535,9 @@ export function useLibrary(mediaType: Schemas['MediaType'], filter: LibraryFilte
         api.GET('/api/v1/library', { params: { query: { type: mediaType, ...LIBRARY_QUERY[filter], page: pageParam } } }),
       ),
     initialPageParam: 1,
-    getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
+    getNextPageParam: nextPage,
     enabled,
-    refetchInterval: (current) =>
-      current.state.data?.pages.some((page) => page.items.some(isMoving)) ? MOVING_REFRESH_MS : false,
+    refetchInterval: refreshWhileMoving(itself),
   });
 }
 
@@ -530,7 +549,7 @@ export function useElsewhere(mediaType: Schemas['MediaType'], enabled = true) {
     queryFn: ({ pageParam }) =>
       call((api) => api.GET('/api/v1/fiches', { params: { query: { type: mediaType, owned: false, page: pageParam } } })),
     initialPageParam: 1,
-    getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
+    getNextPageParam: nextPage,
     enabled,
   });
 }
@@ -543,11 +562,8 @@ export function useAdditions() {
     queryFn: ({ pageParam }) =>
       call((api) => api.GET('/api/v1/library/additions', { params: { query: { page: pageParam } } })),
     initialPageParam: 1,
-    getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
-    refetchInterval: (current) =>
-      current.state.data?.pages.some((page) => page.items.some((addition) => isMoving(addition.title)))
-        ? MOVING_REFRESH_MS
-        : false,
+    getNextPageParam: nextPage,
+    refetchInterval: refreshWhileMoving((addition: Schemas['Addition']) => addition.title),
   });
 }
 
@@ -558,7 +574,7 @@ export function useConversations() {
     queryKey: conversationKeys.list,
     queryFn: ({ pageParam }) => call((api) => api.GET('/api/v1/conversations', { params: { query: { page: pageParam } } })),
     initialPageParam: 1,
-    getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
+    getNextPageParam: nextPage,
   });
 }
 
@@ -648,7 +664,7 @@ export function useConfirmProposal() {
 export function useTitleSources(mediaType: Schemas['MediaType'], tmdbId: number, enabled: boolean) {
   const call = useApiCall();
   return useQuery({
-    queryKey: ['titles', 'sources', mediaType, tmdbId] as const,
+    queryKey: keys.sources(mediaType, tmdbId),
     queryFn: () =>
       call((api) =>
         api.GET('/api/v1/titles/{mediaType}/{tmdbId}/sources', { params: { path: { mediaType, tmdbId } } }),
@@ -663,7 +679,7 @@ export function useTitleSources(mediaType: Schemas['MediaType'], tmdbId: number,
 export function useSharing() {
   const call = useApiCall();
   return useQuery({
-    queryKey: ['sharing'] as const,
+    queryKey: keys.sharing,
     queryFn: () => call((api) => api.GET('/api/v1/sharing')),
     retry: false,
   });

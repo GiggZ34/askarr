@@ -1,7 +1,6 @@
-import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
-import { fonts, useColors } from '@/theme';
+import { useColors } from '@/theme';
 
 /** The Askarr mark: a speech bubble holding a spark and two signal arcs. */
 export function Logo({ size = 72 }: { size?: number }) {
@@ -24,20 +23,3 @@ export function Logo({ size = 72 }: { size?: number }) {
   );
 }
 
-/** The mark next to the name, as on the pairing screen of the art direction. */
-export function LogoWithName() {
-  const colors = useColors();
-  return (
-    <View style={styles.row}>
-      <Logo size={36} />
-      <Text style={[styles.name, { color: colors.text }]}>
-        ask<Text style={{ color: colors.accentText }}>arr</Text>
-      </Text>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  name: { fontFamily: fonts.titleSemibold, fontSize: 22, letterSpacing: -0.6 },
-});

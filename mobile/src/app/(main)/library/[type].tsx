@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
@@ -10,12 +10,14 @@ import { FilterChips } from '@/features/library/filter-chips';
 import { isShelfFilter, type ShelfFilter, useShelf } from '@/features/library/shelf';
 import { ShelfTile, TILE_GAP, tileWidth } from '@/features/library/shelf-tile';
 import { serviceFor } from '@/features/titles/media';
+import { useOpenTitle } from '@/features/titles/open-title';
+import { fetchMore } from '@/lib/paging';
 import { fonts, spacing, useColors } from '@/theme';
 
 /** Every film, or every series, of the library: what "See all" opens. */
 export default function LibraryListScreen() {
   const { t } = useTranslation();
-  const router = useRouter();
+  const openTitle = useOpenTitle();
   const colors = useColors();
   const { width } = useWindowDimensions();
   const params = useLocalSearchParams<{ type: string; filter?: string }>();
@@ -59,12 +61,10 @@ export default function LibraryListScreen() {
           <ShelfTile
             item={item}
             width={tileWidth(width - spacing.l * 2)}
-            onOpen={() => router.push(`/title/${item.mediaType}/${item.tmdbId}`)}
+            onOpen={() => openTitle(item)}
           />
         )}
-        onEndReached={() => {
-          if (shelf.hasNextPage && !shelf.isFetchingNextPage) shelf.fetchNextPage();
-        }}
+        onEndReached={() => fetchMore(shelf)}
         onEndReachedThreshold={0.6}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.muted} />}
       />
