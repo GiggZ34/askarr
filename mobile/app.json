@@ -19,7 +19,8 @@
           "NSAllowsArbitraryLoads": true
         },
         "NSLocalNetworkUsageDescription": "Askarr connects to the server installed on your home network.",
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSPhotoLibraryUsageDescription": "Askarr never opens your photos. A library the app is built with mentions them, so Apple asks for this text."
       }
     },
     "android": {
