@@ -139,18 +139,17 @@ impl SourcesReport {
     }
 }
 
+/// When each title was last checked, and what was found, by title.
+type Cache = HashMap<(MediaType, i32), (Instant, SourcesReport)>;
+
 #[derive(Clone)]
 pub struct Sources {
     settings: SettingsStore,
     http: reqwest::Client,
-    cache: Arc<Mutex<HashMap<String, (Instant, SourcesReport)>>>,
+    cache: Arc<Mutex<Cache>>,
     /// Titles of the lists, to be checked one by one in the background.
     queue: Arc<Mutex<VecDeque<SourceQuery>>>,
     wake: Arc<tokio::sync::Notify>,
-}
-
-fn entry(media_type: MediaType, tmdb_id: i32) -> String {
-    format!("{}-{tmdb_id}", media_type.as_str())
 }
 
 impl Sources {
@@ -178,7 +177,7 @@ impl Sources {
     /// `None` when it was not checked, or too long ago.
     pub fn known(&self, media_type: MediaType, tmdb_id: i32) -> Option<bool> {
         let cache = self.cache();
-        let (at, report) = cache.get(&entry(media_type, tmdb_id))?;
+        let (at, report) = cache.get(&(media_type, tmdb_id))?;
         (at.elapsed() < KNOWN && report.status == SourcesStatus::Checked)
             .then(|| !report.nothing_to_download())
     }
@@ -245,7 +244,7 @@ impl Sources {
         }
     }
 
-    fn cache(&self) -> std::sync::MutexGuard<'_, HashMap<String, (Instant, SourcesReport)>> {
+    fn cache(&self) -> std::sync::MutexGuard<'_, Cache> {
         self.cache.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -266,7 +265,7 @@ impl Sources {
         if not_released(title, Utc::now().date_naive()) {
             return Ok(SourcesReport::unchecked(SourcesStatus::NotReleased));
         }
-        let cache_key = entry(title.media_type, title.tmdb_id);
+        let cache_key = (title.media_type, title.tmdb_id);
         if let Some((at, report)) = self.cache().get(&cache_key)
             && at.elapsed() < FRESH
         {

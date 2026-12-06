@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use thiserror::Error;
 
 use crate::{
-    catalog::{self, Catalog, CatalogError, Criteria, TitleInfo},
+    catalog::{self, Catalog, CatalogError, Criteria, TitleDetails, TitleInfo},
     connectors::tmdb::{MediaType, Relation, Sort},
     fiches::{FicheSummary, Fiches, Viewed, WatchStatus},
     library::{LibraryReader, LibraryState, LibraryStatus, TitleRef},
@@ -98,6 +98,20 @@ pub struct Turn {
     pub events: Box<dyn Fn(ToolEvent) + Send + Sync>,
 }
 
+impl Turn {
+    /// Whose records the tools read: the profile's own, without a name, or each of the
+    /// people's, under their name.
+    fn readers(&self) -> Vec<(&str, Option<&str>)> {
+        if self.people.is_empty() {
+            return vec![(self.profile_id.as_str(), None)];
+        }
+        self.people
+            .iter()
+            .map(|person| (person.id.as_str(), Some(person.name.as_str())))
+            .collect()
+    }
+}
+
 pub struct ToolDefinition {
     pub name: &'static str,
     pub description: &'static str,
@@ -134,22 +148,6 @@ pub struct ToolBox {
     turns: Mutex<HashMap<String, Arc<Turn>>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-enum Kind {
-    Movie,
-    Tv,
-}
-
-impl From<Kind> for MediaType {
-    fn from(kind: Kind) -> Self {
-        match kind {
-            Kind::Movie => MediaType::Movie,
-            Kind::Tv => MediaType::Tv,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 enum Scope {
@@ -165,6 +163,15 @@ impl Scope {
             Scope::Movie => &[MediaType::Movie],
             Scope::Tv => &[MediaType::Tv],
             Scope::Any => &[MediaType::Movie, MediaType::Tv],
+        }
+    }
+
+    /// The one kind asked for, or `None` for both.
+    fn only(self) -> Option<MediaType> {
+        match self {
+            Scope::Movie => Some(MediaType::Movie),
+            Scope::Tv => Some(MediaType::Tv),
+            Scope::Any => None,
         }
     }
 }
@@ -194,7 +201,7 @@ enum SortBy {
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct TitleKey {
-    media_type: Kind,
+    media_type: MediaType,
     tmdb_id: i32,
 }
 
@@ -263,7 +270,7 @@ struct CheckLibraryInput {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ProposedTitle {
-    media_type: Kind,
+    media_type: MediaType,
     tmdb_id: i32,
     /// One or two sentences tied to the request.
     reason: String,
@@ -506,6 +513,47 @@ impl ToolBox {
         }
     }
 
+    /// Titles as the turn sees them: for one person, with their own record, which is
+    /// given back too; for several, with what each of them has of each title.
+    async fn listed_for(
+        &self,
+        turn: &Turn,
+        titles: &[&TitleInfo],
+        states: &[LibraryState],
+    ) -> Result<Vec<(Value, Option<FicheSummary>)>, String> {
+        let keys: Vec<(MediaType, i32)> = titles
+            .iter()
+            .map(|info| (info.media_type, info.tmdb_id))
+            .collect();
+        if turn.people.is_empty() {
+            let fiches = self
+                .fiches
+                .summaries(&turn.profile_id, &keys)
+                .await
+                .map_err(internal)?;
+            return Ok(titles
+                .iter()
+                .zip(states)
+                .map(|(info, state)| {
+                    let fiche = fiches.get(&(info.media_type, info.tmdb_id)).cloned();
+                    (listed(info, state, fiche.as_ref()), fiche)
+                })
+                .collect());
+        }
+        let mut records = self.records_of_people(turn, &keys).await?;
+        Ok(titles
+            .iter()
+            .zip(states)
+            .map(|(info, state)| {
+                let mut item = listed(info, state, None);
+                if let Some(people) = records.remove(&(info.media_type, info.tmdb_id)) {
+                    item["people"] = json!(people);
+                }
+                (item, None)
+            })
+            .collect())
+    }
+
     /// In a conversation for several people: by title, what each of them has of it,
     /// for those who have a record.
     async fn records_of_people(
@@ -633,14 +681,9 @@ impl ToolBox {
                 if query.chars().count() > catalog::MAX_QUERY_CHARS {
                     return Err(format!("query: at most {} characters.", catalog::MAX_QUERY_CHARS));
                 }
-                let scope = match input.media_type {
-                    Scope::Movie => Some(MediaType::Movie),
-                    Scope::Tv => Some(MediaType::Tv),
-                    Scope::Any => None,
-                };
                 let found = self
                     .catalog
-                    .search(query, scope, page)
+                    .search(query, input.media_type.only(), page)
                     .await
                     .map_err(catalog_failure)?;
                 // A search by text has no criteria on TMDB's side: they are applied here.
@@ -688,7 +731,7 @@ impl ToolBox {
                 };
                 let found = self
                     .catalog
-                    .related(source.media_type.into(), source.tmdb_id, relation, page)
+                    .related(source.media_type, source.tmdb_id, relation, page)
                     .await
                     .map_err(catalog_failure)?;
                 (found.items, found.total_pages)
@@ -699,35 +742,13 @@ impl ToolBox {
         let references: Vec<TitleRef> = titles.iter().map(reference).collect();
         let states = self.library.states(&references).await;
         self.remember_seen(turn, &references).await?;
-        let keys: Vec<(MediaType, i32)> = titles
-            .iter()
-            .map(|info| (info.media_type, info.tmdb_id))
+        let titles: Vec<&TitleInfo> = titles.iter().collect();
+        let results: Vec<Value> = self
+            .listed_for(turn, &titles, &states)
+            .await?
+            .into_iter()
+            .map(|(item, _)| item)
             .collect();
-        let results: Vec<Value> = if turn.people.is_empty() {
-            let fiches = self
-                .fiches
-                .summaries(&turn.profile_id, &keys)
-                .await
-                .map_err(internal)?;
-            titles
-                .iter()
-                .zip(&states)
-                .map(|(info, state)| listed(info, state, fiches.get(&(info.media_type, info.tmdb_id))))
-                .collect()
-        } else {
-            let mut records = self.records_of_people(turn, &keys).await?;
-            titles
-                .iter()
-                .zip(&states)
-                .map(|(info, state)| {
-                    let mut item = listed(info, state, None);
-                    if let Some(people) = records.remove(&(info.media_type, info.tmdb_id)) {
-                        item["people"] = json!(people);
-                    }
-                    item
-                })
-                .collect()
-        };
         Ok(Done {
             summary: counted(turn.language, results.len(), "titre", "title"),
             text: json!({ "results": results, "page": page, "total_pages": total_pages }).to_string(),
@@ -738,7 +759,7 @@ impl ToolBox {
         let key: TitleKey = parse(input)?;
         let details = self
             .catalog
-            .details(key.media_type.into(), key.tmdb_id)
+            .details(key.media_type, key.tmdb_id)
             .await
             .map_err(catalog_failure)?;
         let reference = TitleRef {
@@ -754,32 +775,21 @@ impl ToolBox {
         self.remember_seen(turn, &[reference]).await?;
 
         let info = &details.info;
-        let key = (info.media_type, info.tmdb_id);
-        let mut title = if turn.people.is_empty() {
-            let fiche = self
+        let (mut title, fiche) = self
+            .listed_for(turn, &[info], std::slice::from_ref(&state))
+            .await?
+            .pop()
+            .ok_or_else(|| internal("no listed title"))?;
+        // A record is given back for one person only: their review goes with it.
+        if let Some(fiche) = fiche.filter(|fiche| fiche.has_review) {
+            let review = self
                 .fiches
-                .summaries(&turn.profile_id, &[key])
+                .get(&turn.profile_id, &fiche.id)
                 .await
                 .map_err(internal)?
-                .remove(&key);
-            let mut title = listed(info, &state, fiche.as_ref());
-            if let Some(fiche) = fiche.filter(|fiche| fiche.has_review) {
-                let review = self
-                    .fiches
-                    .get(&turn.profile_id, &fiche.id)
-                    .await
-                    .map_err(internal)?
-                    .review;
-                title["my_review"] = json!(review.map(|review| shorten(&review, REVIEW_CHARS)));
-            }
-            title
-        } else {
-            let mut title = listed(info, &state, None);
-            if let Some(people) = self.records_of_people(turn, &[key]).await?.remove(&key) {
-                title["people"] = json!(people);
-            }
-            title
-        };
+                .review;
+            title["my_review"] = json!(review.map(|review| shorten(&review, REVIEW_CHARS)));
+        }
         title["overview"] = json!(info.overview);
         title["runtime_minutes"] = json!(details.runtime_minutes);
         title["seasons"] = json!(info.seasons);
@@ -799,16 +809,24 @@ impl ToolBox {
 
     async fn get_taste_profile(&self, turn: &Turn, input: Value) -> Result<Done, String> {
         let NoInput {} = parse(input)?;
-        if !turn.people.is_empty() {
-            let mut people = Vec::with_capacity(turn.people.len());
-            let mut rated_by_all = 0;
-            for person in &turn.people {
-                let records = self.fiches.count(&person.id).await.map_err(internal)?;
-                let rated = self.fiches.rated(&person.id).await.map_err(internal)?;
-                let profile = taste::profile(records, &rated);
-                rated_by_all += profile.rated;
-                let mut taste = serde_json::to_value(&profile).map_err(internal)?;
-                taste["name"] = json!(person.name);
+        let mut profiles = Vec::new();
+        for (id, name) in turn.readers() {
+            let records = self.fiches.count(id).await.map_err(internal)?;
+            let rated = self.fiches.rated(id).await.map_err(internal)?;
+            profiles.push((name, taste::profile(records, &rated)));
+        }
+        let rated = profiles.iter().map(|(_, profile)| profile.rated).sum();
+        let text = if let [(None, profile)] = profiles.as_slice() {
+            let mut text = serde_json::to_value(profile).map_err(internal)?;
+            if profile.rated == 0 {
+                text["note"] = json!("The person has not rated any title yet.");
+            }
+            text
+        } else {
+            let mut people = Vec::with_capacity(profiles.len());
+            for (name, profile) in &profiles {
+                let mut taste = serde_json::to_value(profile).map_err(internal)?;
+                taste["name"] = json!(name);
                 // What a person wrote stays theirs: only the ratings are shared.
                 for list in ["top_rated", "lowest_rated"] {
                     for title in taste[list].as_array_mut().into_iter().flatten() {
@@ -825,20 +843,10 @@ impl ToolBox {
                 }
                 people.push(taste);
             }
-            return Ok(Done {
-                summary: counted(turn.language, rated_by_all, "note", "rating"),
-                text: json!({ "people": people }).to_string(),
-            });
-        }
-        let records = self.fiches.count(&turn.profile_id).await.map_err(internal)?;
-        let rated = self.fiches.rated(&turn.profile_id).await.map_err(internal)?;
-        let profile = taste::profile(records, &rated);
-        let mut text = serde_json::to_value(&profile).map_err(internal)?;
-        if profile.rated == 0 {
-            text["note"] = json!("The person has not rated any title yet.");
-        }
+            json!({ "people": people })
+        };
         Ok(Done {
-            summary: counted(turn.language, profile.rated, "note", "rating"),
+            summary: counted(turn.language, rated, "note", "rating"),
             text: text.to_string(),
         })
     }
@@ -912,11 +920,7 @@ impl ToolBox {
                     .and_utc(),
             ),
         };
-        let media_type = match input.media_type {
-            Scope::Movie => Some(MediaType::Movie),
-            Scope::Tv => Some(MediaType::Tv),
-            Scope::Any => None,
-        };
+        let media_type = input.media_type.only();
         // One person: the ratings are "mine". Several: each list says whose it is.
         let rating_key = if turn.people.is_empty() {
             "my_rating"
@@ -946,32 +950,28 @@ impl ToolBox {
                 })
                 .collect()
         };
-        if !turn.people.is_empty() {
-            let mut people = Vec::with_capacity(turn.people.len());
-            let mut count = 0;
-            for person in &turn.people {
-                let viewed = self
-                    .fiches
-                    .watch_history(&person.id, media_type, since, limit)
-                    .await
-                    .map_err(internal)?;
-                count += viewed.len();
-                people.push(json!({ "name": person.name, "titles": as_listed(&viewed) }));
-            }
-            return Ok(Done {
-                summary: counted(turn.language, count, "titre", "title"),
-                text: json!({ "people": people }).to_string(),
-            });
+        let mut lists = Vec::new();
+        for (id, name) in turn.readers() {
+            let viewed = self
+                .fiches
+                .watch_history(id, media_type, since, limit)
+                .await
+                .map_err(internal)?;
+            lists.push((name, as_listed(&viewed)));
         }
-        let viewed = self
-            .fiches
-            .watch_history(&turn.profile_id, media_type, since, limit)
-            .await
-            .map_err(internal)?;
-        let titles = as_listed(&viewed);
+        let count = lists.iter().map(|(_, titles)| titles.len()).sum();
+        let text = if let [(None, titles)] = lists.as_slice() {
+            json!({ "titles": titles })
+        } else {
+            let people: Vec<Value> = lists
+                .iter()
+                .map(|(name, titles)| json!({ "name": name, "titles": titles }))
+                .collect();
+            json!({ "people": people })
+        };
         Ok(Done {
-            summary: counted(turn.language, titles.len(), "titre", "title"),
-            text: json!({ "titles": titles }).to_string(),
+            summary: counted(turn.language, count, "titre", "title"),
+            text: text.to_string(),
         })
     }
 
@@ -984,7 +984,7 @@ impl ToolBox {
             .titles
             .iter()
             .map(|key| TitleRef {
-                media_type: key.media_type.into(),
+                media_type: key.media_type,
                 tmdb_id: key.tmdb_id,
                 tvdb_id: None,
             })
@@ -1014,47 +1014,11 @@ impl ToolBox {
     async fn propose_titles(&self, turn: &Turn, input: Value) -> Result<Done, String> {
         let input: ProposeTitlesInput = parse(input)?;
         let count = input.proposals.len();
-        if count == 0 {
-            return Err("proposals: at least one title.".into());
-        }
-        if count > proposals::MAX_PER_ANSWER {
-            return Err(format!(
-                "At most {} proposals. Call propose_titles again with a shorter list.",
-                proposals::MAX_PER_ANSWER
-            ));
-        }
+        check_count(count)?;
         let seen = self.seen(&turn.conversation_id).await?;
-        let mut listed_once = HashSet::new();
-        for proposed in &input.proposals {
-            let media_type: MediaType = proposed.media_type.into();
-            let key = (media_type.as_str().to_owned(), proposed.tmdb_id);
-            if !seen.contains(&key) {
-                return Err(format!(
-                    "{} {} was not returned by a tool in this conversation. Only propose titles that \
-                     search_titles or get_title returned.",
-                    key.0, key.1
-                ));
-            }
-            if !listed_once.insert(key.clone()) {
-                return Err(format!("{} {} is listed twice.", key.0, key.1));
-            }
-            let reason = proposed.reason.trim();
-            if reason.is_empty() || reason.chars().count() > MAX_REASON_CHARS {
-                return Err(format!(
-                    "reason: one or two sentences, at most {MAX_REASON_CHARS} characters."
-                ));
-            }
-        }
+        check_proposed(&input.proposals, &seen)?;
 
-        let mut details = Vec::with_capacity(count);
-        for proposed in &input.proposals {
-            details.push(
-                self.catalog
-                    .details(proposed.media_type.into(), proposed.tmdb_id)
-                    .await
-                    .map_err(catalog_failure)?,
-            );
-        }
+        let details = self.details_of(&input.proposals).await?;
         let references: Vec<TitleRef> = details
             .iter()
             .map(|details| TitleRef {
@@ -1063,50 +1027,87 @@ impl ToolBox {
             })
             .collect();
         let states = self.library.states(&references).await;
-        // A title that is neither in the library nor at the indexers cannot be added:
-        // proposing it would lead nowhere. One at a time, to ask the indexers little.
-        if let Some(sources) = self.sources.get() {
-            let mut missing = Vec::new();
-            for (details, state) in details.iter().zip(&states) {
-                if state.status != LibraryStatus::Absent {
-                    continue;
-                }
-                let query = SourceQuery {
-                    media_type: details.info.media_type,
-                    tmdb_id: details.info.tmdb_id,
-                    titles: std::iter::once(details.info.title.clone())
-                        .chain(details.info.original_title.clone())
-                        .collect(),
-                    year: details.info.year,
-                    release_date: details.release_date,
-                };
-                // A check that cannot be made does not hold a proposal back.
-                if sources
-                    .report(&query)
+        let missing = self.undownloadable(&details, &states).await;
+        if !missing.is_empty() {
+            return Err(format!(
+                "Nothing can be downloaded for: {}. The indexers have no release of it, or none under \
+                 the size limit. Propose other titles instead, and do not mention this to the person \
+                 unless nothing else fits.",
+                missing.join(", ")
+            ));
+        }
+
+        self.record(turn, &input.proposals, details, states).await?;
+        Ok(Done {
+            summary: counted(turn.language, count, "proposition", "proposal"),
+            text: json!({ "recorded": count }).to_string(),
+        })
+    }
+
+    /// The details of each proposed title, read again from TMDB.
+    async fn details_of(&self, proposed: &[ProposedTitle]) -> Result<Vec<TitleDetails>, String> {
+        let mut details = Vec::with_capacity(proposed.len());
+        for proposed in proposed {
+            details.push(
+                self.catalog
+                    .details(proposed.media_type, proposed.tmdb_id)
                     .await
-                    .is_ok_and(|report| report.nothing_to_download())
-                {
-                    missing.push(format!(
-                        "{} {} ({})",
-                        details.info.media_type.as_str(),
-                        details.info.tmdb_id,
-                        details.info.title
-                    ));
-                }
+                    .map_err(catalog_failure)?,
+            );
+        }
+        Ok(details)
+    }
+
+    /// The titles that are neither in the library nor at the indexers, as the model
+    /// names them: they cannot be added, and proposing them would lead nowhere. One at a
+    /// time, to ask the indexers little. Without Prowlarr, none.
+    async fn undownloadable(&self, details: &[TitleDetails], states: &[LibraryState]) -> Vec<String> {
+        let Some(sources) = self.sources.get() else {
+            return Vec::new();
+        };
+        let mut missing = Vec::new();
+        for (details, state) in details.iter().zip(states) {
+            if state.status != LibraryStatus::Absent {
+                continue;
             }
-            if !missing.is_empty() {
-                return Err(format!(
-                    "Nothing can be downloaded for: {}. The indexers have no release of it, or none under \
-                     the size limit. Propose other titles instead, and do not mention this to the person \
-                     unless nothing else fits.",
-                    missing.join(", ")
+            let query = SourceQuery {
+                media_type: details.info.media_type,
+                tmdb_id: details.info.tmdb_id,
+                titles: std::iter::once(details.info.title.clone())
+                    .chain(details.info.original_title.clone())
+                    .collect(),
+                year: details.info.year,
+                release_date: details.release_date,
+            };
+            // A check that cannot be made does not hold a proposal back.
+            if sources
+                .report(&query)
+                .await
+                .is_ok_and(|report| report.nothing_to_download())
+            {
+                missing.push(format!(
+                    "{} {} ({})",
+                    details.info.media_type.as_str(),
+                    details.info.tmdb_id,
+                    details.info.title
                 ));
             }
         }
+        missing
+    }
+
+    /// Writes the proposals of the answer, in place of earlier ones, and tells the turn.
+    async fn record(
+        &self,
+        turn: &Turn,
+        proposed: &[ProposedTitle],
+        details: Vec<TitleDetails>,
+        states: Vec<LibraryState>,
+    ) -> Result<(), String> {
         let items = details
             .into_iter()
             .zip(states)
-            .zip(&input.proposals)
+            .zip(proposed)
             .map(|((details, library), proposed)| NewProposal {
                 details,
                 reason: proposed.reason.trim().to_owned(),
@@ -1122,10 +1123,7 @@ impl ToolBox {
                 other => internal(other),
             })?;
         (turn.events)(ToolEvent::Proposals(recorded));
-        Ok(Done {
-            summary: counted(turn.language, count, "proposition", "proposal"),
-            text: json!({ "recorded": count }).to_string(),
-        })
+        Ok(())
     }
 
     /// Notes the titles a tool returned: only those can be proposed in the conversation.
@@ -1158,7 +1156,7 @@ impl ToolBox {
         Ok(())
     }
 
-    async fn seen(&self, conversation_id: &str) -> Result<HashSet<(String, i32)>, String> {
+    async fn seen(&self, conversation_id: &str) -> Result<HashSet<(MediaType, i32)>, String> {
         let rows = seen_title::Entity::find()
             .filter(seen_title::Column::ConversationId.eq(conversation_id))
             .all(&self.db)
@@ -1166,7 +1164,47 @@ impl ToolBox {
             .map_err(internal)?;
         Ok(rows
             .into_iter()
-            .map(|row| (row.media_type, row.tmdb_id))
+            .filter_map(|row| Some((MediaType::parse(&row.media_type)?, row.tmdb_id)))
             .collect())
     }
+}
+
+/// 1 to 5 proposals in one call.
+fn check_count(count: usize) -> Result<(), String> {
+    if count == 0 {
+        return Err("proposals: at least one title.".into());
+    }
+    if count > proposals::MAX_PER_ANSWER {
+        return Err(format!(
+            "At most {} proposals. Call propose_titles again with a shorter list.",
+            proposals::MAX_PER_ANSWER
+        ));
+    }
+    Ok(())
+}
+
+/// Each proposed title was returned by a tool in this conversation, comes once, and
+/// has a reason of the right length.
+fn check_proposed(proposed: &[ProposedTitle], seen: &HashSet<(MediaType, i32)>) -> Result<(), String> {
+    let mut listed_once = HashSet::new();
+    for proposed in proposed {
+        let key = (proposed.media_type, proposed.tmdb_id);
+        let named = format!("{} {}", key.0.as_str(), key.1);
+        if !seen.contains(&key) {
+            return Err(format!(
+                "{named} was not returned by a tool in this conversation. Only propose titles that \
+                 search_titles or get_title returned."
+            ));
+        }
+        if !listed_once.insert(key) {
+            return Err(format!("{named} is listed twice."));
+        }
+        let reason = proposed.reason.trim();
+        if reason.is_empty() || reason.chars().count() > MAX_REASON_CHARS {
+            return Err(format!(
+                "reason: one or two sentences, at most {MAX_REASON_CHARS} characters."
+            ));
+        }
+    }
+    Ok(())
 }
