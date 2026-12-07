@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -5,10 +6,13 @@ import type { Schemas } from '@/api/client';
 import { SERVICES, useRefreshServerStatus, useReindexReviews, useServerStatus } from '@/api/hooks';
 import { Button, ButtonRow, Divider, LoadError, Loading, Notice, Row, Screen, Section, type Tone } from '@/components/ui';
 import { currentLanguage, errorCodeText, errorText } from '@/i18n';
+import { usePairedSession } from '@/session/session';
 
-/** State of the server and of what it is connected to. Read-only. */
+/** State of the server and of what it is connected to. Only its address can be changed here. */
 export default function ServerScreen() {
   const { t } = useTranslation();
+  const router = useRouter();
+  const session = usePairedSession();
   const status = useServerStatus();
   const refresh = useRefreshServerStatus();
   const reindex = useReindexReviews();
@@ -20,6 +24,8 @@ export default function ServerScreen() {
   return (
     <Screen refreshing={refresh.isPending} onRefresh={() => refresh.mutate()}>
       <Section title={t('server.section')} rows>
+        <Row label={t('server.address')} detail={session.serverUrl} mono onPress={() => router.push('/address')} />
+        <Divider />
         <Row label={t('server.version')} value={server.version} />
         <Divider />
         <Row label={t('server.database')} value={databaseName(server.database)} />

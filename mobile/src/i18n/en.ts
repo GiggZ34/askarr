@@ -529,6 +529,23 @@ export const en: Translations = {
   },
   unreachable: {
     title: 'Server unreachable',
+    changeAddress: 'Change address',
+  },
+  pairAgain: {
+    title: 'Pair again?',
+    body: 'This phone will forget this server. You will need a new pairing code.',
+    confirm: 'Forget this server',
+    action: 'Pair again',
+  },
+  address: {
+    title: 'Server address',
+    label: 'Address',
+    hint: 'If the same server answers, the phone stays paired.',
+    save: 'Save',
+    otherServer: 'Another Askarr server answers at this address. To use it, pair this phone with a code.',
+    unencryptedBody:
+      'This address is public and uses HTTP: everything you exchange would travel in the clear over the Internet. Prefer Tailscale or an HTTPS address.',
+    unencryptedContinue: 'Save anyway',
   },
   serverChanged: {
     title: 'This is no longer the same server',
@@ -626,6 +643,7 @@ export const en: Translations = {
     serverAddress: 'Server address',
   },
   server: {
+    address: 'Address',
     section: 'Server',
     version: 'Version',
     database: 'Database',
