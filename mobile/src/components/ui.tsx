@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { type ComponentRef, type ReactNode, type RefObject, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -20,6 +21,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError, SERVER_UNREACHABLE } from '@/api/client';
+import { usePairAgain } from '@/features/access/pair-again';
 import { errorText } from '@/i18n';
 import { useSession } from '@/session/session';
 import { type Colors, fonts, radius, spacing, useColors } from '@/theme';
@@ -551,11 +553,13 @@ export function Loading() {
   );
 }
 
-/** The server did not answer: says so, recalls its address, and offers to try again. */
+/** The server did not answer: says so, recalls its address, and offers to try again or to change it. */
 export function Unreachable({ onRetry }: { onRetry: () => void }) {
   const { t } = useTranslation();
   const colors = useColors();
   const { state } = useSession();
+  const router = useRouter();
+  const pairAgain = usePairAgain();
   return (
     <View style={styles.unreachable}>
       <Icon name="offline" color={colors.muted} size={56} strokeWidth={1.6} />
@@ -572,6 +576,17 @@ export function Unreachable({ onRetry }: { onRetry: () => void }) {
         <ButtonRow>
           <Button title={t('common.retry')} onPress={onRetry} />
         </ButtonRow>
+        {/* The server may have moved: without these the phone could only be reinstalled. */}
+        {state.status === 'paired' ? (
+          <>
+            <ButtonRow>
+              <Button title={t('unreachable.changeAddress')} variant="secondary" onPress={() => router.push('/address')} />
+            </ButtonRow>
+            <ButtonRow>
+              <Button title={t('pairAgain.action')} variant="ghost" onPress={pairAgain} />
+            </ButtonRow>
+          </>
+        ) : null}
       </View>
     </View>
   );
@@ -703,7 +718,7 @@ const styles = StyleSheet.create({
   unreachable: { alignItems: 'center', gap: spacing.l, paddingVertical: spacing.xl * 2, paddingHorizontal: spacing.m },
   serverChanged: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.l, padding: spacing.xl },
   unreachableTitle: { fontFamily: fonts.title, fontSize: 22, lineHeight: 28, letterSpacing: -0.3, textAlign: 'center' },
-  unreachableAction: { alignSelf: 'stretch', marginTop: spacing.s },
+  unreachableAction: { alignSelf: 'stretch', marginTop: spacing.s, gap: spacing.s },
   address: { fontFamily: fonts.mono, fontSize: 14, borderRadius: 8, overflow: 'hidden', paddingVertical: 6, paddingHorizontal: 10 },
   segments: { flexDirection: 'row', gap: 4, padding: 4, borderWidth: 1, borderRadius: radius.card },
   segment: { flex: 1, height: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },

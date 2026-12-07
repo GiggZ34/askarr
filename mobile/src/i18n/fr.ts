@@ -527,6 +527,23 @@ export const fr = {
   },
   unreachable: {
     title: 'Serveur injoignable',
+    changeAddress: "Changer d'adresse",
+  },
+  pairAgain: {
+    title: 'Appairer de nouveau ?',
+    body: "Ce téléphone oubliera ce serveur. Il faudra un nouveau code d'appairage.",
+    confirm: 'Oublier ce serveur',
+    action: 'Appairer de nouveau',
+  },
+  address: {
+    title: 'Adresse du serveur',
+    label: 'Adresse',
+    hint: 'Si le même serveur répond, le téléphone reste appairé.',
+    save: 'Enregistrer',
+    otherServer: "Un autre serveur Askarr répond à cette adresse. Pour l'utiliser, appairez ce téléphone avec un code.",
+    unencryptedBody:
+      'Cette adresse est publique et en HTTP : tout ce que vous échangez passerait en clair sur Internet. Préférez Tailscale ou une adresse HTTPS.',
+    unencryptedContinue: 'Enregistrer quand même',
   },
   serverChanged: {
     title: "Ce n'est plus le même serveur",
@@ -624,6 +641,7 @@ export const fr = {
     serverAddress: 'Adresse du serveur',
   },
   server: {
+    address: 'Adresse',
     section: 'Serveur',
     version: 'Version',
     database: 'Base de données',

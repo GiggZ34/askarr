@@ -34,6 +34,11 @@ type SessionContextValue = {
   unpair: () => Promise<void>;
   /** Checks that the paired address still leads to the paired server. Throws otherwise. */
   ensureServer: () => Promise<void>;
+  /**
+   * Keeps the pairing at a new address, once the paired server answers there.
+   * Throws `server_changed` when another installation answers.
+   */
+  moveServer: (serverUrl: string) => Promise<void>;
   /** Called once the connection assistant has been shown. */
   acknowledgePairing: () => void;
 };
@@ -100,9 +105,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, [session]);
 
+  const moveServer = useCallback(
+    async (serverUrl: string) => {
+      if (!session) throw new ApiError(401, 'unauthorized', 'This phone is not paired.');
+      // Asked without the token: it goes only to the server it was given by.
+      await ensureSameServer({ baseUrl: serverUrl, serverId: session.serverId, appVersion: APP_VERSION });
+      await pair({ ...session, serverUrl }, { fresh: false });
+    },
+    [session, pair],
+  );
+
   const value = useMemo(
-    () => ({ state, pair, unpair, ensureServer, acknowledgePairing }),
-    [state, pair, unpair, ensureServer, acknowledgePairing],
+    () => ({ state, pair, unpair, ensureServer, moveServer, acknowledgePairing }),
+    [state, pair, unpair, ensureServer, moveServer, acknowledgePairing],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
