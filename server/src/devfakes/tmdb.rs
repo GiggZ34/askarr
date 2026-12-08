@@ -260,7 +260,7 @@ async fn related(
     if let Some(refusal) = fake.refusal(&headers) {
         return refusal;
     }
-    if relation != "similar" && relation != "recommendations" {
+    if relation != "similar" && relation != "recommendations" && relation != "reviews" {
         return not_found();
     }
     let source = MediaType::parse(&media_type)
@@ -269,6 +269,9 @@ async fn related(
     let Some(source) = source else {
         return not_found();
     };
+    if relation == "reviews" {
+        return Json(source.reviews()).into_response();
+    }
     page(
         CATALOGUE
             .iter()

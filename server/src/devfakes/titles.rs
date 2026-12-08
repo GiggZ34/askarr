@@ -543,6 +543,28 @@ impl FakeTitle {
     }
 
     /// As the detail TMDB gives with `append_to_response=external_ids,credits,videos,images`.
+    /// Themes of a few titles, as TMDB names them.
+    pub fn keywords(&self) -> &'static [&'static str] {
+        match (self.media_type, self.tmdb_id) {
+            (MediaType::Movie, 27_205) => &["dream", "heist", "subconscious"],
+            (MediaType::Tv, 1396) => &["drug dealer", "chemistry teacher"],
+            _ => &[],
+        }
+    }
+
+    /// What viewers wrote of a few titles; one review is empty, as some are on TMDB.
+    pub fn reviews(&self) -> Value {
+        let results = match (self.media_type, self.tmdb_id) {
+            (MediaType::Movie, 27_205) => json!([
+                { "author": "dreamer", "content": "A puzzle that rewards a second viewing.", "author_details": { "rating": 9.0 } },
+                { "author": "silent", "content": "  ", "author_details": { "rating": null } },
+                { "author": "skeptic", "content": "Clever, but cold.", "author_details": { "rating": null } },
+            ]),
+            _ => json!([]),
+        };
+        json!({ "id": self.tmdb_id, "page": 1, "results": results, "total_pages": 1 })
+    }
+
     pub fn details(&self) -> Value {
         let names = match self.media_type {
             MediaType::Movie => MOVIE_GENRES,
@@ -581,6 +603,17 @@ impl FakeTitle {
             MediaType::Tv => (json!([{ "name": self.director }]), "Executive Producer"),
         };
         let mut details = self.search_result(false);
+        let keywords: Vec<Value> = self
+            .keywords()
+            .iter()
+            .enumerate()
+            .map(|(id, name)| json!({ "id": id + 1, "name": name }))
+            .collect();
+        // A film lists them under `keywords`, a series under `results`.
+        details["keywords"] = match self.media_type {
+            MediaType::Movie => json!({ "keywords": keywords }),
+            MediaType::Tv => json!({ "results": keywords }),
+        };
         details["genres"] = json!(genres);
         details["origin_country"] = json!([self.origin_country]);
         details["credits"] = json!({ "cast": cast, "crew": [{ "name": self.director, "job": job }] });

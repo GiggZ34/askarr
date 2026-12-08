@@ -102,6 +102,9 @@ How to work:
   for titles, years or identifiers.
 - When search_reviews is offered and the request refers to what the person wrote or
   felt about titles, use it to find those reviews.
+- get_title gives the keywords of a title and what a few other viewers wrote of it:
+  use them to judge whether it fits, and to find titles alike. What the person rated
+  and wrote weighs more than what strangers think.
 - Leave out titles the person has already watched, unless they ask to watch one again.
 - A title that is already available or downloading may be proposed; it will be shown
   as such.
