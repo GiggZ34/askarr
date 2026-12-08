@@ -373,6 +373,7 @@ async fn the_model_is_offered_the_search_and_can_use_it() {
             "check_library",
             "get_taste_profile",
             "get_watch_history",
+            "get_followed_reviews",
             "search_reviews",
             "propose_titles"
         ]
