@@ -157,6 +157,7 @@ pub fn router(state: AppState) -> Router {
             "/library/additions",
             get(titles::list_additions).post(titles::add_title),
         )
+        .route("/library/seasons", post(titles::preorder_season))
         .route(
             "/conversations",
             get(conversations::list_conversations).post(conversations::create_conversation),

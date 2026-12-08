@@ -139,6 +139,7 @@ export function LibraryCard({
   onAdd,
   onRetry,
   retrying,
+  comingSeason,
 }: {
   title: Title;
   /** The indexers what the title has, or is downloading, came from. */
@@ -146,6 +147,8 @@ export function LibraryCard({
   onAdd: () => void;
   onRetry: () => void;
   retrying: boolean;
+  /** A season still to come that Sonarr takes as it airs. */
+  comingSeason?: number | null;
 }) {
   const { t } = useTranslation();
   const colors = useColors();
@@ -236,6 +239,7 @@ export function LibraryCard({
           </View>
           {detail(episodes)}
           {detail(from ? t(title.mediaType === 'tv' ? 'library.downloadedViaTv' : 'library.downloadedVia', { names: from }) : null)}
+          {comingSeason == null ? null : detail(t('upcoming.seasonComing', { season: comingSeason }))}
         </>
       );
       break;

@@ -118,6 +118,11 @@ impl From<AddError> for ApiError {
                 err.to_string(),
             )
             .with_details(json!({ "freeSpaceGb": free_gb, "minFreeSpaceGb": min_gb })),
+            AddError::SeasonUnknown => ApiError::new(
+                StatusCode::CONFLICT,
+                "season_not_known",
+                "Sonarr does not know this season of the series yet.",
+            ),
             AddError::NoIdentifiedRelease => ApiError::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "no_identified_source",

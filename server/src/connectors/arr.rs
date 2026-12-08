@@ -103,6 +103,9 @@ pub struct SeriesStatistics {
 pub struct SeriesSeason {
     #[serde(default)]
     pub season_number: i32,
+    /// Sonarr takes the episodes of this season as they come.
+    #[serde(default)]
+    pub monitored: bool,
     #[serde(default)]
     pub statistics: SeriesStatistics,
 }
@@ -625,6 +628,27 @@ impl ArrClient {
         self.write(Method::DELETE, &format!("/movie/{movie_id}"), None)
             .await?;
         Ok(())
+    }
+
+    /// Monitors one season of a series, so that Sonarr takes its episodes as they air.
+    /// False when Sonarr does not know that season yet.
+    pub async fn monitor_season(&self, series_id: i32, season: i32) -> Result<bool, ConnectorError> {
+        let mut series: Value = self.get(&format!("/series/{series_id}")).await?;
+        let Some(seasons) = series.get_mut("seasons").and_then(Value::as_array_mut) else {
+            return Err(self.invalid("a series without seasons"));
+        };
+        let Some(found) = seasons
+            .iter_mut()
+            .find(|known| known.get("seasonNumber").and_then(Value::as_i64) == Some(i64::from(season)))
+        else {
+            return Ok(false);
+        };
+        found["monitored"] = json!(true);
+        // A series no longer monitored would take nothing, whatever its seasons say.
+        series["monitored"] = json!(true);
+        self.write(Method::PUT, &format!("/series/{series_id}"), Some(&series))
+            .await?;
+        Ok(true)
     }
 
     /// Every series of the Sonarr library.

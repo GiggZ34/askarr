@@ -297,6 +297,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/seasons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Pre-orders a season of a series Sonarr holds: Sonarr takes its episodes as they air. Called on a tap of the user, never by the agent. */
+        post: operations["preorder_season"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -1426,6 +1443,12 @@ export interface components {
             mentions?: string[];
             text: string;
         };
+        NextSeason: {
+            /** @description Sonarr takes its episodes as they air: it is pre-ordered. */
+            monitored: boolean;
+            /** Format: int32 */
+            number: number;
+        };
         Offer: {
             /** @description Two-letter code. */
             country: string;
@@ -1734,6 +1757,15 @@ export interface components {
             page: number;
             /** Format: int32 */
             totalPages: number;
+        };
+        SeasonRequest: {
+            /** Format: int32 */
+            season: number;
+            /**
+             * Format: int32
+             * @description A series Sonarr holds.
+             */
+            tmdbId: number;
         };
         /** @description A secret is never returned; only whether it is set. */
         SecretState: {
@@ -2080,6 +2112,7 @@ export interface components {
              *     one for a film, each one once for a series. Empty when nothing is known.
              */
             indexers: string[];
+            nextSeason?: components["schemas"]["NextSeason"] | null;
             /** @description Two-letter language code, such as `ja`. */
             originalLanguage?: string | null;
             /**
@@ -3036,6 +3069,62 @@ export interface operations {
                 };
             };
             /** @description `radarr_unreachable`, `sonarr_unauthorized`, … */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    preorder_season: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeasonRequest"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `validation_failed` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `season_not_known`: Sonarr does not hold the series, or does not know the season yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `setting_missing`: no Sonarr */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             502: {
                 headers: {
                     [name: string]: unknown;

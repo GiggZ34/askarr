@@ -62,6 +62,8 @@ struct Item {
     series_type: String,
     /// Series: episodes Sonarr monitors, i.e. those of the first season after an addition.
     episodes_monitored: i32,
+    /// Series: the seasons Sonarr takes the episodes of.
+    monitored_seasons: Vec<i32>,
     /// The service is asking the indexers for it.
     searching: bool,
     /// Series: the episode of the first season the search is at.
@@ -175,16 +177,23 @@ impl Item {
                         "episodeCount": self.episodes_monitored,
                         "totalEpisodeCount": self.title.episodes,
                     },
-                    // The first season alone is monitored after an addition.
-                    "seasons": [{
+                    // The first season alone is monitored after an addition; one still
+                    // to come is known, not monitored.
+                    "seasons": std::iter::once(json!({
                         "seasonNumber": 1,
-                        "monitored": true,
+                        "monitored": self.monitored_seasons.contains(&1),
                         "statistics": {
                             "episodeFileCount": files.min(self.title.first_season_episodes()),
                             "episodeCount": self.title.first_season_episodes(),
                             "totalEpisodeCount": self.title.first_season_episodes(),
                         },
-                    }],
+                    }))
+                    .chain(self.title.next_season().map(|season| json!({
+                        "seasonNumber": season,
+                        "monitored": self.monitored_seasons.contains(&season),
+                        "statistics": { "episodeFileCount": 0, "episodeCount": 0, "totalEpisodeCount": 0 },
+                    })))
+                    .collect::<Vec<_>>(),
                 })
             }
         }
@@ -259,6 +268,7 @@ impl ArrState {
             } else {
                 title.first_season_episodes()
             },
+            monitored_seasons: vec![1],
             searching: false,
             searching_at: 3,
             queued_as: ("downloading".into(), "downloading".into(), "ok".into()),
@@ -529,6 +539,7 @@ pub(super) fn router(fake: ArrFake) -> Router {
         MediaType::Tv => router
             .route("/api/v3/series", get(list).post(add))
             .route("/api/v3/series/lookup", get(lookup_series))
+            .route("/api/v3/series/{id}", get(one_series).put(replace_series))
             .route("/api/v3/qualitydefinition", get(definitions))
             .route("/api/v3/qualitydefinition/{id}", put(replace_definition)),
     };
@@ -1029,6 +1040,45 @@ async fn download(State(fake): State<ArrFake>, headers: HeaderMap, Json(body): J
 }
 
 /// `DELETE /movie/{id}`.
+async fn one_series(State(fake): State<ArrFake>, headers: HeaderMap, Path(id): Path<i32>) -> Response {
+    let state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    match state.items.iter().find(|item| item.id == id) {
+        Some(item) => Json(item.json()).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// Keeps which seasons the series monitors, as sent.
+async fn replace_series(
+    State(fake): State<ArrFake>,
+    headers: HeaderMap,
+    Path(id): Path<i32>,
+    Json(body): Json<Value>,
+) -> Response {
+    let mut state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    let Some(item) = state.items.iter_mut().find(|item| item.id == id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    item.monitored_seasons = body["seasons"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|season| season["monitored"].as_bool() == Some(true))
+        .filter_map(|season| {
+            season["seasonNumber"]
+                .as_i64()
+                .and_then(|n| i32::try_from(n).ok())
+        })
+        .collect();
+    Json(item.json()).into_response()
+}
+
 async fn remove_movie(State(fake): State<ArrFake>, headers: HeaderMap, Path(id): Path<i32>) -> Response {
     let mut state = fake.state();
     if let Some(refusal) = state.refusal(&headers) {

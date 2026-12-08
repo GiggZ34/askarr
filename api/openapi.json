@@ -1110,6 +1110,67 @@
         }
       }
     },
+    "/api/v1/library/seasons": {
+      "post": {
+        "tags": [
+          "titles"
+        ],
+        "description": "Pre-orders a season of a series Sonarr holds: Sonarr takes its episodes as they air. Called on a tap of the user, never by the agent.",
+        "operationId": "preorder_season",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "400": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`season_not_known`: Sonarr does not hold the series, or does not know the season yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`setting_missing`: no Sonarr",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -4633,6 +4694,23 @@
         },
         "additionalProperties": false
       },
+      "NextSeason": {
+        "type": "object",
+        "required": [
+          "number",
+          "monitored"
+        ],
+        "properties": {
+          "monitored": {
+            "type": "boolean",
+            "description": "Sonarr takes its episodes as they air: it is pre-ordered."
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "Offer": {
         "type": "object",
         "required": [
@@ -5432,6 +5510,25 @@
             "minimum": 0
           }
         }
+      },
+      "SeasonRequest": {
+        "type": "object",
+        "required": [
+          "tmdbId",
+          "season"
+        ],
+        "properties": {
+          "season": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tmdbId": {
+            "type": "integer",
+            "format": "int32",
+            "description": "A series Sonarr holds."
+          }
+        },
+        "additionalProperties": false
       },
       "SecretState": {
         "type": "object",
@@ -6343,6 +6440,17 @@
                   "type": "string"
                 },
                 "description": "The indexers what the title has, or is downloading, came from, the latest first:\none for a film, each one once for a series. Empty when nothing is known."
+              },
+              "nextSeason": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NextSeason",
+                    "description": "A series Sonarr holds, with a season still to come: whether Sonarr will take it."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "originalLanguage": {
                 "type": [

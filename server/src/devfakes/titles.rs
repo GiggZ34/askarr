@@ -500,6 +500,11 @@ impl FakeTitle {
         format!("{}-01-01", self.year)
     }
 
+    /// A season still to come, that Sonarr knows already: Breaking Bad's sixth.
+    pub fn next_season(&self) -> Option<i32> {
+        (self.media_type == MediaType::Tv && self.tmdb_id == 1396).then_some(self.seasons + 1)
+    }
+
     pub fn imdb_id(&self) -> String {
         format!("tt{:07}", self.tmdb_id)
     }
@@ -603,6 +608,11 @@ impl FakeTitle {
                 details["external_ids"] = json!({ "imdb_id": self.imdb_id() });
             }
             MediaType::Tv => {
+                details["networks"] = json!([{ "name": "Netflix" }]);
+                if let Some(season) = self.next_season() {
+                    details["next_episode_to_air"] =
+                        json!({ "air_date": "2030-01-09", "season_number": season, "episode_number": 1 });
+                }
                 details["number_of_seasons"] = json!(self.seasons);
                 details["number_of_episodes"] = json!(self.episodes);
                 details["external_ids"] = json!({ "imdb_id": self.imdb_id(), "tvdb_id": self.tvdb_id });

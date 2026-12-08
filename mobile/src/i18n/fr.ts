@@ -581,6 +581,8 @@ export const fr = {
     preorder: 'Précommander',
     preorderIn: 'Précommander dans {{service}}',
     preordered: 'Précommandé',
+    preorderSeason: 'Précommander la saison {{season}}',
+    seasonComing: 'Récupération des épisodes de la saison {{season}} à leur sortie.',
     shelf: 'Précommandés · {{count}}',
   },
   pairAgain: {

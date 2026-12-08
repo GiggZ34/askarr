@@ -113,3 +113,54 @@ async fn a_title_still_to_come_is_pre_ordered() {
     assert_eq!(detail.body["library"]["status"], "wanted", "{}", detail.text);
     assert_eq!(detail.body["upcoming"]["kind"], "cinema");
 }
+
+#[tokio::test]
+async fn a_season_still_to_come_of_a_series_held_is_pre_ordered() {
+    let (app, owner) = ready().await;
+    let series = "/api/v1/titles/tv/1396";
+    let before = app.get(series, &owner).await;
+    assert_eq!(before.status, StatusCode::OK, "{}", before.text);
+    assert_eq!(
+        before.body["upcoming"],
+        json!({ "date": "2030-01-09", "kind": "platform", "platform": "Netflix", "season": 6 })
+    );
+    assert_eq!(
+        before.body["nextSeason"],
+        json!({ "number": 6, "monitored": false })
+    );
+
+    let ordered = app
+        .post(
+            "/api/v1/library/seasons",
+            &owner,
+            json!({ "tmdbId": 1396, "season": 6 }),
+        )
+        .await;
+    assert_eq!(ordered.status, StatusCode::NO_CONTENT, "{}", ordered.text);
+    let after = app.get(series, &owner).await;
+    assert_eq!(
+        after.body["nextSeason"],
+        json!({ "number": 6, "monitored": true })
+    );
+
+    // A season Sonarr does not know, a series it does not hold.
+    for (tmdb_id, season) in [(1396, 9), (1399, 9)] {
+        let refused = app
+            .post(
+                "/api/v1/library/seasons",
+                &owner,
+                json!({ "tmdbId": tmdb_id, "season": season }),
+            )
+            .await;
+        assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.text);
+        assert_eq!(refused.body["error"]["code"], "season_not_known");
+    }
+    let bad = app
+        .post(
+            "/api/v1/library/seasons",
+            &owner,
+            json!({ "tmdbId": 1396, "season": 0 }),
+        )
+        .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST, "{}", bad.text);
+}
