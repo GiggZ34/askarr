@@ -37,6 +37,7 @@ use crate::{
         self, Db,
         entities::{seen_title, tool_call},
     },
+    streaming::Streaming,
     taste,
 };
 
@@ -141,6 +142,7 @@ pub struct ToolBox {
     library: Arc<dyn LibraryReader>,
     proposals: Proposals,
     fiches: Fiches,
+    streaming: Streaming,
     /// Set when the search in reviews is enabled on the server.
     reviews: OnceLock<Arc<ReviewsIndex>>,
     /// Set when the server can ask the indexers what they have.
@@ -465,6 +467,7 @@ impl ToolBox {
         library: Arc<dyn LibraryReader>,
         proposals: Proposals,
         fiches: Fiches,
+        streaming: Streaming,
     ) -> Self {
         Self {
             db,
@@ -472,10 +475,16 @@ impl ToolBox {
             library,
             proposals,
             fiches,
+            streaming,
             reviews: OnceLock::new(),
             sources: OnceLock::new(),
             turns: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// The streaming subscriptions of the profiles.
+    pub fn streaming(&self) -> &Streaming {
+        &self.streaming
     }
 
     /// Lets `propose_titles` refuse the titles the indexers have nothing for.
@@ -525,6 +534,13 @@ impl ToolBox {
             .iter()
             .map(|info| (info.media_type, info.tmdb_id))
             .collect();
+        let readers: Vec<&str> = turn.readers().into_iter().map(|(id, _)| id).collect();
+        let mut streamed = self.streaming.included(&readers, &keys).await.map_err(internal)?;
+        let mut on_platforms = |item: &mut Value, info: &TitleInfo| {
+            if let Some(names) = streamed.remove(&(info.media_type, info.tmdb_id)) {
+                item["streaming"] = json!(names);
+            }
+        };
         if turn.people.is_empty() {
             let fiches = self
                 .fiches
@@ -536,7 +552,9 @@ impl ToolBox {
                 .zip(states)
                 .map(|(info, state)| {
                     let fiche = fiches.get(&(info.media_type, info.tmdb_id)).cloned();
-                    (listed(info, state, fiche.as_ref()), fiche)
+                    let mut item = listed(info, state, fiche.as_ref());
+                    on_platforms(&mut item, info);
+                    (item, fiche)
                 })
                 .collect());
         }
@@ -549,6 +567,7 @@ impl ToolBox {
                 if let Some(people) = records.remove(&(info.media_type, info.tmdb_id)) {
                     item["people"] = json!(people);
                 }
+                on_platforms(&mut item, info);
                 (item, None)
             })
             .collect())

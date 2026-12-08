@@ -1,6 +1,8 @@
 //! TMDB client: connection test, search by text or by criteria, details and genre lists
 //! (docs/conception/06-connecteurs.md, section 2).
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -494,6 +496,93 @@ impl TmdbClient {
         let list: GenreList = self.read(&path, &[("language", language)]).await?;
         Ok(list.genres)
     }
+
+    /// The countries where JustWatch, through TMDB, knows where titles are streamed.
+    pub async fn watch_regions(&self, language: &str) -> Result<Vec<WatchRegion>, ConnectorError> {
+        let list: WatchRegions = self
+            .read("/watch/providers/regions", &[("language", language)])
+            .await?;
+        Ok(list.results)
+    }
+
+    /// The platforms that stream films, or series, in a country.
+    pub async fn watch_providers(
+        &self,
+        media_type: MediaType,
+        region: &str,
+        language: &str,
+    ) -> Result<Vec<WatchProvider>, ConnectorError> {
+        let path = format!("/watch/providers/{}", media_type.as_str());
+        let list: WatchProviders = self
+            .read(&path, &[("language", language), ("watch_region", region)])
+            .await?;
+        Ok(list.results)
+    }
+
+    /// Where a title can be watched, by country.
+    pub async fn title_providers(
+        &self,
+        media_type: MediaType,
+        id: i32,
+    ) -> Result<HashMap<String, CountryOffers>, ConnectorError> {
+        let path = format!("/{}/{id}/watch/providers", media_type.as_str());
+        let found: TitleProviders = self.read(&path, &[]).await?;
+        Ok(found.results)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct WatchRegions {
+    #[serde(default)]
+    results: Vec<WatchRegion>,
+}
+
+/// A country, with its name in the language asked for.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WatchRegion {
+    pub iso_3166_1: String,
+    pub english_name: Option<String>,
+    pub native_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WatchProviders {
+    #[serde(default)]
+    results: Vec<WatchProvider>,
+}
+
+/// A streaming platform, a shop or a free service.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WatchProvider {
+    pub provider_id: i32,
+    pub provider_name: String,
+    pub logo_path: Option<String>,
+    /// Smaller comes first.
+    pub display_priority: Option<i32>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TitleProviders {
+    #[serde(default)]
+    results: HashMap<String, CountryOffers>,
+}
+
+/// Where a title can be watched in one country, by kind of offer.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CountryOffers {
+    /// TMDB's page of the title's offers in that country.
+    pub link: Option<String>,
+    /// Included in a subscription.
+    #[serde(default)]
+    pub flatrate: Vec<WatchProvider>,
+    #[serde(default)]
+    pub free: Vec<WatchProvider>,
+    #[serde(default)]
+    pub ads: Vec<WatchProvider>,
+    #[serde(default)]
+    pub rent: Vec<WatchProvider>,
+    #[serde(default)]
+    pub buy: Vec<WatchProvider>,
 }
 
 #[cfg(test)]

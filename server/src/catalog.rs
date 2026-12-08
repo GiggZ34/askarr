@@ -38,6 +38,8 @@ const STILLS_SHOWN: usize = 10;
 const SEARCH_TTL_HOURS: i64 = 1;
 const DETAILS_TTL_HOURS: i64 = 24;
 const GENRES_TTL_HOURS: i64 = 24 * 7;
+const WATCH_LISTS_TTL_HOURS: i64 = 24;
+const TITLE_OFFERS_TTL_HOURS: i64 = 12;
 /// A series TMDB does not know yet is asked for again the next day.
 const FIND_TTL_HOURS: i64 = 24;
 
@@ -413,6 +415,50 @@ impl Catalog {
         self.cached(&key, Duration::hours(FIND_TTL_HOURS), || async {
             let by_imdb = client.find(imdb_id, ExternalSource::Imdb).await?;
             Ok(by_imdb.movie_results.first().map(|found| found.id))
+        })
+        .await
+    }
+
+    /// The countries where TMDB knows where titles are streamed, named in the language
+    /// of the settings.
+    pub async fn watch_regions(&self) -> Result<Vec<tmdb::WatchRegion>, CatalogError> {
+        let (client, language) = self.client().await?;
+        let key = format!("watch-regions|{language}");
+        self.cached(&key, Duration::hours(WATCH_LISTS_TTL_HOURS), || async {
+            Ok(client.watch_regions(&language).await?)
+        })
+        .await
+    }
+
+    /// The platforms of a country, films and series together, the most watched first.
+    pub async fn watch_platforms(&self, region: &str) -> Result<Vec<tmdb::WatchProvider>, CatalogError> {
+        let (client, language) = self.client().await?;
+        let key = format!("watch-platforms|{region}|{language}");
+        self.cached(&key, Duration::hours(WATCH_LISTS_TTL_HOURS), || async {
+            let mut all = client
+                .watch_providers(MediaType::Movie, region, &language)
+                .await?;
+            for provider in client.watch_providers(MediaType::Tv, region, &language).await? {
+                if !all.iter().any(|known| known.provider_id == provider.provider_id) {
+                    all.push(provider);
+                }
+            }
+            all.sort_by_key(|provider| provider.display_priority.unwrap_or(i32::MAX));
+            Ok(all)
+        })
+        .await
+    }
+
+    /// Where a title can be watched, by country.
+    pub async fn title_offers(
+        &self,
+        media_type: MediaType,
+        tmdb_id: i32,
+    ) -> Result<HashMap<String, tmdb::CountryOffers>, CatalogError> {
+        let (client, _) = self.client().await?;
+        let key = format!("title-offers|{}|{tmdb_id}", media_type.as_str());
+        self.cached(&key, Duration::hours(TITLE_OFFERS_TTL_HOURS), || async {
+            Ok(client.title_providers(media_type, tmdb_id).await?)
         })
         .await
     }

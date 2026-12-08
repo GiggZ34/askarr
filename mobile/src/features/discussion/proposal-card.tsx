@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import type { Schemas } from '@/api/client';
 import { Icon, Star } from '@/components/icons';
+import { OnPlatform } from '@/features/streaming/on-platform';
 import { LibraryBadge } from '@/features/titles/library-state';
 import { titleMeta } from '@/features/titles/media';
 import { Poster } from '@/features/titles/poster';
@@ -41,6 +42,7 @@ export function ProposalCard({
             {title.title}
           </Text>
           <Text style={[styles.meta, { color: colors.muted }]}>{titleMeta(t, title)}</Text>
+          <OnPlatform mediaType={title.mediaType} tmdbId={title.tmdbId} />
           <View style={styles.footer}>
             {rating === null ? (
               <View />

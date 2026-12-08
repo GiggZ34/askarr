@@ -1215,6 +1215,82 @@
         }
       }
     },
+    "/api/v1/me/streaming": {
+      "get": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "The streaming platforms the profile of the request subscribes to, each in its country, and the country it watches from. For every profile.",
+        "operationId": "get_streaming",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamingView"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "Replaces the subscriptions of the profile of the request, its country, and whether the agent proposes only what they include. The agent is told of them with each message.",
+        "operationId": "put_streaming",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StreamingChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamingView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`: a country code that is not two capital letters, more than 60 subscriptions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pairing": {
       "post": {
         "tags": [
@@ -2354,6 +2430,110 @@
         }
       }
     },
+    "/api/v1/streaming/countries": {
+      "get": {
+        "tags": [
+          "titles"
+        ],
+        "description": "The countries TMDB knows the streaming platforms of, by name.",
+        "operationId": "countries",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Country"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`setting_missing`: no TMDB key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/streaming/platforms": {
+      "get": {
+        "tags": [
+          "titles"
+        ],
+        "description": "The streaming platforms of a country, the most watched first.",
+        "operationId": "platforms",
+        "parameters": [
+          {
+            "name": "country",
+            "in": "query",
+            "description": "Two-letter code, such as `US`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StreamingPlatform"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`setting_missing`: no TMDB key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/titles/search": {
       "get": {
         "tags": [
@@ -2832,6 +3012,75 @@
           }
         }
       }
+    },
+    "/api/v1/titles/{mediaType}/{tmdbId}/watch": {
+      "get": {
+        "tags": [
+          "titles"
+        ],
+        "description": "Where the profile of the request can watch a title: its subscriptions first, those of other countries included, then the other offers of its country. From JustWatch, through TMDB.",
+        "operationId": "title_watch",
+        "parameters": [
+          {
+            "name": "mediaType",
+            "in": "path",
+            "description": "`movie` or `tv`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tmdbId",
+            "in": "path",
+            "description": "TMDB id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchOptions"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`setting_missing`: no TMDB key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3254,6 +3503,23 @@
             }
           }
         ]
+      },
+      "Country": {
+        "type": "object",
+        "required": [
+          "code",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Two-letter code."
+          },
+          "name": {
+            "type": "string",
+            "description": "In the language of the TMDB settings."
+          }
+        }
       },
       "DatabaseKind": {
         "type": "string",
@@ -4226,6 +4492,53 @@
           }
         },
         "additionalProperties": false
+      },
+      "Offer": {
+        "type": "object",
+        "required": [
+          "providerId",
+          "name",
+          "kind",
+          "country",
+          "mine"
+        ],
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "Two-letter code."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OfferKind"
+          },
+          "logoUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "Included in one of the person's subscriptions."
+          },
+          "name": {
+            "type": "string"
+          },
+          "providerId": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "OfferKind": {
+        "type": "string",
+        "description": "How a platform offers a title.",
+        "enum": [
+          "subscription",
+          "free",
+          "ads",
+          "rent",
+          "buy"
+        ]
       },
       "OpenAiSettings": {
         "type": "object",
@@ -5650,6 +5963,129 @@
           "checked"
         ]
       },
+      "StreamingChoice": {
+        "type": "object",
+        "description": "What a person chose. Everything is optional: by default they subscribe to nothing.",
+        "properties": {
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the person watches from, as a two-letter code. None: the country of the\nserver's TMDB settings."
+          },
+          "onlyMine": {
+            "type": "boolean",
+            "description": "Propose only what the subscriptions include. Otherwise it only comes first."
+          },
+          "subscriptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Subscription"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "StreamingPlatform": {
+        "type": "object",
+        "description": "A platform, as TMDB names it.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "logoUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "StreamingView": {
+        "type": "object",
+        "description": "The subscriptions of a profile, as the app shows them.",
+        "required": [
+          "country",
+          "countryChosen",
+          "onlyMine",
+          "subscriptions"
+        ],
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "Where the person watches from: the one they chose, or the server's."
+          },
+          "countryChosen": {
+            "type": "boolean",
+            "description": "The person chose the country; otherwise it follows the server's settings."
+          },
+          "onlyMine": {
+            "type": "boolean"
+          },
+          "subscriptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubscribedPlatform"
+            }
+          }
+        }
+      },
+      "SubscribedPlatform": {
+        "type": "object",
+        "description": "A subscription, with the platform's name and logo.",
+        "required": [
+          "providerId",
+          "country",
+          "name"
+        ],
+        "properties": {
+          "country": {
+            "type": "string"
+          },
+          "logoUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "providerId": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "Subscription": {
+        "type": "object",
+        "description": "A platform in a country.",
+        "required": [
+          "providerId",
+          "country"
+        ],
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "Two-letter code, such as `US`."
+          },
+          "providerId": {
+            "type": "integer",
+            "format": "int32",
+            "description": "TMDB's id of the platform, the same in every country."
+          }
+        },
+        "additionalProperties": false
+      },
       "Title": {
         "allOf": [
           {
@@ -5926,6 +6362,34 @@
           "url": {
             "type": "string",
             "description": "Page of the video."
+          }
+        }
+      },
+      "WatchOptions": {
+        "type": "object",
+        "description": "Where a person can watch a title.",
+        "required": [
+          "country",
+          "offers"
+        ],
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "Where the person watches from."
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "TMDB's page of the offers in that country."
+          },
+          "offers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Offer"
+            },
+            "description": "The person's subscriptions first, those of other countries included, then the\nother offers of their country."
           }
         }
       },
