@@ -231,3 +231,30 @@ async fn the_agent_is_told_what_each_person_stated() {
         question.text
     );
 }
+
+#[tokio::test]
+async fn each_profile_has_the_whole_daily_limit() {
+    let (app, owner, camille, camille_id) = ready().await;
+    let limited = app
+        .patch(
+            "/api/v1/settings/general",
+            &owner,
+            json!({ "dailyMessageLimit": 1 }),
+        )
+        .await;
+    assert_eq!(limited.status, StatusCode::OK, "{}", limited.text);
+
+    let talk = conversation(&app, &owner).await;
+    let invited = say(&app, &owner, &talk, "Avec @Camille", &[&camille_id]).await;
+    assert_eq!(invited.status, StatusCode::OK, "{}", invited.text);
+    let refused = say(&app, &owner, &talk, "Un autre", &[]).await;
+    assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS, "{}", refused.text);
+
+    // The owner's messages do not count against hers.
+    let first = say(&app, &camille, &talk, "Une série", &[]).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.text);
+    let status = app.get("/api/v1/server/status", &camille).await;
+    assert_eq!(status.body["limits"]["messagesToday"], 1, "{}", status.text);
+    let second = say(&app, &camille, &talk, "Une autre", &[]).await;
+    assert_eq!(second.status, StatusCode::TOO_MANY_REQUESTS, "{}", second.text);
+}

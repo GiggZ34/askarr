@@ -86,7 +86,7 @@ pub enum Language {
 pub struct GeneralSettings {
     /// Language of the agent's answers.
     pub language: Language,
-    /// Messages per day for the whole installation.
+    /// Messages per day for each profile.
     #[schema(minimum = 1, maximum = 10000)]
     pub daily_message_limit: u32,
     /// Conversations idle this long are deleted. 0 keeps them forever.

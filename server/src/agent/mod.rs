@@ -853,11 +853,13 @@ impl Agent {
         self.running.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Messages sent today (UTC) by the person, all conversations together.
-    pub async fn messages_today(&self) -> Result<u32, DbErr> {
+    /// Messages a profile sent today (UTC), all its conversations together. Each profile
+    /// has the whole daily limit: one person cannot use up another's.
+    pub async fn messages_today(&self, profile_id: &str) -> Result<u32, DbErr> {
         let midnight = Utc::now().date_naive().and_time(chrono::NaiveTime::MIN);
         let count = message::Entity::find()
             .filter(message::Column::Role.eq(ROLE_USER))
+            .filter(message::Column::AuthorProfileId.eq(profile_id))
             .filter(message::Column::CreatedAt.gte(midnight))
             .count(&self.db)
             .await?;
@@ -1434,7 +1436,7 @@ impl Agent {
         }
         let general = self.settings.load::<GeneralSettings>().await?;
         let _admitted = self.admission.lock().await;
-        if self.messages_today().await? >= general.daily_message_limit {
+        if self.messages_today(&profile.id).await? >= general.daily_message_limit {
             return Err(AgentError::DailyLimitReached);
         }
         // Only a conversation already started can have a session to lose.
