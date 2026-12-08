@@ -64,9 +64,13 @@ impl TestApp {
         })
         .expect("config");
         let fakes = devfakes::start().await.expect("fake services");
-        let state = AppState::build(config, fakes.tmdb_base_url.clone())
-            .await
-            .expect("app state");
+        let state = AppState::build_with(
+            config,
+            fakes.tmdb_base_url.clone(),
+            fakes.letterboxd_base_url.clone(),
+        )
+        .await
+        .expect("app state");
         Self {
             router: http::router(state.clone()),
             state,

@@ -67,6 +67,8 @@ pub struct AppInner {
     pub proposals: Proposals,
     pub fiches: Fiches,
     pub profiles: Profiles,
+    /// The Letterboxd accounts each profile follows, and their reviews.
+    pub letterboxd: crate::letterboxd::Letterboxd,
     pub preferences: PreferencesStore,
     pub streaming: Streaming,
     pub watchlist: Watchlist,
@@ -110,6 +112,20 @@ impl AppState {
     /// Opens the database (applying migrations), loads the master key and prepares the
     /// services. `tmdb_base_url` is TMDB's address, or a fake one in development.
     pub async fn build(config: Config, tmdb_base_url: String) -> Result<Self, StartError> {
+        Self::build_with(
+            config,
+            tmdb_base_url,
+            crate::letterboxd::DEFAULT_BASE_URL.to_owned(),
+        )
+        .await
+    }
+
+    /// As `build`, with Letterboxd at another address: a fake one in development.
+    pub async fn build_with(
+        config: Config,
+        tmdb_base_url: String,
+        letterboxd_base_url: String,
+    ) -> Result<Self, StartError> {
         std::fs::create_dir_all(&config.data_dir)?;
         let db_kind = DatabaseKind::from_url(&config.database_url)
             .ok_or_else(|| sea_orm::DbErr::Custom("unsupported database URL".into()))?;
@@ -171,6 +187,9 @@ impl AppState {
         tools.set_sources(sources.clone());
         // The titles of the lists are checked at the indexers one by one, in the background.
         tokio::spawn(sources.clone().run());
+        let letterboxd =
+            crate::letterboxd::Letterboxd::new(db.clone(), connectors::http_client()?, letterboxd_base_url);
+        tools.set_letterboxd(letterboxd.clone());
         let profiles = Profiles::new(db.clone());
         // Jellyfin linked before profiles existed: the owner's profile takes that name.
         match settings.load::<JellyfinSettings>().await {
@@ -195,6 +214,7 @@ impl AppState {
                 profiles.clone(),
             )),
             profiles,
+            letterboxd,
             preferences: PreferencesStore::new(db.clone()),
             watchlist: Watchlist::new(db.clone(), catalog.clone(), streaming.clone()),
             streaming,
@@ -283,6 +303,7 @@ pub async fn load_or_create_server_id(db: &Db) -> Result<String, sea_orm::DbErr>
 pub async fn serve(state: AppState, listener: TcpListener) -> std::io::Result<()> {
     tokio::spawn(purge_daily(state.catalog.clone(), state.agent.clone()));
     tokio::spawn(import_watch_history(state.jellyfin_import.clone()));
+    tokio::spawn(state.letterboxd.clone().run());
     if let Some(reviews) = state.reviews.clone() {
         // Computes what is missing at start-up, then follows the reviews as they change.
         tokio::spawn(async move { reviews.run().await });

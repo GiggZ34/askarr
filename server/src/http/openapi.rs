@@ -7,8 +7,8 @@ use utoipa::{
 };
 
 use super::{
-    conversations, fiches, jellyfin, library, pairing, preferences, profiles, proposals, providers, reviews,
-    settings, status, streaming, titles, watchlist,
+    conversations, fiches, jellyfin, letterboxd, library, pairing, preferences, profiles, proposals,
+    providers, reviews, settings, status, streaming, titles, watchlist,
 };
 
 #[derive(OpenApi)]
@@ -36,6 +36,9 @@ use super::{
         streaming::countries,
         streaming::platforms,
         streaming::title_watch,
+        letterboxd::followed,
+        letterboxd::follow,
+        letterboxd::unfollow,
         watchlist::get_watchlist,
         watchlist::keep,
         watchlist::drop_title,

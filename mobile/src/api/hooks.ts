@@ -73,6 +73,7 @@ const keys = {
   streamingPlatforms: (country: string) => ['streaming', 'platforms', country] as const,
   watchAll: ['titles', 'watch'] as const,
   watchlist: ['watchlist'] as const,
+  letterboxd: ['letterboxd'] as const,
   invitations: ['invitations'] as const,
   watch: (mediaType: Schemas['MediaType'], tmdbId: number) => ['titles', 'watch', mediaType, tmdbId] as const,
   profiles: ['profiles'] as const,
@@ -459,6 +460,25 @@ export function useAnswerInvitation() {
 export function useWatchlist() {
   const call = useApiCall();
   return useQuery({ queryKey: keys.watchlist, queryFn: () => call((api) => api.GET('/api/v1/me/watchlist')) });
+}
+
+/** The Letterboxd accounts this profile follows. */
+export function useLetterboxd() {
+  const call = useApiCall();
+  return useQuery({ queryKey: keys.letterboxd, queryFn: () => call((api) => api.GET('/api/v1/me/letterboxd')) });
+}
+
+/** Follows a Letterboxd account, or stops following one. */
+export function useFollowLetterboxd() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ username, follow }: { username: string; follow: boolean }) =>
+      follow
+        ? call((api) => api.POST('/api/v1/me/letterboxd', { body: { username } }))
+        : call((api) => api.DELETE('/api/v1/me/letterboxd/{username}', { params: { path: { username } } })),
+    onSuccess: (list) => queryClient.setQueryData(keys.letterboxd, list),
+  });
 }
 
 /** Keeps a title to watch, or takes it off the list. */

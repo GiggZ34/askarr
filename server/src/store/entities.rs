@@ -539,3 +539,50 @@ pub mod secret {
 
     impl ActiveModelBehavior for ActiveModel {}
 }
+
+pub mod letterboxd_follow {
+    use sea_orm::entity::prelude::*;
+
+    /// A Letterboxd account a profile follows.
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "letterboxd_follows")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub profile_id: String,
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub username: String,
+        pub created_at: DateTime,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
+pub mod letterboxd_review {
+    use sea_orm::entity::prelude::*;
+
+    /// A review read from the public feed of a Letterboxd account.
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "letterboxd_reviews")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub guid: String,
+        pub username: String,
+        pub tmdb_id: i32,
+        pub film_title: String,
+        pub film_year: Option<i32>,
+        /// Out of 10.
+        pub rating: Option<i32>,
+        #[sea_orm(column_type = "Text")]
+        pub text: String,
+        pub link: String,
+        pub published_at: DateTime,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}

@@ -1302,6 +1302,151 @@
         }
       }
     },
+    "/api/v1/me/letterboxd": {
+      "get": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "The Letterboxd accounts the profile of the request follows, with how many of their reviews are kept. The agent reads those reviews when it reads a film.",
+        "operationId": "followed",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowedList"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "Follows a Letterboxd account once its public feed is read, and keeps its reviews. The feeds are read again every six hours.",
+        "operationId": "follow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowedList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`: not a Letterboxd name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`letterboxd_user_unknown`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`letterboxd_too_many`: 50 accounts at most",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`letterboxd_unreachable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/letterboxd/{username}": {
+      "delete": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "Stops following a Letterboxd account. Its reviews are no longer kept once nobody follows it.",
+        "operationId": "unfollow",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowedList"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/preferences": {
       "get": {
         "tags": [
@@ -4117,6 +4262,52 @@
               "null"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "FollowRequest": {
+        "type": "object",
+        "required": [
+          "username"
+        ],
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "A Letterboxd name, `@name`, or the link to the profile."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Followed": {
+        "type": "object",
+        "required": [
+          "username",
+          "reviews"
+        ],
+        "properties": {
+          "reviews": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The reviews of the account kept so far.",
+            "minimum": 0
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "FollowedList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Followed"
+            },
+            "description": "In the order they were followed."
           }
         }
       },

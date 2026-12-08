@@ -9,6 +9,7 @@ import {
   OPTIONAL_SERVICES,
   SERVICES,
   useDevices,
+  useLetterboxd,
   useMe,
   useProfiles,
   useServerStatus,
@@ -31,6 +32,7 @@ export default function SettingsScreen() {
   const status = useServerStatus();
   const devices = useDevices();
   const me = useMe();
+  const letterboxd = useLetterboxd();
   const owner = useIsOwner();
   const profiles = useProfiles(owner);
   const { fallback, ready } = useProviders();
@@ -59,6 +61,14 @@ export default function SettingsScreen() {
         label={t('streaming.title')}
         detail={t('streaming.rowDetail')}
         onPress={() => router.push('/subscriptions')}
+      />
+      <Divider />
+      <Row
+        icon="people"
+        label={t('letterboxd.title')}
+        detail={t('letterboxd.rowDetail')}
+        value={letterboxd.data ? String(letterboxd.data.items.length) : undefined}
+        onPress={() => router.push('/letterboxd')}
       />
     </Section>
   );

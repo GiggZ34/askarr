@@ -19,8 +19,8 @@ pub use migration::OWNER_PROFILE_ID;
 use crate::store::{
     self, Db,
     entities::{
-        conversation, conversation_participant, device, fiche, message, profile, profile_preference,
-        profile_streaming, proposal, watchlist_entry,
+        conversation, conversation_participant, device, fiche, letterboxd_follow, message, profile,
+        profile_preference, profile_streaming, proposal, watchlist_entry,
     },
 };
 
@@ -324,6 +324,10 @@ impl Profiles {
             .await?;
         device::Entity::delete_many()
             .filter(device::Column::ProfileId.eq(id))
+            .exec(&txn)
+            .await?;
+        letterboxd_follow::Entity::delete_many()
+            .filter(letterboxd_follow::Column::ProfileId.eq(id))
             .exec(&txn)
             .await?;
         let erased = profile::Entity::delete_by_id(id).exec(&txn).await?;

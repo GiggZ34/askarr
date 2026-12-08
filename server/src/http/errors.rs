@@ -13,6 +13,7 @@ use crate::{
     error::ApiError,
     fiches::FicheError,
     jellyfin_import::ImportError,
+    letterboxd::LetterboxdError,
     library::AddError,
     preferences::PreferencesError,
     profiles::ProfileError,
@@ -203,6 +204,24 @@ impl From<WatchlistError> for ApiError {
             WatchlistError::Full => ApiError::new(StatusCode::CONFLICT, "watchlist_full", err.to_string()),
             WatchlistError::Catalog(e) => e.into(),
             WatchlistError::Db(e) => e.into(),
+        }
+    }
+}
+
+impl From<LetterboxdError> for ApiError {
+    fn from(err: LetterboxdError) -> Self {
+        match err {
+            LetterboxdError::InvalidUsername => ApiError::validation("username", err.to_string()),
+            LetterboxdError::UnknownUser => {
+                ApiError::new(StatusCode::NOT_FOUND, "letterboxd_user_unknown", err.to_string())
+            }
+            LetterboxdError::TooMany => {
+                ApiError::new(StatusCode::CONFLICT, "letterboxd_too_many", err.to_string())
+            }
+            LetterboxdError::Unreachable(_) => {
+                ApiError::new(StatusCode::BAD_GATEWAY, "letterboxd_unreachable", err.to_string())
+            }
+            LetterboxdError::Db(e) => e.into(),
         }
     }
 }

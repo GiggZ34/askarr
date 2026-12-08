@@ -5,6 +5,7 @@ mod errors;
 pub mod extract;
 pub mod fiches;
 pub mod jellyfin;
+pub mod letterboxd;
 pub mod library;
 pub mod openapi;
 pub mod pairing;
@@ -119,6 +120,11 @@ pub fn router(state: AppState) -> Router {
             get(streaming::get_streaming).put(streaming::put_streaming),
         )
         .route("/streaming/countries", get(streaming::countries))
+        .route(
+            "/me/letterboxd",
+            get(letterboxd::followed).post(letterboxd::follow),
+        )
+        .route("/me/letterboxd/{username}", delete(letterboxd::unfollow))
         .route("/me/watchlist", get(watchlist::get_watchlist))
         .route(
             "/me/watchlist/{media_type}/{tmdb_id}",
