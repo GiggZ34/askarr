@@ -8,6 +8,7 @@ import { useManualRefresh, useTitle } from '@/api/hooks';
 import { Icon } from '@/components/icons';
 import { AboveKeyboard, Button, ButtonRow, LoadError, Loading } from '@/components/ui';
 import { MyRating } from '@/features/fiches/my-rating';
+import { WhereToWatch } from '@/features/streaming/where-to-watch';
 import { AddSheet } from '@/features/titles/add-sheet';
 import { CastStrip } from '@/features/titles/cast-strip';
 import { Facts } from '@/features/titles/facts';
@@ -203,6 +204,8 @@ export default function TitleScreen() {
               retrying={title.isRefetching}
             />
           ) : null}
+
+          <WhereToWatch mediaType={mediaType} tmdbId={tmdbId} heading={(text) => <Heading>{text}</Heading>} />
 
           {trailer || data.images.length > 0 ? (
             <View style={styles.section}>

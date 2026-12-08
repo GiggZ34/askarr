@@ -276,6 +276,30 @@ pub mod profile_preference {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
+pub mod profile_streaming {
+    use sea_orm::entity::prelude::*;
+
+    /// The streaming platforms a profile subscribes to, and the country it watches from.
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "profile_streaming")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub profile_id: String,
+        /// Two-letter code; none: the country of the server's TMDB settings.
+        pub country: Option<String>,
+        pub only_mine: bool,
+        /// Platform and country pairs, as a JSON list.
+        #[sea_orm(column_type = "Text")]
+        pub subscriptions: String,
+        pub updated_at: DateTime,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
 pub mod conversation_participant {
     use sea_orm::entity::prelude::*;
 

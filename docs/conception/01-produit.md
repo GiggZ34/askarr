@@ -243,6 +243,25 @@ dans les réglages de chaque profil, dit le reste. Tout y est facultatif :
   ce qui convient à un âge.
 - Chaque profil ne voit et ne change que les siens.
 
+### 3.9 Mes abonnements
+
+Chaque profil coche les plateformes de streaming auxquelles il est abonné. Un
+abonnement est une plateforme dans un pays : Netflix en France et Netflix aux
+États-Unis, regardé avec un VPN, sont deux abonnements.
+
+- La liste des plateformes et des pays vient de TMDB, qui la tient de JustWatch. Elle
+  se cherche par nom ; chaque plateforme a son logo.
+- Le pays du profil est celui des réglages TMDB du serveur tant qu'il n'en choisit pas
+  un autre. Changer de pays garde les abonnements.
+- L'agent reçoit les abonnements avec chaque message, et ses outils disent pour chaque
+  titre ceux qui l'incluent (`streaming`). Les titres inclus passent d'abord ; avec
+  « Seulement mes abonnements », il ne propose qu'eux. C'est une consigne, pas un filtre.
+- La fiche d'un titre dit où le regarder : les abonnements du profil d'abord, ceux des
+  autres pays compris, puis les autres offres de son pays, et un lien vers la page de
+  TMDB. Une proposition incluse dans un abonnement porte « Sur Netflix », ou
+  « Sur Netflix US » pour un abonnement d'un autre pays.
+- Chaque profil ne voit et ne change que les siens.
+
 ## 4. Écrans
 
 Barre d'onglets : **Discussion**, **Recherche**, **Bibliothèque**, **Réglages**.

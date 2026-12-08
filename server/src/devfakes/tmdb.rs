@@ -66,6 +66,9 @@ pub(super) fn router(fake: TmdbFake) -> Router {
         .route("/3/{media_type}/{id}/{relation}", get(related))
         .route("/3/genre/{media_type}/list", get(genres))
         .route("/3/find/{external_id}", get(find))
+        .route("/3/watch/providers/regions", get(watch_regions))
+        .route("/3/watch/providers/{media_type}", get(watch_providers))
+        .route("/3/{media_type}/{id}/watch/providers", get(title_providers))
         .with_state(fake)
 }
 
@@ -340,4 +343,106 @@ async fn genres(
         .map(|(id, name)| json!({ "id": id, "name": name }))
         .collect();
     Json(json!({ "genres": genres })).into_response()
+}
+
+/// The platforms of the fake: TMDB's real ids, made-up logo paths.
+const PLATFORMS: &[(i32, &str, &[&str])] = &[
+    (8, "Netflix", &["FR", "US", "BE"]),
+    (119, "Amazon Prime Video", &["FR", "US", "BE"]),
+    (337, "Disney Plus", &["FR", "US", "BE"]),
+    (381, "Canal+", &["FR", "BE"]),
+    (1899, "Max", &["FR", "US"]),
+    (15, "Hulu", &["US"]),
+    (234, "Arte", &["FR", "BE"]),
+    (2, "Apple TV", &["FR", "US", "BE"]),
+];
+
+fn platform(id: i32) -> Value {
+    let (id, name, _) = PLATFORMS
+        .iter()
+        .find(|(known, _, _)| *known == id)
+        .copied()
+        .unwrap_or((id, "Unknown", &[]));
+    json!({
+        "provider_id": id,
+        "provider_name": name,
+        "logo_path": format!("/fake-{id}.png"),
+        "display_priority": PLATFORMS.iter().position(|(known, _, _)| *known == id).unwrap_or(99),
+    })
+}
+
+async fn watch_regions(State(fake): State<TmdbFake>, headers: HeaderMap) -> Response {
+    if let Some(refusal) = fake.refusal(&headers) {
+        return refusal;
+    }
+    let regions = [
+        ("BE", "Belgium", "Belgique"),
+        ("FR", "France", "France"),
+        ("US", "United States of America", "États-Unis"),
+    ];
+    let results: Vec<Value> = regions
+        .iter()
+        .map(|(code, english, native)| json!({ "iso_3166_1": code, "english_name": english, "native_name": native }))
+        .collect();
+    Json(json!({ "results": results })).into_response()
+}
+
+async fn watch_providers(
+    State(fake): State<TmdbFake>,
+    headers: HeaderMap,
+    Path(media_type): Path<String>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    if let Some(refusal) = fake.refusal(&headers) {
+        return refusal;
+    }
+    if MediaType::parse(&media_type).is_none() {
+        return not_found();
+    }
+    let region = params.get("watch_region").map(String::as_str).unwrap_or("US");
+    let results: Vec<Value> = PLATFORMS
+        .iter()
+        .filter(|(_, _, countries)| countries.contains(&region))
+        .map(|(id, _, _)| platform(*id))
+        .collect();
+    Json(json!({ "results": results })).into_response()
+}
+
+/// Where the titles of the fake are streamed: a few in France, some elsewhere only.
+async fn title_providers(
+    State(fake): State<TmdbFake>,
+    headers: HeaderMap,
+    Path((media_type, id)): Path<(String, String)>,
+) -> Response {
+    if let Some(refusal) = fake.refusal(&headers) {
+        return refusal;
+    }
+    let Some(media_type) = MediaType::parse(&media_type) else {
+        return not_found();
+    };
+    let Some(title) = id.parse().ok().and_then(|id| titles::find(media_type, id)) else {
+        return not_found();
+    };
+    let country = |code: &str, flatrate: &[i32], rent: &[i32]| {
+        json!({
+            "link": format!("https://www.themoviedb.org/{}/{}/watch?locale={code}", media_type.as_str(), title.tmdb_id),
+            "flatrate": flatrate.iter().map(|id| platform(*id)).collect::<Vec<_>>(),
+            "rent": rent.iter().map(|id| platform(*id)).collect::<Vec<_>>(),
+            "buy": rent.iter().map(|id| platform(*id)).collect::<Vec<_>>(),
+        })
+    };
+    let results = match title.tmdb_id {
+        // The Matrix.
+        603 => json!({ "FR": country("FR", &[8], &[2]), "US": country("US", &[8, 1899], &[2]) }),
+        // Arrival.
+        329_865 => json!({ "FR": country("FR", &[381], &[2]), "US": country("US", &[119], &[2]) }),
+        // Inception: on Netflix in the United States only.
+        27_205 => json!({ "FR": country("FR", &[119], &[2]), "US": country("US", &[8], &[2]) }),
+        // Breaking Bad.
+        1396 => json!({ "FR": country("FR", &[8], &[]), "US": country("US", &[8], &[]) }),
+        // Game of Thrones.
+        1399 => json!({ "FR": country("FR", &[1899], &[2]), "US": country("US", &[1899], &[2]) }),
+        _ => json!({ "FR": country("FR", &[], &[2]) }),
+    };
+    Json(json!({ "id": title.tmdb_id, "results": results })).into_response()
 }

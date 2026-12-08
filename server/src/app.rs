@@ -28,6 +28,7 @@ use crate::{
     settings::{JellyfinSettings, SettingsStore},
     sources::Sources,
     store::{self, DatabaseKind, Db, entities::server_identity},
+    streaming::Streaming,
     tools::{self, ToolBox},
 };
 
@@ -64,6 +65,7 @@ pub struct AppInner {
     pub fiches: Fiches,
     pub profiles: Profiles,
     pub preferences: PreferencesStore,
+    pub streaming: Streaming,
     pub jellyfin_import: Arc<JellyfinImport>,
     /// The search in reviews, when the option is enabled on the server.
     pub reviews: Option<Arc<ReviewsIndex>>,
@@ -122,12 +124,14 @@ impl AppState {
         let library = Arc::new(Library::new(settings.clone(), http, Arc::new(catalog.clone())));
         // The agent side only gets the library as a reader: it has no way to add.
         let proposals = Proposals::new(db.clone(), catalog.clone(), settings.clone(), library.clone());
+        let streaming = Streaming::new(db.clone(), catalog.clone(), settings.clone());
         let tools = Arc::new(ToolBox::new(
             db.clone(),
             catalog.clone(),
             library.clone(),
             proposals.clone(),
             fiches.clone(),
+            streaming.clone(),
         ));
         let reviews = match &config.rag {
             RagConfig::Disabled => None,
@@ -185,6 +189,7 @@ impl AppState {
             )),
             profiles,
             preferences: PreferencesStore::new(db.clone()),
+            streaming,
             fiches,
             reviews,
             proposals,

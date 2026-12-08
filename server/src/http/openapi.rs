@@ -8,7 +8,7 @@ use utoipa::{
 
 use super::{
     conversations, fiches, jellyfin, library, pairing, preferences, profiles, proposals, providers, reviews,
-    settings, status, titles,
+    settings, status, streaming, titles,
 };
 
 #[derive(OpenApi)]
@@ -30,6 +30,11 @@ use super::{
         profiles::people,
         preferences::get_preferences,
         preferences::put_preferences,
+        streaming::get_streaming,
+        streaming::put_streaming,
+        streaming::countries,
+        streaming::platforms,
+        streaming::title_watch,
         profiles::jellyfin_session,
         profiles::list_profiles,
         profiles::change_profile,

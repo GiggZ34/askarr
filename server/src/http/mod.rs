@@ -15,6 +15,7 @@ pub mod providers;
 pub mod reviews;
 pub mod settings;
 pub mod status;
+pub mod streaming;
 pub mod titles;
 
 use axum::http::{HeaderValue, header::CACHE_CONTROL};
@@ -112,6 +113,12 @@ pub fn router(state: AppState) -> Router {
             "/me/preferences",
             get(preferences::get_preferences).put(preferences::put_preferences),
         )
+        .route(
+            "/me/streaming",
+            get(streaming::get_streaming).put(streaming::put_streaming),
+        )
+        .route("/streaming/countries", get(streaming::countries))
+        .route("/streaming/platforms", get(streaming::platforms))
         .route("/devices", get(pairing::list_devices))
         .route(
             "/devices/{id}",
@@ -124,6 +131,10 @@ pub fn router(state: AppState) -> Router {
         .route("/titles/shelves/{shelf}", get(titles::shelf))
         .route("/titles/{media_type}/{tmdb_id}", get(titles::title_detail))
         .route("/titles/{media_type}/{tmdb_id}/fiche", put(fiches::put_fiche))
+        .route(
+            "/titles/{media_type}/{tmdb_id}/watch",
+            get(streaming::title_watch),
+        )
         .route(
             "/titles/{media_type}/{tmdb_id}/sources",
             get(titles::title_sources),

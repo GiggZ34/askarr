@@ -19,6 +19,7 @@ use crate::{
     reviews_index::IndexError,
     settings::SettingsError,
     sources::SourcesError,
+    streaming::StreamingError,
 };
 
 impl From<AuthError> for ApiError {
@@ -165,6 +166,17 @@ impl From<PreferencesError> for ApiError {
         match err {
             PreferencesError::Invalid { field, reason } => ApiError::validation(field, reason),
             PreferencesError::Db(e) => e.into(),
+        }
+    }
+}
+
+impl From<StreamingError> for ApiError {
+    fn from(err: StreamingError) -> Self {
+        match err {
+            StreamingError::Invalid { field, reason } => ApiError::validation(field, reason),
+            StreamingError::Catalog(e) => e.into(),
+            StreamingError::Settings(e) => e.into(),
+            StreamingError::Db(e) => e.into(),
         }
     }
 }

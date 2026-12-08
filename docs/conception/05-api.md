@@ -54,6 +54,10 @@ anglais destiné aux journaux et au débogage.
 | `GET /me` | Le profil et l'appareil de la requête |
 | `GET /me/preferences` | Ce que le profil a dit de ses goûts : `about`, `likedGenres`, `avoidedGenres`, `watches`, `audience`, `maxFilmMinutes`, `filmsFromYear`. Les valeurs par défaut ne disent rien |
 | `PUT /me/preferences` | Les remplace. Tous les champs sont facultatifs. `400` : plus de 600 caractères, un genre à la fois aimé et évité, un nombre hors bornes |
+| `GET /me/streaming` | Les abonnements du profil : `country` (le sien, ou celui du serveur), `countryChosen`, `onlyMine`, `subscriptions` (`providerId`, `country`, `name`, `logoUrl`) |
+| `PUT /me/streaming` | Les remplace : `country` (facultatif), `onlyMine`, `subscriptions` (`providerId`, `country`). `400` : un code pays qui n'est pas deux majuscules, plus de 60 abonnements |
+| `GET /streaming/countries` | Les pays dont TMDB connaît les plateformes : `code`, `name` |
+| `GET /streaming/platforms?country=US` | Les plateformes d'un pays, les plus regardées d'abord : `id`, `name`, `logoUrl` |
 | `GET /people` | Les autres personnes du foyer (`id`, `name`), le propriétaire d'abord : celles qu'on peut mentionner dans une discussion. Pour tous les profils |
 | `POST /pairing/codes` | Propriétaire. Crée un code pour appairer un autre de ses appareils. Rend `code`, `expiresAt` et le contenu du code QR |
 | `GET /devices` | Appareils, avec leur dernière activité et leur profil : tous pour le propriétaire, les siens pour un membre |
@@ -172,6 +176,7 @@ secret.
 | `GET /titles/search?q=&type=&page=` | Recherche TMDB à la main. Chaque résultat porte son état en bibliothèque et sa fiche éventuelle |
 | `GET /titles/shelves/{trending\|popular\|upcoming}?type=&page=` | Listes toutes faites de l'onglet Recherche, dans la même forme que la recherche : `trending` (la semaine ; films et séries mêlés sans `type`), `popular` (`type` obligatoire), `upcoming` (films qui sortent bientôt dans le pays des réglages TMDB ; pas de séries) |
 | `GET /titles/{mediaType}/{tmdbId}` | Détail d'un titre, état, fiche, et `indexers` : les indexeurs d'où vient ce que le titre a ou télécharge, le dernier d'abord (un seul pour un film, chacun une fois pour une série ; vide si rien n'est connu) |
+| `GET /titles/{mediaType}/{tmdbId}/watch` | Où le profil peut regarder un titre : `country`, `link` (page de TMDB), `offers` (`providerId`, `name`, `logoUrl`, `kind` : `subscription`, `free`, `ads`, `rent`, `buy`, `country`, `mine`). Ses abonnements d'abord, ceux des autres pays compris. Gardé douze heures |
 | `GET /titles/{mediaType}/{tmdbId}/sources` | Ce que les indexeurs ont pour un titre, lu par Prowlarr : `status` (`not_configured`, `not_released`, `checked`), `found`, `underLimit` et `limitGb` (films, si une taille maximale est réglée), `bestSeeders`. Une estimation, gardée une demi-heure. Pour un film : `namesake` (un autre film porte ce nom la même année) et `identified` (versions qui portent l'identifiant du film) |
 | `POST /library/additions` | Ajout à la main. Corps : `mediaType`, `tmdbId`, et `force` pour ajouter un titre que les indexeurs n'ont pas (sans lui : `422 no_source`, avec `found`, `underLimit`, `limitGb` en détails). Pour un film qui a un homonyme : `422 no_identified_source` si aucune version acceptée par Radarr ne porte son identifiant ; `force` laisse alors Radarr choisir |
 | `GET /library/additions?page=` | Journal des ajouts de tous les profils ; chaque entrée dit qui l'a faite (`addedBy`) |

@@ -50,6 +50,10 @@ const MODELS_FRESH_MS = 10 * 60_000;
 const SOURCES_FRESH_MS = 5 * 60_000;
 /** These lists change by the day: they are not asked again at each visit of the tab. */
 const SHELF_FRESH_MS = 10 * 60_000;
+/** The countries and their platforms change by the month. */
+const STREAMING_LISTS_FRESH_MS = 60 * 60_000;
+/** What a platform offers changes by the day. */
+const WATCH_FRESH_MS = 10 * 60_000;
 
 export const conversationKeys = {
   all: ['conversations'] as const,
@@ -64,6 +68,11 @@ const keys = {
   me: ['me'] as const,
   people: ['people'] as const,
   preferences: ['preferences'] as const,
+  streaming: ['streaming'] as const,
+  streamingCountries: ['streaming', 'countries'] as const,
+  streamingPlatforms: (country: string) => ['streaming', 'platforms', country] as const,
+  watchAll: ['titles', 'watch'] as const,
+  watch: (mediaType: Schemas['MediaType'], tmdbId: number) => ['titles', 'watch', mediaType, tmdbId] as const,
   profiles: ['profiles'] as const,
   models: (provider: ProviderId) => ['providers', provider, 'models'] as const,
   catalogue: (provider: ProviderId) => ['providers', provider, 'catalogue'] as const,
@@ -354,6 +363,60 @@ export function useSavePreferences() {
   return useMutation({
     mutationFn: (body: Schemas['Preferences']) => call((api) => api.PUT('/api/v1/me/preferences', { body })),
     onSuccess: (saved) => queryClient.setQueryData(keys.preferences, saved),
+  });
+}
+
+/** The streaming platforms the profile of this phone subscribes to, and its country. */
+export function useStreaming() {
+  const call = useApiCall();
+  return useQuery({ queryKey: keys.streaming, queryFn: () => call((api) => api.GET('/api/v1/me/streaming')) });
+}
+
+/** Replaces the subscriptions of the profile of this phone. Saves one after the other. */
+export function useSaveStreaming() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    scope: { id: 'streaming' },
+    mutationFn: (body: Schemas['StreamingChoice']) => call((api) => api.PUT('/api/v1/me/streaming', { body })),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(keys.streaming, saved);
+      // Where a title can be watched depends on them.
+      void queryClient.invalidateQueries({ queryKey: keys.watchAll });
+    },
+  });
+}
+
+/** The countries TMDB knows the platforms of: they change rarely. */
+export function useStreamingCountries() {
+  const call = useApiCall();
+  return useQuery({
+    queryKey: keys.streamingCountries,
+    queryFn: () => call((api) => api.GET('/api/v1/streaming/countries')),
+    staleTime: STREAMING_LISTS_FRESH_MS,
+  });
+}
+
+/** The platforms of a country, the most watched first. */
+export function useStreamingPlatforms(country: string | undefined) {
+  const call = useApiCall();
+  return useQuery({
+    queryKey: keys.streamingPlatforms(country ?? ''),
+    queryFn: () => call((api) => api.GET('/api/v1/streaming/platforms', { params: { query: { country: country ?? '' } } })),
+    enabled: !!country,
+    staleTime: STREAMING_LISTS_FRESH_MS,
+  });
+}
+
+/** Where the profile of this phone can watch a title. */
+export function useTitleWatch(mediaType: Schemas['MediaType'], tmdbId: number, enabled = true) {
+  const call = useApiCall();
+  return useQuery({
+    queryKey: keys.watch(mediaType, tmdbId),
+    queryFn: () =>
+      call((api) => api.GET('/api/v1/titles/{mediaType}/{tmdbId}/watch', { params: { path: { mediaType, tmdbId } } })),
+    enabled,
+    staleTime: WATCH_FRESH_MS,
   });
 }
 

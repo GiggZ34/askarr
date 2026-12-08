@@ -1402,7 +1402,15 @@ impl Agent {
                         return Err(error.into());
                     }
                 };
-                stated.extend(said.note(several.then_some(person.name.as_str())));
+                let who = several.then_some(person.name.as_str());
+                stated.extend(said.note(who));
+                match self.tools.streaming().note(&person.id, who).await {
+                    Ok(note) => stated.extend(note),
+                    Err(error) => {
+                        self.running().remove(id);
+                        return Err(error.into());
+                    }
+                }
             }
         }
         // Alone, the person is "the person": nothing changes for the model.

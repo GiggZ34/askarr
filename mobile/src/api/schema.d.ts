@@ -332,6 +332,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/streaming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The streaming platforms the profile of the request subscribes to, each in its country, and the country it watches from. For every profile. */
+        get: operations["get_streaming"];
+        /** @description Replaces the subscriptions of the profile of the request, its country, and whether the agent proposes only what they include. The agent is told of them with each message. */
+        put: operations["put_streaming"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pairing": {
         parameters: {
             query?: never;
@@ -690,6 +708,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/streaming/countries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The countries TMDB knows the streaming platforms of, by name. */
+        get: operations["countries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/streaming/platforms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The streaming platforms of a country, the most watched first. */
+        get: operations["platforms"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/titles/search": {
         parameters: {
             query?: never;
@@ -784,6 +836,23 @@ export interface paths {
         };
         /** @description What the indexers have for a title, read through Prowlarr: releases found, how many fit under the size limit of the films, how many people share the best one. An estimate, kept half an hour. Without Prowlarr, `status` is `not_configured`. For a film, also whether another film has its name and its year, and how many releases carry its id. */
         get: operations["title_sources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/titles/{mediaType}/{tmdbId}/watch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Where the profile of the request can watch a title: its subscriptions first, those of other countries included, then the other offers of its country. From JustWatch, through TMDB. */
+        get: operations["title_watch"];
         put?: never;
         post?: never;
         delete?: never;
@@ -938,6 +1007,12 @@ export interface components {
         };
         ConversationSummary: components["schemas"]["Conversation"] & {
             proposals: components["schemas"]["ProposalsSummary"];
+        };
+        Country: {
+            /** @description Two-letter code. */
+            code: string;
+            /** @description In the language of the TMDB settings. */
+            name: string;
         };
         /** @enum {string} */
         DatabaseKind: "sqlite" | "postgres" | "mysql";
@@ -1316,6 +1391,22 @@ export interface components {
             mentions?: string[];
             text: string;
         };
+        Offer: {
+            /** @description Two-letter code. */
+            country: string;
+            kind: components["schemas"]["OfferKind"];
+            logoUrl?: string | null;
+            /** @description Included in one of the person's subscriptions. */
+            mine: boolean;
+            name: string;
+            /** Format: int32 */
+            providerId: number;
+        };
+        /**
+         * @description How a platform offers a title.
+         * @enum {string}
+         */
+        OfferKind: "subscription" | "free" | "ads" | "rent" | "buy";
         /** @description How OpenAI is reached, through the Codex program. */
         OpenAiSettings: {
             /**
@@ -1872,6 +1963,51 @@ export interface components {
         };
         /** @enum {string} */
         SourcesStatus: "not_configured" | "not_released" | "checked";
+        /** @description What a person chose. Everything is optional: by default they subscribe to nothing. */
+        StreamingChoice: {
+            /**
+             * @description Where the person watches from, as a two-letter code. None: the country of the
+             *     server's TMDB settings.
+             */
+            country?: string | null;
+            /** @description Propose only what the subscriptions include. Otherwise it only comes first. */
+            onlyMine?: boolean;
+            subscriptions?: components["schemas"]["Subscription"][];
+        };
+        /** @description A platform, as TMDB names it. */
+        StreamingPlatform: {
+            /** Format: int32 */
+            id: number;
+            logoUrl?: string | null;
+            name: string;
+        };
+        /** @description The subscriptions of a profile, as the app shows them. */
+        StreamingView: {
+            /** @description Where the person watches from: the one they chose, or the server's. */
+            country: string;
+            /** @description The person chose the country; otherwise it follows the server's settings. */
+            countryChosen: boolean;
+            onlyMine: boolean;
+            subscriptions: components["schemas"]["SubscribedPlatform"][];
+        };
+        /** @description A subscription, with the platform's name and logo. */
+        SubscribedPlatform: {
+            country: string;
+            logoUrl?: string | null;
+            name: string;
+            /** Format: int32 */
+            providerId: number;
+        };
+        /** @description A platform in a country. */
+        Subscription: {
+            /** @description Two-letter code, such as `US`. */
+            country: string;
+            /**
+             * Format: int32
+             * @description TMDB's id of the platform, the same in every country.
+             */
+            providerId: number;
+        };
         /** @description A title as TMDB describes it, with its state in the library. */
         Title: components["schemas"]["TitleInfo"] & {
             fiche?: components["schemas"]["FicheSummary"] | null;
@@ -1966,6 +2102,18 @@ export interface components {
             thumbnailUrl: string;
             /** @description Page of the video. */
             url: string;
+        };
+        /** @description Where a person can watch a title. */
+        WatchOptions: {
+            /** @description Where the person watches from. */
+            country: string;
+            /** @description TMDB's page of the offers in that country. */
+            link?: string | null;
+            /**
+             * @description The person's subscriptions first, those of other countries included, then the
+             *     other offers of their country.
+             */
+            offers: components["schemas"]["Offer"][];
         };
         /** @enum {string} */
         WatchStatus: "watched" | "in_progress";
@@ -2897,6 +3045,73 @@ export interface operations {
                 };
             };
             /** @description `validation_failed`: more than 600 characters, a genre both liked and avoided, a number out of range */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_streaming: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreamingView"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_streaming: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StreamingChoice"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreamingView"];
+                };
+            };
+            /** @description `validation_failed`: a country code that is not two capital letters, more than 60 subscriptions */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3856,6 +4071,89 @@ export interface operations {
             };
         };
     };
+    countries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Country"][];
+                };
+            };
+            /** @description `setting_missing`: no TMDB key */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    platforms: {
+        parameters: {
+            query: {
+                /** @description Two-letter code, such as `US`. */
+                country: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreamingPlatform"][];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `setting_missing`: no TMDB key */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     search: {
         parameters: {
             query: {
@@ -4171,6 +4469,55 @@ export interface operations {
                 };
             };
             /** @description `prowlarr_unreachable`, `prowlarr_unauthorized`, … */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    title_watch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `movie` or `tv` */
+                mediaType: string;
+                /** @description TMDB id */
+                tmdbId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchOptions"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `setting_missing`: no TMDB key */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             502: {
                 headers: {
                     [name: string]: unknown;

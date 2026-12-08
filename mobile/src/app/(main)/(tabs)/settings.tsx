@@ -52,6 +52,13 @@ export default function SettingsScreen() {
         detail={t('preferences.rowDetail')}
         onPress={() => router.push('/preferences')}
       />
+      <Divider />
+      <Row
+        icon="tv"
+        label={t('streaming.title')}
+        detail={t('streaming.rowDetail')}
+        onPress={() => router.push('/subscriptions')}
+      />
     </Section>
   );
 
