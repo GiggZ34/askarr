@@ -18,7 +18,10 @@ pub use migration::OWNER_PROFILE_ID;
 
 use crate::store::{
     self, Db,
-    entities::{device, profile},
+    entities::{
+        conversation, conversation_participant, device, fiche, message, profile, profile_preference,
+        profile_streaming, proposal, watchlist_entry,
+    },
 };
 
 const ROLE_OWNER: &str = "owner";
@@ -272,6 +275,63 @@ impl Profiles {
         let mut row: profile::ActiveModel = row.into();
         row.owners_own = Set(owners_own);
         row.update(&self.db).await?;
+        Ok(())
+    }
+
+    /// Erases a member at their own request: the profile and all that is theirs, the
+    /// conversations they opened with what was said in them, what they wrote in the
+    /// conversations of others, their proposals, records, list to watch, subscriptions,
+    /// preferences and devices. The journal of additions is the installation's: its
+    /// entries stay, without a name. Their Jellyfin account is the owner's, untouched.
+    pub async fn erase(&self, id: &str) -> Result<(), ProfileError> {
+        if id == OWNER_PROFILE_ID {
+            return Err(ProfileError::Owner);
+        }
+        let txn = self.db.begin().await?;
+        // Messages, tool calls, seen titles and invitations go with their conversation.
+        conversation::Entity::delete_many()
+            .filter(conversation::Column::ProfileId.eq(id))
+            .exec(&txn)
+            .await?;
+        message::Entity::delete_many()
+            .filter(message::Column::AuthorProfileId.eq(id))
+            .exec(&txn)
+            .await?;
+        conversation_participant::Entity::delete_many()
+            .filter(conversation_participant::Column::ProfileId.eq(id))
+            .exec(&txn)
+            .await?;
+        proposal::Entity::delete_many()
+            .filter(proposal::Column::ProfileId.eq(id))
+            .exec(&txn)
+            .await?;
+        // Their review embeddings go with the records.
+        fiche::Entity::delete_many()
+            .filter(fiche::Column::ProfileId.eq(id))
+            .exec(&txn)
+            .await?;
+        watchlist_entry::Entity::delete_many()
+            .filter(watchlist_entry::Column::ProfileId.eq(id))
+            .exec(&txn)
+            .await?;
+        profile_streaming::Entity::delete_many()
+            .filter(profile_streaming::Column::ProfileId.eq(id))
+            .exec(&txn)
+            .await?;
+        profile_preference::Entity::delete_many()
+            .filter(profile_preference::Column::ProfileId.eq(id))
+            .exec(&txn)
+            .await?;
+        device::Entity::delete_many()
+            .filter(device::Column::ProfileId.eq(id))
+            .exec(&txn)
+            .await?;
+        let erased = profile::Entity::delete_by_id(id).exec(&txn).await?;
+        if erased.rows_affected == 0 {
+            txn.rollback().await?;
+            return Err(ProfileError::NotFound);
+        }
+        txn.commit().await?;
         Ok(())
     }
 

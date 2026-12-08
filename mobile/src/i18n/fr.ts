@@ -592,6 +592,16 @@ export const fr = {
     seasonComing: 'Récupération des épisodes de la saison {{season}} à leur sortie.',
     shelf: 'Précommandés · {{count}}',
   },
+  account: {
+    title: 'Compte',
+    signOut: 'Se déconnecter',
+    signOutConfirm: 'Se déconnecter ?',
+    erase: 'Supprimer mon compte',
+    eraseConfirm: 'Supprimer votre compte ?',
+    eraseBody: 'Vos notes, avis, discussions, votre liste à regarder et vos abonnements seront effacés définitivement du serveur.',
+    eraseAction: 'Supprimer',
+    changeAddress: 'Modifier',
+  },
   pairAgain: {
     title: 'Appairer de nouveau ?',
     body: "Ce téléphone oubliera ce serveur. Il faudra un nouveau code d'appairage.",

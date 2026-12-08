@@ -289,9 +289,12 @@ export function Row({
   status,
   icon,
   mono = false,
+  tone,
   onPress,
 }: {
   label: string;
+  /** An action rather than a setting: the label in the accent colour, or in red. */
+  tone?: 'accent' | 'danger';
   detail?: string;
   value?: string;
   /** Colours the value and puts a status marker in front of it. */
@@ -306,7 +309,15 @@ export function Row({
     <View style={styles.row}>
       {icon ? <Icon name={icon} color={colors.muted} size={22} /> : null}
       <View style={styles.rowText}>
-        <Text style={[styles.rowLabel, { color: colors.text }]}>{label}</Text>
+        <Text
+          style={[
+            styles.rowLabel,
+            tone ? styles.rowAction : null,
+            { color: tone === 'danger' ? colors.danger : tone === 'accent' ? colors.accentText : colors.text },
+          ]}
+        >
+          {label}
+        </Text>
         {detail ? (
           <Text style={[mono ? styles.rowDetailMono : styles.rowDetail, { color: colors.muted }]}>{detail}</Text>
         ) : null}
@@ -315,7 +326,7 @@ export function Row({
       {value ? (
         <Text style={[styles.rowValue, { color: status ? toneColor(colors, status) : colors.muted }]}>{value}</Text>
       ) : null}
-      {onPress ? <Icon name="chevronRight" color={colors.faint} size={16} strokeWidth={2.4} /> : null}
+      {onPress && !tone ? <Icon name="chevronRight" color={colors.faint} size={16} strokeWidth={2.4} /> : null}
     </View>
   );
   if (!onPress) return content;
@@ -737,6 +748,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingVertical: 6 },
   rowText: { flex: 1, gap: 2 },
   rowLabel: { fontFamily: fonts.regular, fontSize: 16 },
+  rowAction: { fontFamily: fonts.semibold },
   rowDetail: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18 },
   rowDetailMono: { fontFamily: fonts.mono, fontSize: 13, lineHeight: 18 },
   rowValue: { fontFamily: fonts.regular, fontSize: 15, flexShrink: 1, textAlign: 'right' },
