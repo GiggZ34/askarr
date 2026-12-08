@@ -19,6 +19,7 @@ import { Icon } from '@/components/icons';
 import { Button, ButtonRow, Failure, Notice } from '@/components/ui';
 import { Composer } from '@/features/discussion/composer';
 import { AssistantText, UserBubble } from '@/features/discussion/messages';
+import { takeOpening } from '@/features/fiches/interview-opening';
 import { MAX_QUESTIONS, useReviewInterview } from '@/features/fiches/use-review-interview';
 import { pickName, shortModelName, useProviders } from '@/features/providers/models';
 import { errorText } from '@/i18n';
@@ -41,7 +42,6 @@ export default function ReviewInterviewScreen() {
     name?: string;
     rating?: string;
     watchedAt?: string;
-    text?: string;
   }>();
   const mediaType = params.mediaType === 'tv' ? 'tv' : 'movie';
   const tmdbId = Number(params.tmdbId);
@@ -72,7 +72,8 @@ export default function ReviewInterviewScreen() {
   // What the review field already held opens the exchange.
   const opened = useRef(false);
   const { say } = interview;
-  const first = (params.text ?? '').trim();
+  // Handed over by the page of the title, never read from the link.
+  const [first] = useState(() => takeOpening(mediaType, tmdbId).trim());
   useEffect(() => {
     if (opened.current) return;
     opened.current = true;

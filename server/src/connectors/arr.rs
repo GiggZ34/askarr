@@ -634,6 +634,7 @@ impl ArrClient {
     /// False when Sonarr does not know that season yet.
     pub async fn monitor_season(&self, series_id: i32, season: i32) -> Result<bool, ConnectorError> {
         let mut series: Value = self.get(&format!("/series/{series_id}")).await?;
+        // The series itself is left as it is: one paused in Sonarr stays paused.
         let Some(seasons) = series.get_mut("seasons").and_then(Value::as_array_mut) else {
             return Err(self.invalid("a series without seasons"));
         };
@@ -644,8 +645,6 @@ impl ArrClient {
             return Ok(false);
         };
         found["monitored"] = json!(true);
-        // A series no longer monitored would take nothing, whatever its seasons say.
-        series["monitored"] = json!(true);
         self.write(Method::PUT, &format!("/series/{series_id}"), Some(&series))
             .await?;
         Ok(true)

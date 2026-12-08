@@ -1115,7 +1115,7 @@
         "tags": [
           "titles"
         ],
-        "description": "Pre-orders a season of a series Sonarr holds: Sonarr takes its episodes as they air. Called on a tap of the user, never by the agent.",
+        "description": "Pre-orders the season still to come of a series Sonarr holds and monitors: Sonarr takes its episodes as they air. Written in the journal, with the free space checked as for an addition. Called on a tap of the user, never by the agent.",
         "operationId": "preorder_season",
         "requestBody": {
           "content": {
@@ -1140,7 +1140,7 @@
             }
           },
           "409": {
-            "description": "`season_not_known`: Sonarr does not hold the series, or does not know the season yet",
+            "description": "`season_not_known`: Sonarr does not hold the series, or does not know the season yet; `season_not_upcoming`: not the season still to come; `series_not_monitored`: the series is paused in Sonarr",
             "content": {
               "application/json": {
                 "schema": {
@@ -1150,7 +1150,7 @@
             }
           },
           "422": {
-            "description": "`setting_missing`: no Sonarr",
+            "description": "`not_enough_disk_space`, `setting_missing`",
             "content": {
               "application/json": {
                 "schema": {

@@ -118,6 +118,9 @@ pub enum AdditionError {
     /// The stored title of a proposal has a media type nothing knows.
     #[error("unreadable stored title")]
     UnreadableTitle,
+    /// Only a season still to come is pre-ordered.
+    #[error("this season is not one still to come")]
+    SeasonNotUpcoming,
     /// Refused by the library, or failed in Radarr or Sonarr.
     #[error(transparent)]
     Add(#[from] AddError),
@@ -337,6 +340,41 @@ impl AddFlow<'_> {
                 Err(refusal.into())
             }
         }
+    }
+
+    /// Pre-orders the season still to come of a series Sonarr holds, and writes it in
+    /// the journal.
+    pub async fn preorder_season(
+        &self,
+        proof: UserAction,
+        profile_id: &str,
+        tmdb_id: i32,
+        season: i32,
+    ) -> Result<addition::Model, AdditionError> {
+        let details = self.catalog.details(MediaType::Tv, tmdb_id).await?;
+        if details
+            .info
+            .upcoming
+            .as_ref()
+            .and_then(|upcoming| upcoming.season)
+            != Some(season)
+        {
+            return Err(AdditionError::SeasonNotUpcoming);
+        }
+        let title = TitleRef {
+            media_type: MediaType::Tv,
+            tmdb_id,
+            tvdb_id: details.tvdb_id,
+        };
+        let series_id = self
+            .library
+            .monitor_season(proof, title, details.info.is_anime, season)
+            .await?;
+        let title_id = self.title_id(JournalTitle::Details(&details)).await?;
+        Ok(self
+            .additions
+            .record(profile_id, &title_id, None, Service::Sonarr, Ok(series_id))
+            .await?)
     }
 
     async fn title_id(&self, title: JournalTitle<'_>) -> Result<String, CatalogError> {

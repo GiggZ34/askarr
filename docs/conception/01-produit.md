@@ -288,7 +288,9 @@ tout de suite, et récupéré à sa sortie.
   avec sa date, sur sa fiche et en haut de la collection.
 - Une série déjà dans Sonarr dont une saison est annoncée propose « Précommander la saison
   3 » : Sonarr surveille alors cette saison et récupère ses épisodes à leur sortie. Il
-  faut que Sonarr connaisse déjà la saison.
+  faut que Sonarr connaisse déjà la saison. Seule la saison à venir se précommande ; une
+  série mise en pause dans Sonarr le reste. La précommande s'inscrit au journal, avec le
+  contrôle de place disque d'un ajout.
 
 ## 4. Écrans
 

@@ -123,6 +123,11 @@ impl From<AddError> for ApiError {
                 "season_not_known",
                 "Sonarr does not know this season of the series yet.",
             ),
+            AddError::SeriesPaused => ApiError::new(
+                StatusCode::CONFLICT,
+                "series_not_monitored",
+                "The series is paused in Sonarr.",
+            ),
             AddError::NoIdentifiedRelease => ApiError::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "no_identified_source",
@@ -160,6 +165,11 @@ impl From<AdditionError> for ApiError {
                 conflict("proposal_not_open", "This proposal was already handled.")
             }
             AdditionError::UnreadableTitle => ApiError::internal(),
+            AdditionError::SeasonNotUpcoming => ApiError::new(
+                StatusCode::CONFLICT,
+                "season_not_upcoming",
+                "Only a season still to come can be pre-ordered.",
+            ),
             AdditionError::Add(e) => e.into(),
             AdditionError::Catalog(e) => e.into(),
             AdditionError::Db(e) => e.into(),

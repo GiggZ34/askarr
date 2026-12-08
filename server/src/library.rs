@@ -275,6 +275,9 @@ pub enum AddError {
     /// Sonarr does not know this season of the series yet, or not the series.
     #[error("Sonarr does not know this season yet")]
     SeasonUnknown,
+    /// The series is paused in Sonarr: its seasons are left alone.
+    #[error("the series is not monitored in Sonarr")]
+    SeriesPaused,
     #[error(transparent)]
     Connector(#[from] ConnectorError),
     #[error(transparent)]
@@ -748,23 +751,40 @@ impl Library {
     pub async fn monitor_season(
         &self,
         _proof: UserAction,
-        tmdb_id: i32,
-        tvdb_id: Option<i32>,
+        title: TitleRef,
+        is_anime: bool,
         season: i32,
-    ) -> Result<(), AddError> {
+    ) -> Result<i32, AddError> {
+        let settings = self.settings.load::<SonarrSettings>().await?;
         let client = self
             .client(ArrKind::Sonarr)
             .await?
             .ok_or_else(|| missing("Sonarr"))?;
-        let series_id = self
+        let (series_id, monitored) = self
             .snapshot(ArrKind::Sonarr)
             .await
-            .and_then(|snapshot| snapshot.series_of(tmdb_id, tvdb_id).map(|series| series.id))
+            .and_then(|snapshot| {
+                snapshot
+                    .series_of(title.tmdb_id, title.tvdb_id)
+                    .map(|series| (series.id, series.monitored))
+            })
             .ok_or(AddError::SeasonUnknown)?;
-        let monitored = client.monitor_season(series_id, season).await;
+        // Paused by the owner in Sonarr: not for a tap in the app to undo.
+        if !monitored {
+            return Err(AddError::SeriesPaused);
+        }
+        // The same room is needed as for an addition.
+        let folder = if is_anime {
+            settings.anime_root_folder_path.or(settings.root_folder_path)
+        } else {
+            settings.root_folder_path
+        }
+        .ok_or_else(|| missing("Sonarr root folder"))?;
+        check_free_space(&client, ArrKind::Sonarr, &folder, settings.min_free_space_gb).await?;
+        let known = client.monitor_season(series_id, season).await;
         self.forget().await;
-        if monitored? {
-            Ok(())
+        if known? {
+            Ok(series_id)
         } else {
             Err(AddError::SeasonUnknown)
         }

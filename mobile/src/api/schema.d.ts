@@ -306,7 +306,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Pre-orders a season of a series Sonarr holds: Sonarr takes its episodes as they air. Called on a tap of the user, never by the agent. */
+        /** @description Pre-orders the season still to come of a series Sonarr holds and monitors: Sonarr takes its episodes as they air. Written in the journal, with the free space checked as for an addition. Called on a tap of the user, never by the agent. */
         post: operations["preorder_season"];
         delete?: never;
         options?: never;
@@ -3107,7 +3107,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `season_not_known`: Sonarr does not hold the series, or does not know the season yet */
+            /** @description `season_not_known`: Sonarr does not hold the series, or does not know the season yet; `season_not_upcoming`: not the season still to come; `series_not_monitored`: the series is paused in Sonarr */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3116,7 +3116,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `setting_missing`: no Sonarr */
+            /** @description `not_enough_disk_space`, `setting_missing` */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -722,6 +722,21 @@ fn library_line(radarr: bool, sonarr: bool) -> Option<&'static str> {
     }
 }
 
+/// A conversation taken for a turn that has not started yet.
+struct Reserved<'a> {
+    agent: &'a Agent,
+    conversation_id: &'a str,
+    handed_over: bool,
+}
+
+impl Drop for Reserved<'_> {
+    fn drop(&mut self) {
+        if !self.handed_over {
+            self.agent.running().remove(self.conversation_id);
+        }
+    }
+}
+
 /// Closes a turn when it ends, however it ends.
 struct TurnEnd {
     agent: Arc<Agent>,
@@ -1052,7 +1067,24 @@ impl Agent {
                     reason: format!("expected 1 to {MAX_MODEL_CHARS} characters"),
                 });
             }
-            Some(model) => model,
+            Some(model) => {
+                // Only a model the app offers: another one could cost far more, on the
+                // owner's key. A provider that lists none takes any.
+                let default = backend.default_model().await;
+                if model != default {
+                    let offered = backend.models().await.map_err(|_| AgentError::Invalid {
+                        field: "model",
+                        reason: "the models of the provider cannot be read now".into(),
+                    })?;
+                    if !offered.is_empty() && !offered.iter().any(|choice| choice.id == model) {
+                        return Err(AgentError::Invalid {
+                            field: "model",
+                            reason: "not a model offered for this provider".into(),
+                        });
+                    }
+                }
+                model
+            }
             None => backend.default_model().await,
         };
         let now = store::now();
@@ -1414,45 +1446,27 @@ impl Agent {
             }
             running.insert(id.to_owned(), stop.clone());
         }
-        let written = self
-            .write_turn(&row, text, review_draft, &profile.id, &newly_invited)
-            .await;
-        let (user_message_id, assistant_message_id, people) = match written {
-            Ok(written) => written,
-            Err(error) => {
-                self.running().remove(id);
-                return Err(error.into());
-            }
+        // Until the turn takes over, the conversation is freed on every way out: an
+        // error, or the request dropped while it waits.
+        let mut reserved = Reserved {
+            agent: self,
+            conversation_id: id,
+            handed_over: false,
         };
+        let (user_message_id, assistant_message_id, people) = self
+            .write_turn(&row, text, review_draft, &profile.id, &newly_invited)
+            .await?;
         // What each of them stated of their taste travels with the message. A review
         // interview is about one title: it has no use for it.
         let mut stated = Vec::new();
         if review.is_none() {
-            match self.library_note().await {
-                Ok(note) => stated.extend(note),
-                Err(error) => {
-                    self.running().remove(id);
-                    return Err(error.into());
-                }
-            }
+            stated.extend(self.library_note().await?);
             let several = people.len() > 1;
             for person in &people {
-                let said = match self.preferences.of(&person.id).await {
-                    Ok(said) => said,
-                    Err(error) => {
-                        self.running().remove(id);
-                        return Err(error.into());
-                    }
-                };
+                let said = self.preferences.of(&person.id).await?;
                 let who = several.then_some(person.name.as_str());
                 stated.extend(said.note(who));
-                match self.tools.streaming().note(&person.id, who).await {
-                    Ok(note) => stated.extend(note),
-                    Err(error) => {
-                        self.running().remove(id);
-                        return Err(error.into());
-                    }
-                }
+                stated.extend(self.tools.streaming().note(&person.id, who).await?);
             }
         }
         // Alone, the person is "the person": nothing changes for the model.
@@ -1497,6 +1511,8 @@ impl Agent {
         };
         let agent = self.clone();
         let conversation_id = row.id;
+        // From here, `TurnEnd` frees it, in the task.
+        reserved.handed_over = true;
         tokio::spawn(async move {
             // Also when the turn panics: its token must not outlive it, and the
             // conversation must not stay "in progress".
