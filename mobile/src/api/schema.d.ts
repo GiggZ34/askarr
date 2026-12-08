@@ -350,6 +350,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/watchlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The titles the profile of the request keeps to watch, the last kept first, each with the subscriptions of the profile that include it. */
+        get: operations["get_watchlist"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/watchlist/{mediaType}/{tmdbId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Keeps a title to watch. Keeping it again changes nothing. */
+        put: operations["keep"];
+        post?: never;
+        /** @description Takes a title off the list. Taking off one that is not there changes nothing. */
+        delete: operations["drop_title"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pairing": {
         parameters: {
             query?: never;
@@ -1407,6 +1442,17 @@ export interface components {
          * @enum {string}
          */
         OfferKind: "subscription" | "free" | "ads" | "rent" | "buy";
+        /**
+         * @description The subscriptions that include a title, such as `Netflix (US)`.
+         *     A subscription that includes a title.
+         */
+        OnSubscription: {
+            /** @description Two-letter code. */
+            country: string;
+            name: string;
+            /** Format: int32 */
+            providerId: number;
+        };
         /** @description How OpenAI is reached, through the Codex program. */
         OpenAiSettings: {
             /**
@@ -2122,6 +2168,16 @@ export interface components {
          * @enum {string}
          */
         Watched: "film" | "series" | "anime";
+        WatchlistItem: components["schemas"]["TitleInfo"] & {
+            /** Format: date-time */
+            addedAt: string;
+            /** @description The person's subscriptions that include it, those of other countries included. */
+            onSubscriptions: components["schemas"]["OnSubscription"][];
+        };
+        WatchlistView: {
+            /** @description The last kept first. */
+            items: components["schemas"]["WatchlistItem"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -3121,6 +3177,119 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_watchlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistView"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    keep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `movie` or `tv` */
+                mediaType: string;
+                /** @description TMDB id */
+                tmdbId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `watchlist_full`: 500 titles already */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `setting_missing`: no TMDB key */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    drop_title: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `movie` or `tv` */
+                mediaType: string;
+                /** @description TMDB id */
+                tmdbId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

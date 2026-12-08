@@ -2,11 +2,14 @@ import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Schemas } from '@/api/client';
+import { useSettings } from '@/api/hooks';
 import { Icon, Star } from '@/components/icons';
 import { OnPlatform } from '@/features/streaming/on-platform';
 import { LibraryBadge } from '@/features/titles/library-state';
 import { titleMeta } from '@/features/titles/media';
 import { Poster } from '@/features/titles/poster';
+import { canAdd } from '@/features/watchlist/kept';
+import { WatchButton } from '@/features/watchlist/watch-button';
 import { currentLanguage } from '@/i18n';
 import { formatRating } from '@/lib/format';
 import { fonts, radius, spacing, useColors } from '@/theme';
@@ -73,7 +76,12 @@ export function ProposalCard({
 function ProposalAction({ proposal, onAdd }: { proposal: Proposal; onAdd: () => void }) {
   const { t } = useTranslation();
   const colors = useColors();
+  const settings = useSettings();
   const { status, title } = proposal;
+  // Without Radarr, or Sonarr, there is no library: the title is kept to watch on a platform.
+  if (!canAdd(settings.data, title.mediaType)) {
+    return <WatchButton mediaType={title.mediaType} tmdbId={title.tmdbId} title={title.title} compact />;
+  }
   if (title.library.status !== 'absent') return <LibraryBadge state={title.library} />;
   if (status === 'adding') return <ActivityIndicator color={colors.muted} />;
   if (status === 'proposed' || status === 'failed') {

@@ -72,6 +72,7 @@ const keys = {
   streamingCountries: ['streaming', 'countries'] as const,
   streamingPlatforms: (country: string) => ['streaming', 'platforms', country] as const,
   watchAll: ['titles', 'watch'] as const,
+  watchlist: ['watchlist'] as const,
   watch: (mediaType: Schemas['MediaType'], tmdbId: number) => ['titles', 'watch', mediaType, tmdbId] as const,
   profiles: ['profiles'] as const,
   models: (provider: ProviderId) => ['providers', provider, 'models'] as const,
@@ -417,6 +418,26 @@ export function useTitleWatch(mediaType: Schemas['MediaType'], tmdbId: number, e
       call((api) => api.GET('/api/v1/titles/{mediaType}/{tmdbId}/watch', { params: { path: { mediaType, tmdbId } } })),
     enabled,
     staleTime: WATCH_FRESH_MS,
+  });
+}
+
+/** The titles the profile of this phone keeps to watch. */
+export function useWatchlist() {
+  const call = useApiCall();
+  return useQuery({ queryKey: keys.watchlist, queryFn: () => call((api) => api.GET('/api/v1/me/watchlist')) });
+}
+
+/** Keeps a title to watch, or takes it off the list. */
+export function useKeepToWatch() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ mediaType, tmdbId, keep }: { mediaType: Schemas['MediaType']; tmdbId: number; keep: boolean }) => {
+      const path = { mediaType, tmdbId };
+      if (keep) await call((api) => api.PUT('/api/v1/me/watchlist/{mediaType}/{tmdbId}', { params: { path } }));
+      else await call((api) => api.DELETE('/api/v1/me/watchlist/{mediaType}/{tmdbId}', { params: { path } }));
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.watchlist }),
   });
 }
 

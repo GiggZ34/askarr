@@ -56,6 +56,9 @@ anglais destiné aux journaux et au débogage.
 | `PUT /me/preferences` | Les remplace. Tous les champs sont facultatifs. `400` : plus de 600 caractères, un genre à la fois aimé et évité, un nombre hors bornes |
 | `GET /me/streaming` | Les abonnements du profil : `country` (le sien, ou celui du serveur), `countryChosen`, `onlyMine`, `subscriptions` (`providerId`, `country`, `name`, `logoUrl`) |
 | `PUT /me/streaming` | Les remplace : `country` (facultatif), `onlyMine`, `subscriptions` (`providerId`, `country`). `400` : un code pays qui n'est pas deux majuscules, plus de 60 abonnements |
+| `GET /me/watchlist` | Les titres gardés à regarder, le dernier d'abord : le titre, `addedAt`, `onSubscriptions` (`providerId`, `country`, `name`) |
+| `PUT /me/watchlist/{mediaType}/{tmdbId}` | Garde un titre à regarder ; le garder de nouveau ne change rien. `409 watchlist_full` : 500 titres déjà |
+| `DELETE /me/watchlist/{mediaType}/{tmdbId}` | Le retire ; retirer un titre absent ne change rien |
 | `GET /streaming/countries` | Les pays dont TMDB connaît les plateformes : `code`, `name` |
 | `GET /streaming/platforms?country=US` | Les plateformes d'un pays, les plus regardées d'abord : `id`, `name`, `logoUrl` |
 | `GET /people` | Les autres personnes du foyer (`id`, `name`), le propriétaire d'abord : celles qu'on peut mentionner dans une discussion. Pour tous les profils |

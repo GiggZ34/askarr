@@ -30,6 +30,7 @@ use crate::{
     store::{self, DatabaseKind, Db, entities::server_identity},
     streaming::Streaming,
     tools::{self, ToolBox},
+    watchlist::Watchlist,
 };
 
 /// Service checks shown on the status screen are reused for this long.
@@ -66,6 +67,7 @@ pub struct AppInner {
     pub profiles: Profiles,
     pub preferences: PreferencesStore,
     pub streaming: Streaming,
+    pub watchlist: Watchlist,
     pub jellyfin_import: Arc<JellyfinImport>,
     /// The search in reviews, when the option is enabled on the server.
     pub reviews: Option<Arc<ReviewsIndex>>,
@@ -189,6 +191,7 @@ impl AppState {
             )),
             profiles,
             preferences: PreferencesStore::new(db.clone()),
+            watchlist: Watchlist::new(db.clone(), catalog.clone(), streaming.clone()),
             streaming,
             fiches,
             reviews,

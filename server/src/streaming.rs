@@ -275,17 +275,42 @@ fn watch_options(
 }
 
 /// The subscriptions that include a title, such as `Netflix (US)`.
-fn included_in(subscriptions: &[Subscription], by_country: &HashMap<String, CountryOffers>) -> Vec<String> {
-    let mut names = Vec::new();
+/// A subscription that includes a title.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OnSubscription {
+    pub provider_id: i32,
+    /// Two-letter code.
+    pub country: String,
+    pub name: String,
+}
+
+impl OnSubscription {
+    /// As the model reads it, such as `Netflix (US)`.
+    pub fn label(&self) -> String {
+        format!("{} ({})", self.name, self.country)
+    }
+}
+
+/// The subscriptions that include a title.
+fn included_in(
+    subscriptions: &[Subscription],
+    by_country: &HashMap<String, CountryOffers>,
+) -> Vec<OnSubscription> {
+    let mut found: Vec<OnSubscription> = Vec::new();
     for subscription in subscriptions {
         if let Some((_, provider)) = including(subscription, by_country) {
-            let name = format!("{} ({})", provider.provider_name, subscription.country);
-            if !names.contains(&name) {
-                names.push(name);
+            let on = OnSubscription {
+                provider_id: provider.provider_id,
+                country: subscription.country.clone(),
+                name: provider.provider_name.clone(),
+            };
+            if !found.contains(&on) {
+                found.push(on);
             }
         }
     }
-    names
+    found
 }
 
 #[derive(Clone)]
@@ -474,7 +499,7 @@ impl Streaming {
         &self,
         profile_ids: &[&str],
         titles: &[(MediaType, i32)],
-    ) -> Result<HashMap<(MediaType, i32), Vec<String>>, DbErr> {
+    ) -> Result<HashMap<(MediaType, i32), Vec<OnSubscription>>, DbErr> {
         let mut subscriptions: Vec<Subscription> = Vec::new();
         for profile_id in profile_ids {
             for sub in self.of(profile_id).await?.subscriptions {
@@ -625,10 +650,11 @@ mod tests {
         let options = watch_options("FR", &[sub(2, "FR")], &offers());
         assert!(options.offers.iter().all(|offer| !offer.mine));
         assert!(included_in(&[sub(2, "FR")], &offers()).is_empty());
-        assert_eq!(
-            included_in(&[sub(381, "FR"), sub(8, "US"), sub(8, "FR")], &offers()),
-            vec!["Canal+ (FR)".to_owned(), "Netflix (US)".to_owned()]
-        );
+        let labels: Vec<String> = included_in(&[sub(381, "FR"), sub(8, "US"), sub(8, "FR")], &offers())
+            .iter()
+            .map(OnSubscription::label)
+            .collect();
+        assert_eq!(labels, vec!["Canal+ (FR)".to_owned(), "Netflix (US)".to_owned()]);
     }
 
     #[test]

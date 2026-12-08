@@ -19,6 +19,7 @@ mod m20261206_000009_owners_own_profiles;
 mod m20261206_000010_shared_conversations;
 mod m20261206_000011_profile_preferences;
 mod m20261208_000012_profile_streaming;
+mod m20261208_000013_watchlist;
 
 pub use m20261204_000007_profiles::OWNER_PROFILE_ID;
 
@@ -40,6 +41,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261206_000010_shared_conversations::Migration),
             Box::new(m20261206_000011_profile_preferences::Migration),
             Box::new(m20261208_000012_profile_streaming::Migration),
+            Box::new(m20261208_000013_watchlist::Migration),
         ]
     }
 }

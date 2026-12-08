@@ -62,6 +62,7 @@ const ICONS = {
   send: [{ path: 'M12 19V5' }, { path: 'M6 11l6-6 6 6' }],
   mic: [{ rect: [9, 3, 6, 12, 3] }, { path: 'M5.5 11.5a6.5 6.5 0 0 0 13 0' }, { path: 'M12 18v3' }],
   tick: [{ path: 'M5 12.5l4.5 4.5L19 7.5' }],
+  bookmark: [{ path: 'M6 4h12v17l-6-4-6 4z' }],
   // A screen on its stand.
   tv: [{ rect: [3, 5, 18, 12, 2] }, { path: 'M8 21h8' }, { path: 'M12 17v4' }],
   film: [{ rect: [3, 4, 18, 16, 2] }, { path: 'M3 9h18' }, { path: 'M8 4v5' }, { path: 'M16 4v5' }],

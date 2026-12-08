@@ -20,6 +20,7 @@ use crate::{
     settings::SettingsError,
     sources::SourcesError,
     streaming::StreamingError,
+    watchlist::WatchlistError,
 };
 
 impl From<AuthError> for ApiError {
@@ -177,6 +178,16 @@ impl From<StreamingError> for ApiError {
             StreamingError::Catalog(e) => e.into(),
             StreamingError::Settings(e) => e.into(),
             StreamingError::Db(e) => e.into(),
+        }
+    }
+}
+
+impl From<WatchlistError> for ApiError {
+    fn from(err: WatchlistError) -> Self {
+        match err {
+            WatchlistError::Full => ApiError::new(StatusCode::CONFLICT, "watchlist_full", err.to_string()),
+            WatchlistError::Catalog(e) => e.into(),
+            WatchlistError::Db(e) => e.into(),
         }
     }
 }

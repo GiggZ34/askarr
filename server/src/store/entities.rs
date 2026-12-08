@@ -300,6 +300,26 @@ pub mod profile_streaming {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
+pub mod watchlist_entry {
+    use sea_orm::entity::prelude::*;
+
+    /// A title a profile keeps to watch.
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "watchlist")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub profile_id: String,
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub title_id: String,
+        pub created_at: DateTime,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
 pub mod conversation_participant {
     use sea_orm::entity::prelude::*;
 

@@ -28,3 +28,4 @@ pub mod store;
 pub mod streaming;
 pub mod taste;
 pub mod tools;
+pub mod watchlist;

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useManualRefresh, useTitle } from '@/api/hooks';
+import { useManualRefresh, useSettings, useTitle } from '@/api/hooks';
 import { Icon } from '@/components/icons';
 import { AboveKeyboard, Button, ButtonRow, LoadError, Loading } from '@/components/ui';
 import { MyRating } from '@/features/fiches/my-rating';
@@ -18,6 +18,8 @@ import { type MediaType, serviceFor, titleChips, watchedText } from '@/features/
 import { Poster } from '@/features/titles/poster';
 import { TitleChips, TmdbRating } from '@/features/titles/title-head';
 import { TitleHero } from '@/features/titles/title-hero';
+import { canAdd } from '@/features/watchlist/kept';
+import { WatchButton } from '@/features/watchlist/watch-button';
 import { currentLanguage } from '@/i18n';
 import { openWebPage } from '@/lib/links';
 import { fonts, spacing, useColors } from '@/theme';
@@ -78,6 +80,7 @@ export default function TitleScreen() {
   const mediaType: MediaType = params.mediaType === 'tv' ? 'tv' : 'movie';
   const tmdbId = Number(params.tmdbId);
   const title = useTitle(mediaType, tmdbId);
+  const settings = useSettings();
   const { refreshing, refresh } = useManualRefresh(title.refetch);
   const [confirming, setConfirming] = useState(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -113,6 +116,8 @@ export default function TitleScreen() {
   };
 
   const chips = titleChips(t, data);
+  // Without Radarr, or Sonarr, there is no library: the title is kept to watch instead.
+  const addable = canAdd(settings.data, mediaType);
   const watched = watchedText(t, data.fiche, language);
 
   return (
@@ -156,12 +161,13 @@ export default function TitleScreen() {
 
           <View style={styles.state}>
             {data.tmdbRating == null ? null : <TmdbRating rating={data.tmdbRating} language={language} />}
-            <LibraryBadge state={data.library} />
+            {addable ? <LibraryBadge state={data.library} /> : null}
             {watched ? <Text style={[styles.watched, { color: colors.muted }]}>{watched}</Text> : null}
           </View>
 
           <View style={styles.actions}>
-            {status === 'absent' ? (
+            {addable ? null : <WatchButton mediaType={mediaType} tmdbId={tmdbId} title={data.title} />}
+            {status === 'absent' && addable ? (
               <ButtonRow>
                 <Button
                   title={t('library.addTo', { service: t(`services.${serviceFor(mediaType)}`) })}
@@ -174,7 +180,7 @@ export default function TitleScreen() {
                 <Button
                   icon="play"
                   title={t('media.watchTrailer')}
-                  variant={status === 'absent' ? 'secondary' : 'primary'}
+                  variant={status === 'absent' || !addable ? 'secondary' : 'primary'}
                   onPress={playTrailer}
                 />
               </ButtonRow>
@@ -192,10 +198,11 @@ export default function TitleScreen() {
 
           {/* A title on its way has more to say than one line: its progress, or what blocks it.
               One that is there says where it was downloaded from, when that is known. */}
-          {status === 'wanted' ||
-          status === 'downloading' ||
-          status === 'unknown' ||
-          (status === 'available' && indexers.length > 0) ? (
+          {addable &&
+          (status === 'wanted' ||
+            status === 'downloading' ||
+            status === 'unknown' ||
+            (status === 'available' && indexers.length > 0)) ? (
             <LibraryCard
               title={data}
               indexers={indexers}
