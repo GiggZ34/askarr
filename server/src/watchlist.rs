@@ -135,7 +135,7 @@ impl Watchlist {
         }
         watchlist_entry::Entity::insert(watchlist_entry::ActiveModel {
             profile_id: Set(profile_id.to_owned()),
-            title_id: Set(stored.id),
+            title_id: Set(stored.id.clone()),
             created_at: Set(store::now()),
         })
         .on_conflict(
@@ -148,6 +148,17 @@ impl Watchlist {
         )
         .exec_without_returning(&self.db)
         .await?;
+        // Two titles kept at once could both have found room: the last one leaves.
+        let held = watchlist_entry::Entity::find()
+            .filter(watchlist_entry::Column::ProfileId.eq(profile_id))
+            .count(&self.db)
+            .await?;
+        if held > MAX_ITEMS {
+            watchlist_entry::Entity::delete_by_id((profile_id.to_owned(), stored.id))
+                .exec(&self.db)
+                .await?;
+            return Err(WatchlistError::Full);
+        }
         Ok(())
     }
 

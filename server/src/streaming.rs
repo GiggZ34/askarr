@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use sea_orm::{ActiveModelTrait, DbErr, EntityTrait, Set};
+use sea_orm::{DbErr, EntityTrait, Set, sea_query::OnConflict};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::task::JoinSet;
@@ -340,7 +340,7 @@ impl Streaming {
         Ok(StreamingChoice {
             country: row.country,
             only_mine: row.only_mine,
-            subscriptions: serde_json::from_str(&row.subscriptions).unwrap_or_default(),
+            subscriptions: store::json_list(&row.subscriptions, "streaming subscriptions"),
         })
     }
 
@@ -427,15 +427,20 @@ impl Streaming {
             subscriptions: Set(serde_json::to_string(&choice.subscriptions).unwrap_or_else(|_| "[]".into())),
             updated_at: Set(store::now()),
         };
-        let known = profile_streaming::Entity::find_by_id(profile_id)
-            .one(&self.db)
-            .await?
-            .is_some();
-        if known {
-            row.update(&self.db).await?;
-        } else {
-            row.insert(&self.db).await?;
-        }
+        // One statement: two first saves at once must not both insert.
+        profile_streaming::Entity::insert(row)
+            .on_conflict(
+                OnConflict::column(profile_streaming::Column::ProfileId)
+                    .update_columns([
+                        profile_streaming::Column::Country,
+                        profile_streaming::Column::OnlyMine,
+                        profile_streaming::Column::Subscriptions,
+                        profile_streaming::Column::UpdatedAt,
+                    ])
+                    .to_owned(),
+            )
+            .exec_without_returning(&self.db)
+            .await?;
         self.shown(choice).await
     }
 
@@ -513,7 +518,12 @@ impl Streaming {
             return Ok(found);
         }
         let mut lookups = JoinSet::new();
+        let mut read = Vec::new();
         for &(media_type, tmdb_id) in titles {
+            // A few at a time: a long list would flood TMDB.
+            if lookups.len() >= crate::catalog::LOOKUPS_AT_ONCE {
+                read.extend(lookups.join_next().await.and_then(Result::ok));
+            }
             let catalog = self.catalog.clone();
             lookups.spawn(async move {
                 let offers = catalog.title_offers(media_type, tmdb_id).await;
@@ -521,7 +531,9 @@ impl Streaming {
             });
         }
         while let Some(done) = lookups.join_next().await {
-            let Ok((key, offers)) = done else { continue };
+            read.extend(done.ok());
+        }
+        for (key, offers) in read {
             match offers {
                 Ok(by_country) => {
                     let names = included_in(&subscriptions, &by_country);

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { useSaveStreaming, useStreaming, useStreamingCountries, useStreamingPlatforms } from '@/api/hooks';
-import { Divider, Failure, Field, LoadError, Loading, Paragraph, Row, Screen, Section, Toggle } from '@/components/ui';
+import { Divider, Failure, Field, ListScreen, LoadError, Loading, Paragraph, Row, Section, Toggle } from '@/components/ui';
 import {
   type StreamingChoice,
   type StreamingView,
@@ -87,85 +87,89 @@ function Subscriptions({ stored }: { stored: StreamingView }) {
   const name = (code: string) => countryName(countries.data, code);
 
   return (
-    <Screen>
-      <Paragraph>{t('streaming.intro')}</Paragraph>
-
-      <Section rows>
-        <Row
-          label={t('streaming.country')}
-          value={name(home)}
-          onPress={() => router.push({ pathname: '/streaming-country', params: { mode: 'home', current: home } })}
+    <ListScreen
+      data={others}
+      keyOf={(platform) => String(platform.id)}
+      renderRow={(platform) => (
+        <PlatformRow
+          name={platform.name}
+          logoUrl={platform.logoUrl}
+          checked={false}
+          onPress={() => toggle(platform.id, browse, platform)}
         />
-      </Section>
+      )}
+      header={
+        <>
+          <Paragraph>{t('streaming.intro')}</Paragraph>
 
-      <Field
-        label={t('streaming.search')}
-        value={query}
-        onChangeText={setQuery}
-        placeholder={t('streaming.searchPlaceholder')}
-        returnKeyType="search"
-      />
-
-      <Section title={t('streaming.mine', { count: mine.length })} rows>
-        {shownMine.map((sub, index) => (
-          <View key={key(sub.providerId, sub.country)}>
-            {index > 0 ? <Divider /> : null}
-            <PlatformRow
-              name={sub.name}
-              logoUrl={sub.logoUrl}
-              detail={name(sub.country)}
-              checked
-              onPress={() => toggle(sub.providerId, sub.country, sub)}
+          <Section rows>
+            <Row
+              label={t('streaming.country')}
+              value={name(home)}
+              onPress={() => router.push({ pathname: '/streaming-country', params: { mode: 'home', current: home } })}
             />
-          </View>
-        ))}
-        {mine.length === 0 ? <Text style={[styles.empty, { color: colors.muted }]}>{t('streaming.none')}</Text> : null}
-        {shownMine.length > 0 || mine.length === 0 ? <Divider /> : null}
-        <Row
-          icon="add"
-          label={t('streaming.otherCountry')}
-          onPress={() => router.push({ pathname: '/streaming-country', params: { mode: 'browse', current: browse } })}
-        />
-      </Section>
+          </Section>
 
-      <Section title={t('streaming.all', { country: name(browse) })} rows>
-        {platforms.isPending ? <ActivityIndicator style={styles.loading} color={colors.muted} /> : null}
-        {platforms.isError ? (
+          <Field
+            label={t('streaming.search')}
+            value={query}
+            onChangeText={setQuery}
+            placeholder={t('streaming.searchPlaceholder')}
+            returnKeyType="search"
+          />
+
+          <Section title={t('streaming.mine', { count: mine.length })} rows>
+            {shownMine.map((sub, index) => (
+              <View key={key(sub.providerId, sub.country)}>
+                {index > 0 ? <Divider /> : null}
+                <PlatformRow
+                  name={sub.name}
+                  logoUrl={sub.logoUrl}
+                  detail={name(sub.country)}
+                  checked
+                  onPress={() => toggle(sub.providerId, sub.country, sub)}
+                />
+              </View>
+            ))}
+            {mine.length === 0 ? <Text style={[styles.empty, { color: colors.muted }]}>{t('streaming.none')}</Text> : null}
+            {shownMine.length > 0 || mine.length === 0 ? <Divider /> : null}
+            <Row
+              icon="add"
+              label={t('streaming.otherCountry')}
+              onPress={() => router.push({ pathname: '/streaming-country', params: { mode: 'browse', current: browse } })}
+            />
+          </Section>
+        </>
+      }
+      title={t('streaming.all', { country: name(browse) })}
+      empty={
+        platforms.isPending ? (
+          <ActivityIndicator style={styles.loading} color={colors.muted} />
+        ) : platforms.isError ? (
           <Failure error={platforms.error} onRetry={() => void platforms.refetch()} />
-        ) : null}
-        {platforms.isSuccess && others.length === 0 ? (
+        ) : (
           <Text style={[styles.empty, { color: colors.muted }]}>{t('streaming.nothingFound')}</Text>
-        ) : null}
-        {others.map((platform, index) => (
-          <View key={platform.id}>
-            {index > 0 ? <Divider /> : null}
-            <PlatformRow
-              name={platform.name}
-              logoUrl={platform.logoUrl}
-              checked={false}
-              onPress={() => toggle(platform.id, browse, platform)}
+        )
+      }
+      footer={
+        <>
+          {browse !== home ? (
+            <Section rows>
+              <Row label={t('streaming.backHome', { country: name(home) })} onPress={() => setBrowsed(null)} />
+            </Section>
+          ) : null}
+          <Section footer={t('streaming.onlyMineHint')}>
+            <Toggle
+              label={t('streaming.onlyMine')}
+              value={choice.onlyMine ?? false}
+              onChange={(onlyMine) => change({ ...choice, onlyMine })}
             />
-          </View>
-        ))}
-        {browse !== home ? (
-          <>
-            <Divider />
-            <Row label={t('streaming.backHome', { country: name(home) })} onPress={() => setBrowsed(null)} />
-          </>
-        ) : null}
-      </Section>
-
-      <Section footer={t('streaming.onlyMineHint')}>
-        <Toggle
-          label={t('streaming.onlyMine')}
-          value={choice.onlyMine ?? false}
-          onChange={(onlyMine) => change({ ...choice, onlyMine })}
-        />
-      </Section>
-
-      {save.isError ? <Failure error={save.error} onRetry={() => save.mutate(choice)} /> : null}
-      <Paragraph center>{t('streaming.source')}</Paragraph>
-    </Screen>
+          </Section>
+          {save.isError ? <Failure error={save.error} onRetry={() => save.mutate(choice)} /> : null}
+          <Paragraph center>{t('streaming.source')}</Paragraph>
+        </>
+      }
+    />
   );
 }
 

@@ -649,7 +649,23 @@ pub struct Library {
     sonarr: Mutex<Option<Slot>>,
     /// Held during an addition: one at a time.
     adding: Mutex<()>,
+    qbittorrent: Mutex<QbittorrentSession>,
 }
+
+/// The sign-in to qBittorrent, kept between readings: signing in at each one would open
+/// a session every few seconds, and a wrong password would get the server banned.
+#[derive(Default)]
+struct QbittorrentSession {
+    /// The address, name and password it was opened with.
+    with: Option<(String, String, String)>,
+    cookie: Option<String>,
+    /// After a refused password: not tried again before then.
+    refused_until: Option<Instant>,
+}
+
+/// How long a refused password is not tried again. qBittorrent bans an address after
+/// a few failed sign-ins.
+const QBITTORRENT_RETRY_AFTER: Duration = Duration::from_secs(10 * 60);
 
 impl Library {
     pub fn new(settings: SettingsStore, http: reqwest::Client, series_ids: Arc<dyn SeriesIds>) -> Self {
@@ -660,6 +676,7 @@ impl Library {
             radarr: Mutex::new(None),
             sonarr: Mutex::new(None),
             adding: Mutex::new(()),
+            qbittorrent: Mutex::new(QbittorrentSession::default()),
         }
     }
 
@@ -898,26 +915,56 @@ impl Library {
         let (Some(url), Some(username), Some(password)) = (stored.url, stored.username, password) else {
             return Ok(Vec::new());
         };
-        let client = QbittorrentClient::new(self.http.clone(), &url, &username, &password);
-        Ok(client.torrents().await?)
+        let mut session = self.qbittorrent.lock().await;
+        let with = (url, username, password);
+        // Other settings: a new session, and the old refusal no longer holds.
+        if session.with.as_ref() != Some(&with) {
+            *session = QbittorrentSession {
+                with: Some(with.clone()),
+                ..QbittorrentSession::default()
+            };
+        }
+        if session.refused_until.is_some_and(|until| Instant::now() < until) {
+            return Ok(Vec::new());
+        }
+        let (url, username, password) = &with;
+        let client = QbittorrentClient::new(self.http.clone(), url, username, password);
+        match client.torrents_with(&mut session.cookie).await {
+            Err(error @ ConnectorError::Unauthorized { .. }) => {
+                session.refused_until = Some(Instant::now() + QBITTORRENT_RETRY_AFTER);
+                Err(error.into())
+            }
+            other => Ok(other?),
+        }
     }
 
     /// Fills in the TMDB id of the series Sonarr gives none for, all at once. The
     /// answers are kept a day, so that only the first reading asks TMDB.
     async fn complete_tmdb_ids(&self, series: &mut [LibrarySeries]) {
         let mut lookups = JoinSet::new();
+        let mut found = Vec::new();
         for (position, entry) in series.iter().enumerate() {
             if entry.tmdb_id > 0 || entry.tvdb_id <= 0 {
                 continue;
             }
             let series_ids = self.series_ids.clone();
             let (tvdb_id, imdb_id) = (entry.tvdb_id, entry.imdb_id.clone());
+            // A few at a time: a large library would flood TMDB, while the lock of the
+            // Sonarr snapshot is held.
+            if lookups.len() >= crate::catalog::LOOKUPS_AT_ONCE
+                && let Some(Ok((done, Some(tmdb_id)))) = lookups.join_next().await
+            {
+                found.push((done, tmdb_id));
+            }
             lookups.spawn(async move { (position, series_ids.tmdb_id(tvdb_id, imdb_id.as_deref()).await) });
         }
         while let Some(lookup) = lookups.join_next().await {
             if let Ok((position, Some(tmdb_id))) = lookup {
-                series[position].tmdb_id = tmdb_id;
+                found.push((position, tmdb_id));
             }
+        }
+        for (position, tmdb_id) in found {
+            series[position].tmdb_id = tmdb_id;
         }
     }
 

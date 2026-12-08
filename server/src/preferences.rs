@@ -5,7 +5,7 @@
 //! them, how long and how old a film may be. Every profile fills it for itself, and the
 //! agent receives it with each message of a conversation.
 
-use sea_orm::{ActiveModelTrait, DbErr, EntityTrait, Set};
+use sea_orm::{DbErr, EntityTrait, Set, sea_query::OnConflict};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use utoipa::ToSchema;
@@ -272,7 +272,7 @@ impl Preferences {
 }
 
 fn list<T: serde::de::DeserializeOwned>(json: &str) -> Vec<T> {
-    serde_json::from_str(json).unwrap_or_default()
+    store::json_list(json, "profile preferences")
 }
 
 /// A list of keys as JSON text.
@@ -323,15 +323,24 @@ impl PreferencesStore {
             films_from_year: Set(stated.films_from_year),
             updated_at: Set(store::now()),
         };
-        let known = profile_preference::Entity::find_by_id(profile_id)
-            .one(&self.db)
-            .await?
-            .is_some();
-        if known {
-            row.update(&self.db).await?;
-        } else {
-            row.insert(&self.db).await?;
-        }
+        // One statement: two first saves at once must not both insert.
+        profile_preference::Entity::insert(row)
+            .on_conflict(
+                OnConflict::column(profile_preference::Column::ProfileId)
+                    .update_columns([
+                        profile_preference::Column::About,
+                        profile_preference::Column::LikedGenres,
+                        profile_preference::Column::AvoidedGenres,
+                        profile_preference::Column::Watches,
+                        profile_preference::Column::Audience,
+                        profile_preference::Column::MaxFilmMinutes,
+                        profile_preference::Column::FilmsFromYear,
+                        profile_preference::Column::UpdatedAt,
+                    ])
+                    .to_owned(),
+            )
+            .exec_without_returning(&self.db)
+            .await?;
         Ok(stated)
     }
 }
