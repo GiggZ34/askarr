@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, StyleSheet, Text, View } from 'react-native';
@@ -16,6 +17,7 @@ type Device = Schemas['Device'];
 
 export default function DevicesScreen() {
   const { t } = useTranslation();
+  const router = useRouter();
   const session = usePairedSession();
   const devices = useDevices();
   const owner = useIsOwner();
@@ -51,7 +53,13 @@ export default function DevicesScreen() {
       {/* A code makes a phone the owner's: only they create one. */}
       {owner ? <AddDevice serverUrl={session.serverUrl} /> : null}
       <Section rows>
-        <Row label={t('devices.serverAddress')} detail={session.serverUrl} mono />
+        <Row
+          label={t('devices.serverAddress')}
+          detail={session.serverUrl}
+          mono
+          value={t('account.changeAddress')}
+          onPress={() => router.push('/address')}
+        />
       </Section>
     </Screen>
   );

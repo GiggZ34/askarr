@@ -594,6 +594,16 @@ export const en: Translations = {
     seasonComing: 'The episodes of season {{season}} are taken as they come out.',
     shelf: 'Pre-ordered · {{count}}',
   },
+  account: {
+    title: 'Account',
+    signOut: 'Sign out',
+    signOutConfirm: 'Sign out?',
+    erase: 'Delete my account',
+    eraseConfirm: 'Delete your account?',
+    eraseBody: 'Your ratings, reviews, conversations, watch list and subscriptions will be permanently erased from the server.',
+    eraseAction: 'Delete',
+    changeAddress: 'Change',
+  },
   pairAgain: {
     title: 'Pair again?',
     body: 'This phone will forget this server. You will need a new pairing code.',

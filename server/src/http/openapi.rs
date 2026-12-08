@@ -27,6 +27,7 @@ use super::{
         pairing::rename_device,
         pairing::revoke_device,
         profiles::me,
+        profiles::erase_me,
         profiles::people,
         preferences::get_preferences,
         preferences::put_preferences,

@@ -1248,6 +1248,35 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "Erases the profile of the request for good, at the person's own request: the conversations they opened, what they wrote in others', their proposals, records, list to watch, subscriptions, preferences and devices. The journal of additions keeps its entries. Not for the owner: their account is the installation.",
+        "operationId": "erase_me",
+        "responses": {
+          "204": {},
+          "400": {
+            "description": "`validation_failed`: the owner's profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/me/invitations": {

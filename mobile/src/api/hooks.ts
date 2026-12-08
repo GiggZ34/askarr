@@ -538,6 +538,12 @@ export function useRevokeDevice() {
   });
 }
 
+/** Erases the profile of this phone and all that is theirs, on the server. Members only. */
+export function useEraseAccount() {
+  const call = useApiCall();
+  return useMutation({ mutationFn: () => call((api) => api.DELETE('/api/v1/me')) });
+}
+
 export function useCreatePairingCode() {
   const call = useApiCall();
   return useMutation({ mutationFn: () => call((api) => api.POST('/api/v1/pairing/codes')) });

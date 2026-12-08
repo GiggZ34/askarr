@@ -16,6 +16,7 @@ import {
 } from '@/api/hooks';
 import { Icon } from '@/components/icons';
 import { Button, ButtonRow, Divider, LoadError, Loading, Row, Screen, Section, Title, type Tone } from '@/components/ui';
+import { AccountSection } from '@/features/access/account-section';
 import { isConfigured } from '@/features/connections/configured';
 import { profileName } from '@/features/profiles/name';
 import { pickName, shortModelName, useProviders } from '@/features/providers/models';
@@ -81,6 +82,7 @@ export default function SettingsScreen() {
           <Divider />
           <Row label={t('settings.about')} onPress={() => router.push('/about')} />
         </Section>
+        <AccountSection owner={false} />
       </Screen>
     );
   }
@@ -166,6 +168,7 @@ export default function SettingsScreen() {
         <Divider />
         <Row label={t('settings.about')} onPress={() => router.push('/about')} />
       </Section>
+      <AccountSection owner />
     </Screen>
   );
 }

@@ -474,3 +474,81 @@ async fn someone_who_refuses_stays_out() {
     let read = home.detail(&home.owner, &conversation).await;
     assert_eq!(read.body["invitations"].as_array().map(Vec::len), Some(1));
 }
+
+#[tokio::test]
+async fn someone_who_erases_their_account_leaves_nothing_behind() {
+    let home = household(vec![Step::EchoMessage]).await;
+    let app = &home.app;
+    rate(app, &home.camille, MATRIX, 9, Some("Un classique")).await;
+    let streaming = app
+        .call(
+            Method::PUT,
+            "/api/v1/me/streaming",
+            Some(&home.camille),
+            Some(json!({ "subscriptions": [{ "providerId": 8, "country": "FR" }] })),
+        )
+        .await;
+    assert_eq!(streaming.status, StatusCode::OK, "{}", streaming.text);
+    let kept = app
+        .call(
+            Method::PUT,
+            &format!("/api/v1/me/watchlist/movie/{INCEPTION}"),
+            Some(&home.camille),
+            None,
+        )
+        .await;
+    assert!(kept.status.is_success(), "{}", kept.text);
+
+    // Invited by the owner, she writes in the owner's conversation.
+    let conversation = home.conversation(&home.owner).await;
+    let asked = home
+        .say(&home.owner, &conversation, "Un film", &[&home.camille_id])
+        .await;
+    assert_eq!(asked.status, StatusCode::OK, "{}", asked.text);
+    app.accept_invitation(&home.camille, &conversation).await;
+    let hers = home
+        .say(&home.camille, &conversation, "Plutôt une comédie", &[])
+        .await;
+    assert_eq!(hers.status, StatusCode::OK, "{}", hers.text);
+
+    // The owner's account is the installation: not erased this way.
+    let refused = app
+        .call(Method::DELETE, "/api/v1/me", Some(&home.owner), None)
+        .await;
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{}", refused.text);
+
+    let erased = app
+        .call(Method::DELETE, "/api/v1/me", Some(&home.camille), None)
+        .await;
+    assert_eq!(erased.status, StatusCode::NO_CONTENT, "{}", erased.text);
+    assert_eq!(
+        app.get("/api/v1/me", &home.camille).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // The owner's conversation stays, without what she wrote.
+    let left = home.detail(&home.owner, &conversation).await;
+    assert_eq!(left.status, StatusCode::OK, "{}", left.text);
+    assert!(left.text.contains("Un film"), "{}", left.text);
+    let messages = left.body["messages"].as_array().expect("messages");
+    assert!(
+        messages
+            .iter()
+            .all(|message| message["author"]["id"] != home.camille_id.as_str()),
+        "{}",
+        left.text
+    );
+    let profiles = app.get("/api/v1/profiles", &home.owner).await;
+    assert!(!profiles.text.contains(&home.camille_id), "{}", profiles.text);
+    assert_eq!(app.get("/api/v1/me", &home.sam).await.status, StatusCode::OK);
+
+    // Signing in again starts afresh.
+    let (again, again_id) = sign_in(app, CAMILLE, "10.0.0.3").await;
+    assert_ne!(again_id, home.camille_id);
+    let fiches = app.get("/api/v1/fiches", &again).await;
+    assert_eq!(fiches.body["items"], json!([]), "{}", fiches.text);
+    let list = app.get("/api/v1/me/watchlist", &again).await;
+    assert!(!list.text.contains(&INCEPTION.to_string()), "{}", list.text);
+    let streaming = app.get("/api/v1/me/streaming", &again).await;
+    assert_eq!(streaming.body["subscriptions"], json!([]), "{}", streaming.text);
+}

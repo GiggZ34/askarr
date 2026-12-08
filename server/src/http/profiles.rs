@@ -19,7 +19,7 @@ use crate::{
     app::AppState,
     auth::NewDevice,
     error::{ApiError, ApiResult, ErrorBody},
-    profiles::{self, Person, Profile},
+    profiles::{self, Person, Profile, ProfileError},
 };
 
 /// The device making the request and the profile it belongs to.
@@ -89,6 +89,27 @@ pub async fn me(CurrentDevice(device): CurrentDevice, CurrentProfile(profile): C
         device: Device::from_model(device, Some(&current), &profile.name),
         profile,
     })
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/me", tag = "pairing",
+    description = "Erases the profile of the request for good, at the person's own request: the conversations they opened, what they wrote in others', their proposals, records, list to watch, subscriptions, preferences and devices. The journal of additions keeps its entries. Not for the owner: their account is the installation.",
+    responses(
+        (status = 204),
+        (status = 400, body = ErrorBody, description = "`validation_failed`: the owner's profile"),
+        (status = 401, body = ErrorBody),
+    )
+)]
+pub async fn erase_me(
+    State(state): State<AppState>,
+    CurrentProfile(profile): CurrentProfile,
+) -> ApiResult<StatusCode> {
+    if profile.is_owner() {
+        return Err(ProfileError::Owner.into());
+    }
+    state.profiles.erase(&profile.id).await?;
+    tracing::info!(profile_id = %profile.id, "profile erased at its own request");
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
