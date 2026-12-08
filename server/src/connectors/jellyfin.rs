@@ -201,6 +201,28 @@ impl JellyfinClient {
         check_status(Service::Jellyfin, response).map(|_| ())
     }
 
+    /// What became of an account, as an administrator sees it. None when this token
+    /// cannot tell: it is not an administrator's.
+    pub async fn account_state(&self, user_id: &str) -> Result<Option<AccountState>, ConnectorError> {
+        let path = format!("/Users/{user_id}");
+        let response = send_read(Service::Jellyfin, &path, || {
+            self.request(reqwest::Method::GET, &path)
+        })
+        .await?;
+        match response.status() {
+            reqwest::StatusCode::NOT_FOUND => return Ok(Some(AccountState::Removed)),
+            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => return Ok(None),
+            _ => {}
+        }
+        let user: UserState =
+            read_json(Service::Jellyfin, check_status(Service::Jellyfin, response)?).await?;
+        Ok(Some(if user.policy.is_some_and(|policy| policy.is_disabled) {
+            AccountState::Disabled
+        } else {
+            AccountState::Active
+        }))
+    }
+
     /// The films the user watched to the end.
     pub async fn played_movies(&self, user_id: &str) -> Result<Vec<LibraryItem>, ConnectorError> {
         self.items(
@@ -386,4 +408,25 @@ mod tests {
         let client = JellyfinClient::new(reqwest::Client::new(), &server.uri(), "d", Some("tok".into()));
         client.check_token().await.unwrap();
     }
+}
+
+/// What became of a Jellyfin account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountState {
+    Active,
+    Disabled,
+    Removed,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct UserState {
+    policy: Option<UserStatePolicy>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct UserStatePolicy {
+    #[serde(default)]
+    is_disabled: bool,
 }

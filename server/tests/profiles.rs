@@ -417,6 +417,53 @@ async fn a_profile_the_owner_declares_as_theirs_runs_on_their_subscriptions() {
 }
 
 #[tokio::test]
+async fn a_member_reads_which_services_are_set_not_where() {
+    let (app, owner) = ready().await;
+    let her = member(&app).await;
+
+    let full = app.get("/api/v1/settings", &owner).await;
+    assert_eq!(full.status, StatusCode::OK, "{}", full.text);
+    assert_ne!(full.body["radarr"]["url"], "hidden");
+    assert!(full.body["jellyfin"]["userName"].is_string(), "{}", full.text);
+
+    let seen = app.get("/api/v1/settings", &her).await;
+    assert_eq!(seen.status, StatusCode::OK, "{}", seen.text);
+    for service in ["radarr", "sonarr", "prowlarr", "qbittorrent", "jellyfin"] {
+        assert_eq!(seen.body[service]["url"], "hidden", "{service}: {}", seen.text);
+    }
+    assert_eq!(seen.body["radarr"]["rootFolderPath"], Value::Null);
+    assert_eq!(seen.body["sonarr"]["rootFolderPath"], Value::Null);
+    assert_eq!(seen.body["qbittorrent"]["username"], Value::Null);
+    assert_eq!(seen.body["jellyfin"]["userId"], Value::Null);
+    assert_eq!(seen.body["jellyfin"]["userName"], Value::Null);
+    // Whether each one is set still shows.
+    assert_eq!(seen.body["radarr"]["apiKey"], full.body["radarr"]["apiKey"]);
+}
+
+#[tokio::test]
+async fn a_member_whose_jellyfin_account_is_gone_loses_askarr() {
+    for gone in ["removed", "disabled", "signed out"] {
+        let (app, _owner) = ready().await;
+        let her = member(&app).await;
+        assert_eq!(app.get("/api/v1/me", &her).await.status, StatusCode::OK);
+        match gone {
+            "removed" => app.fakes.jellyfin.remove_member(MEMBER),
+            "disabled" => app.fakes.jellyfin.disable_member(MEMBER),
+            _ => app.fakes.jellyfin.end_member_session(MEMBER),
+        }
+        // The next reading of her history finds out.
+        app.post("/api/v1/jellyfin/sync", &her, json!({})).await;
+        let after = app.get("/api/v1/me", &her).await;
+        if gone == "signed out" {
+            // Only her session ended: she signs in again, her phone stays paired.
+            assert_eq!(after.status, StatusCode::OK, "{gone}: {}", after.text);
+        } else {
+            assert_eq!(after.status, StatusCode::UNAUTHORIZED, "{gone}: {}", after.text);
+        }
+    }
+}
+
+#[tokio::test]
 async fn the_account_is_the_owners_alone() {
     let (app, owner) = ready().await;
     let her = member(&app).await;
