@@ -335,7 +335,14 @@ pub mod conversation_participant {
         #[sea_orm(primary_key, auto_increment = false)]
         pub profile_id: String,
         pub created_at: DateTime,
+        /// `pending`, `accepted` or `refused`.
+        pub status: String,
+        pub answered_at: Option<DateTime>,
     }
+
+    pub const PENDING: &str = "pending";
+    pub const ACCEPTED: &str = "accepted";
+    pub const REFUSED: &str = "refused";
 
     #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
     pub enum Relation {}

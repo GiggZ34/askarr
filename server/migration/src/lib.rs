@@ -21,6 +21,7 @@ mod m20261206_000011_profile_preferences;
 mod m20261208_000012_profile_streaming;
 mod m20261208_000013_watchlist;
 mod m20261209_000014_upcoming_titles;
+mod m20261209_000015_invitation_answers;
 
 pub use m20261204_000007_profiles::OWNER_PROFILE_ID;
 
@@ -44,6 +45,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261208_000012_profile_streaming::Migration),
             Box::new(m20261208_000013_watchlist::Migration),
             Box::new(m20261209_000014_upcoming_titles::Migration),
+            Box::new(m20261209_000015_invitation_answers::Migration),
         ]
     }
 }

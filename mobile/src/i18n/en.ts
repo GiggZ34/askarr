@@ -157,6 +157,20 @@ export const en: Translations = {
     open: 'Search for a title',
   },
   discussion: {
+    invitation: 'Invitation',
+    invitedYou: '{{name}} invites you to “{{title}}”.',
+    invitedYouUntitled: '{{name}} invites you to a conversation.',
+    invitationWhy: 'If you accept, the agent sees what you watched and rated, to propose titles that suit you all.',
+    invitationBanner: '{{name}} invites you. The agent sees your taste only once you accept.',
+    readFirst: 'Read the conversation',
+    accept: 'Accept',
+    refuse: 'Refuse',
+    acceptToWrite: 'Accept the invitation to write.',
+    pending: '{{name}} · pending',
+    invitationSentPending: 'Invitation sent to {{name}}. The agent will take their taste into account once they accept.',
+    invitationSent: 'Invitation sent to {{name}}.',
+    invitationAccepted: '{{name}} accepted the invitation.',
+    invitationRefused: '{{name}} refused the invitation.',
     title: 'Discussion',
     history: 'History',
     newConversation: 'New conversation',
@@ -725,6 +739,7 @@ export const en: Translations = {
   errors: {
     unknown: 'Something went wrong ({{code}}).',
     unknown_failure: 'Something went wrong.',
+    invitation_pending: 'Accept the invitation to this conversation to write in it.',
     https_required:
       'A public address needs HTTPS: in plain HTTP, the token of this phone would travel in the clear. The local network and a VPN stay in HTTP.',
     season_not_known: 'Sonarr does not know this season yet. Try again later.',

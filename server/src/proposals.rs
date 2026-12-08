@@ -180,6 +180,7 @@ impl Proposals {
             .column(conversation_participant::Column::ConversationId)
             .from(conversation_participant::Entity)
             .and_where(conversation_participant::Column::ProfileId.eq(profile_id))
+            .and_where(conversation_participant::Column::Status.eq(conversation_participant::ACCEPTED))
             .to_owned();
         Condition::any()
             .add(proposal::Column::ProfileId.eq(profile_id))

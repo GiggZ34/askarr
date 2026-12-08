@@ -166,9 +166,43 @@ async fn a_mention_invites_someone_who_then_reads_and_writes() {
     );
     assert!(home.history(&home.camille).await.is_empty());
 
-    let together = home
+    let invited = home
         .say(&home.owner, &conversation, "Avec @Camille", &[&home.camille_id])
         .await;
+    // Invited, she has not answered: the model is told nothing of her yet.
+    assert!(
+        !answer(&invited).contains("This conversation is for"),
+        "{}",
+        invited.text
+    );
+    let read = home.detail(&home.owner, &conversation).await;
+    assert_eq!(read.body["participants"], json!([]));
+    assert_eq!(read.body["invitations"][0]["status"], "pending");
+
+    // She is asked: she reads it, does not write in it, and it is not in her history
+    // until she accepts.
+    let waiting = home.app.get("/api/v1/me/invitations", &home.camille).await;
+    assert_eq!(
+        waiting.body[0]["conversationId"],
+        conversation.as_str(),
+        "{}",
+        waiting.text
+    );
+    assert_eq!(waiting.body[0]["invitedBy"]["name"], OWNER);
+    assert!(home.history(&home.camille).await.is_empty());
+    assert_eq!(
+        home.detail(&home.camille, &conversation).await.status,
+        StatusCode::OK
+    );
+    let early = home.say(&home.camille, &conversation, "Moi aussi", &[]).await;
+    assert_eq!(early.status, StatusCode::FORBIDDEN, "{}", early.text);
+    assert_eq!(early.body["error"]["code"], "invitation_pending");
+    home.app.accept_invitation(&home.camille, &conversation).await;
+    assert_eq!(
+        home.app.get("/api/v1/me/invitations", &home.camille).await.body,
+        json!([])
+    );
+    let together = home.say(&home.owner, &conversation, "Avec Camille", &[]).await;
     assert!(
         answer(&together).contains(&format!(
             "[This conversation is for {OWNER} and {CAMILLE}. {OWNER} is writing.]"
@@ -185,7 +219,7 @@ async fn a_mention_invites_someone_who_then_reads_and_writes() {
     assert_eq!(hers[0]["participants"][0]["id"], home.camille_id.as_str());
     let read = home.detail(&home.camille, &conversation).await;
     assert_eq!(read.status, StatusCode::OK, "{}", read.text);
-    assert_eq!(read.body["messages"].as_array().expect("messages").len(), 4);
+    assert_eq!(read.body["messages"].as_array().expect("messages").len(), 6);
     assert_eq!(read.body["messages"][0]["author"]["name"], OWNER);
     assert_eq!(read.body["messages"][1]["author"], Value::Null);
 
@@ -205,7 +239,7 @@ async fn a_mention_invites_someone_who_then_reads_and_writes() {
         reply.text
     );
     let read = home.detail(&home.owner, &conversation).await;
-    assert_eq!(read.body["messages"][4]["author"]["id"], home.camille_id.as_str());
+    assert_eq!(read.body["messages"][6]["author"]["id"], home.camille_id.as_str());
     assert_eq!(read.body["participants"][0]["name"], CAMILLE);
 
     // It stays the owner's: she neither invites nor deletes.
@@ -377,6 +411,7 @@ async fn someone_invited_adds_a_proposed_title() {
         .say(&home.owner, &conversation, "Inception", &[&home.camille_id])
         .await;
     assert_eq!(asked.status, StatusCode::OK, "{}", asked.text);
+    home.app.accept_invitation(&home.camille, &conversation).await;
 
     let read = home.detail(&home.camille, &conversation).await;
     let proposal = read.body["messages"][1]["proposals"][0]["id"]
@@ -402,4 +437,40 @@ async fn someone_invited_adds_a_proposed_title() {
     assert_eq!(journal.body["items"][0]["addedBy"], CAMILLE, "{}", journal.text);
     let read = home.detail(&home.owner, &conversation).await;
     assert_eq!(read.body["messages"][1]["proposals"][0]["status"], "added");
+}
+
+#[tokio::test]
+async fn someone_who_refuses_stays_out() {
+    let home = household(vec![Step::EchoMessage]).await;
+    let conversation = home.conversation(&home.owner).await;
+    home.say(&home.owner, &conversation, "Avec @Sam", &[&home.sam_id])
+        .await;
+    let path = format!("/api/v1/conversations/{conversation}/invitation");
+
+    // Only the person invited answers, and only once.
+    let not_hers = home
+        .app
+        .post(&path, &home.camille, json!({ "accept": true }))
+        .await;
+    assert_eq!(not_hers.status, StatusCode::NOT_FOUND, "{}", not_hers.text);
+    let refused = home.app.post(&path, &home.sam, json!({ "accept": false })).await;
+    assert_eq!(refused.status, StatusCode::OK, "{}", refused.text);
+    assert_eq!(refused.body["invitations"][0]["status"], "refused");
+    assert!(refused.body["invitations"][0]["answeredAt"].is_string());
+    let twice = home.app.post(&path, &home.sam, json!({ "accept": true })).await;
+    assert_eq!(twice.status, StatusCode::NOT_FOUND, "{}", twice.text);
+
+    // He no longer reaches it, and is not invited to it again.
+    assert_eq!(
+        home.detail(&home.sam, &conversation).await.status,
+        StatusCode::NOT_FOUND
+    );
+    home.say(&home.owner, &conversation, "Encore @Sam", &[&home.sam_id])
+        .await;
+    assert_eq!(
+        home.app.get("/api/v1/me/invitations", &home.sam).await.body,
+        json!([])
+    );
+    let read = home.detail(&home.owner, &conversation).await;
+    assert_eq!(read.body["invitations"].as_array().map(Vec::len), Some(1));
 }

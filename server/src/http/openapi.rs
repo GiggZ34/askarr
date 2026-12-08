@@ -62,6 +62,8 @@ use super::{
         conversations::get_conversation,
         conversations::delete_conversation,
         conversations::send_message,
+        conversations::answer_invitation,
+        conversations::pending_invitations,
         conversations::cancel_turn,
         conversations::start_review_interview,
         conversations::draft_review,

@@ -95,8 +95,12 @@ mentionne dans son message : « Ce soir je regarde un film avec @Camille ». En 
 - L'agent cherche alors ce qui convient à tous : il lit les notes, les goûts et ce que
   chacun a vu, propose de préférence ce qu'aucun n'a vu, et dit pourquoi le titre leur
   convient ensemble. Il ne reçoit le texte des avis de personne.
-- La personne mentionnée retrouve la discussion dans son historique. Elle la lit en
-  entier, ajoute les titres proposés et y écrit à son tour.
+- La personne mentionnée reçoit une invitation, sur l'accueil de la discussion. Tant
+  qu'elle n'a pas répondu, elle peut lire la discussion mais pas y écrire, et l'agent ne
+  voit ni son historique ni ses notes. Une fois acceptée, la discussion entre dans son
+  historique : elle ajoute les titres proposés et y écrit à son tour. Refusée, elle n'y a
+  plus accès et n'y est pas réinvitée.
+- Une ligne dans la discussion dit qui a été invité, puis sa réponse.
 - La discussion reste celle de la personne qui l'a ouverte : elle seule invite, cinq
   personnes au plus, et elle seule la supprime.
 - La discussion garde son fournisseur. Une personne invitée y écrit donc aussi quand

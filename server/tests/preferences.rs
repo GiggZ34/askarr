@@ -186,7 +186,10 @@ async fn the_agent_is_told_what_each_person_stated() {
     );
 
     // For several people, each one's is named; who stated nothing has no note.
-    let together = say(&app, &owner, &talk, "Avec @Camille", &[&camille_id]).await;
+    let invited = say(&app, &owner, &talk, "Avec @Camille", &[&camille_id]).await;
+    assert_eq!(invited.status, StatusCode::OK, "{}", invited.text);
+    app.accept_invitation(&camille, &talk).await;
+    let together = say(&app, &owner, &talk, "Avec Camille", &[]).await;
     let told = answer(&together);
     assert!(
         told.contains(&format!("[What {OWNER} stated of their taste: avoids Horror;")),
@@ -247,6 +250,7 @@ async fn each_profile_has_the_whole_daily_limit() {
     let talk = conversation(&app, &owner).await;
     let invited = say(&app, &owner, &talk, "Avec @Camille", &[&camille_id]).await;
     assert_eq!(invited.status, StatusCode::OK, "{}", invited.text);
+    app.accept_invitation(&camille, &talk).await;
     let refused = say(&app, &owner, &talk, "Un autre", &[]).await;
     assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS, "{}", refused.text);
 

@@ -155,6 +155,20 @@ export const fr = {
     open: 'Chercher un titre',
   },
   discussion: {
+    invitation: 'Invitation',
+    invitedYou: '{{name}} vous invite dans « {{title}} ».',
+    invitedYouUntitled: '{{name}} vous invite dans une discussion.',
+    invitationWhy: "En acceptant, l'agent voit ce que vous avez vu et noté, pour proposer des titres qui vous conviennent à tous.",
+    invitationBanner: "{{name}} vous invite. L'agent ne voit vos goûts qu'une fois l'invitation acceptée.",
+    readFirst: 'Lire la discussion',
+    accept: 'Accepter',
+    refuse: 'Refuser',
+    acceptToWrite: "Acceptez l'invitation pour écrire.",
+    pending: '{{name}} · en attente',
+    invitationSentPending: "Invitation envoyée à {{name}}. L'agent tiendra compte de ses goûts une fois l'invitation acceptée.",
+    invitationSent: 'Invitation envoyée à {{name}}.',
+    invitationAccepted: "{{name}} a accepté l'invitation.",
+    invitationRefused: "{{name}} a refusé l'invitation.",
     title: 'Discussion',
     history: 'Historique',
     newConversation: 'Nouvelle discussion',
@@ -723,6 +737,7 @@ export const fr = {
   errors: {
     unknown: 'Une erreur est survenue ({{code}}).',
     unknown_failure: 'Une erreur est survenue.',
+    invitation_pending: "Acceptez l'invitation à cette discussion pour y écrire.",
     https_required:
       'Une adresse publique doit passer par HTTPS : en HTTP, le jeton de ce téléphone circulerait en clair. Le réseau local et un VPN restent en HTTP.',
     season_not_known: "Sonarr ne connaît pas encore cette saison. Réessayez plus tard.",
