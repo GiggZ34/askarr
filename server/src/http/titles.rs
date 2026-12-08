@@ -55,6 +55,51 @@ pub struct TitleDetail {
     /// The indexers what the title has, or is downloading, came from, the latest first:
     /// one for a film, each one once for a series. Empty when nothing is known.
     pub indexers: Vec<String>,
+    /// A series Sonarr holds, with a season still to come: whether Sonarr will take it.
+    pub next_season: Option<NextSeason>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NextSeason {
+    pub number: i32,
+    /// Sonarr takes its episodes as they air: it is pre-ordered.
+    pub monitored: bool,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SeasonRequest {
+    /// A series Sonarr holds.
+    pub tmdb_id: i32,
+    pub season: i32,
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/library/seasons", tag = "titles",
+    description = "Pre-orders a season of a series Sonarr holds: Sonarr takes its episodes as they air. Called on a tap of the user, never by the agent.",
+    request_body = SeasonRequest,
+    responses(
+        (status = 204),
+        (status = 400, body = ErrorBody, description = "`validation_failed`"),
+        (status = 409, body = ErrorBody, description = "`season_not_known`: Sonarr does not hold the series, or does not know the season yet"),
+        (status = 422, body = ErrorBody, description = "`setting_missing`: no Sonarr"),
+        (status = 502, body = ErrorBody),
+    )
+)]
+pub async fn preorder_season(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<SeasonRequest>,
+) -> ApiResult<StatusCode> {
+    if body.tmdb_id <= 0 || body.season <= 0 {
+        return Err(ApiError::validation("season", "expected positive numbers"));
+    }
+    let details = state.catalog.details(MediaType::Tv, body.tmdb_id).await?;
+    state
+        .library
+        .monitor_season(UserAction::tap(), body.tmdb_id, details.tvdb_id, body.season)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -332,6 +377,25 @@ pub async fn title_detail(
     };
     let key = (media_type, tmdb_id);
     let fiche = state.fiches.summaries(&profile.id, &[key]).await?.remove(&key);
+    // A series held, with a season still to come: whether Sonarr will take it.
+    let next_season = match details
+        .info
+        .upcoming
+        .as_ref()
+        .and_then(|upcoming| upcoming.season)
+    {
+        Some(number) if media_type == MediaType::Tv && library.status != LibraryStatus::Absent => {
+            Some(NextSeason {
+                number,
+                monitored: state
+                    .library
+                    .season_monitored(tmdb_id, details.tvdb_id, number)
+                    .await
+                    .unwrap_or(false),
+            })
+        }
+        _ => None,
+    };
     Ok(Json(TitleDetail {
         title: Title {
             info: details.info,
@@ -350,6 +414,7 @@ pub async fn title_detail(
         cast: details.cast,
         directors: details.directors,
         indexers,
+        next_season,
     }))
 }
 

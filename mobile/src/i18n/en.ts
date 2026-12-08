@@ -583,6 +583,8 @@ export const en: Translations = {
     preorder: 'Pre-order',
     preorderIn: 'Pre-order in {{service}}',
     preordered: 'Pre-ordered',
+    preorderSeason: 'Pre-order season {{season}}',
+    seasonComing: 'The episodes of season {{season}} are taken as they come out.',
     shelf: 'Pre-ordered · {{count}}',
   },
   pairAgain: {

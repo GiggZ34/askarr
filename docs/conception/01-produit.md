@@ -286,6 +286,9 @@ tout de suite, et récupéré à sa sortie.
   mêmes critères qu'une découverte, et donne une raison pour chaque titre.
 - « Précommander » remplace « Ajouter » ; une fois ajouté, le titre est « Précommandé »
   avec sa date, sur sa fiche et en haut de la collection.
+- Une série déjà dans Sonarr dont une saison est annoncée propose « Précommander la saison
+  3 » : Sonarr surveille alors cette saison et récupère ses épisodes à leur sortie. Il
+  faut que Sonarr connaisse déjà la saison.
 
 ## 4. Écrans
 

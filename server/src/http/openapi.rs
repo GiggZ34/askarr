@@ -55,6 +55,7 @@ use super::{
         titles::title_sources,
         titles::title_detail,
         titles::add_title,
+        titles::preorder_season,
         titles::list_additions,
         conversations::list_conversations,
         conversations::create_conversation,

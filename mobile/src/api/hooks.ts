@@ -421,6 +421,17 @@ export function useTitleWatch(mediaType: Schemas['MediaType'], tmdbId: number, e
   });
 }
 
+/** Pre-orders a season still to come of a series Sonarr holds. */
+export function usePreorderSeason() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ tmdbId, season }: { tmdbId: number; season: number }) =>
+      call((api) => api.POST('/api/v1/library/seasons', { body: { tmdbId, season } })),
+    onSuccess: (_, { tmdbId }) => queryClient.invalidateQueries({ queryKey: keys.title('tv', tmdbId) }),
+  });
+}
+
 /** The titles the profile of this phone keeps to watch. */
 export function useWatchlist() {
   const call = useApiCall();

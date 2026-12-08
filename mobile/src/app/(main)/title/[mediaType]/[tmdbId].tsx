@@ -4,9 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useManualRefresh, useSettings, useTitle } from '@/api/hooks';
+import { useManualRefresh, usePreorderSeason, useSettings, useTitle } from '@/api/hooks';
 import { Icon } from '@/components/icons';
-import { AboveKeyboard, Button, ButtonRow, LoadError, Loading } from '@/components/ui';
+import { AboveKeyboard, Button, ButtonRow, Failure, LoadError, Loading } from '@/components/ui';
 import { MyRating } from '@/features/fiches/my-rating';
 import { WhereToWatch } from '@/features/streaming/where-to-watch';
 import { AddSheet } from '@/features/titles/add-sheet';
@@ -82,6 +82,7 @@ export default function TitleScreen() {
   const tmdbId = Number(params.tmdbId);
   const title = useTitle(mediaType, tmdbId);
   const settings = useSettings();
+  const preorderSeason = usePreorderSeason();
   const { refreshing, refresh } = useManualRefresh(title.refetch);
   const [confirming, setConfirming] = useState(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -170,6 +171,16 @@ export default function TitleScreen() {
 
           <View style={styles.actions}>
             {addable ? null : <WatchButton mediaType={mediaType} tmdbId={tmdbId} title={data.title} />}
+            {addable && data.nextSeason && !data.nextSeason.monitored ? (
+              <ButtonRow>
+                <Button
+                  title={t('upcoming.preorderSeason', { season: data.nextSeason.number })}
+                  loading={preorderSeason.isPending}
+                  onPress={() => preorderSeason.mutate({ tmdbId, season: data.nextSeason?.number ?? 0 })}
+                />
+              </ButtonRow>
+            ) : null}
+            {preorderSeason.isError ? <Failure error={preorderSeason.error} onRetry={() => preorderSeason.reset()} /> : null}
             {status === 'absent' && addable ? (
               <ButtonRow>
                 <Button
@@ -185,7 +196,7 @@ export default function TitleScreen() {
                 <Button
                   icon="play"
                   title={t('media.watchTrailer')}
-                  variant={status === 'absent' || !addable ? 'secondary' : 'primary'}
+                  variant={status === 'absent' || !addable || (data.nextSeason && !data.nextSeason.monitored) ? 'secondary' : 'primary'}
                   onPress={playTrailer}
                 />
               </ButtonRow>
@@ -207,13 +218,14 @@ export default function TitleScreen() {
           (status === 'wanted' ||
             status === 'downloading' ||
             status === 'unknown' ||
-            (status === 'available' && indexers.length > 0)) ? (
+            (status === 'available' && (indexers.length > 0 || data.nextSeason?.monitored === true))) ? (
             <LibraryCard
               title={data}
               indexers={indexers}
               onAdd={() => setConfirming(true)}
               onRetry={() => void title.refetch()}
               retrying={title.isRefetching}
+              comingSeason={data.nextSeason?.monitored ? data.nextSeason.number : null}
             />
           ) : null}
 

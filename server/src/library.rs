@@ -272,6 +272,9 @@ pub enum AddError {
     /// which of them it is.
     #[error("no release is known to be this film rather than its namesake")]
     NoIdentifiedRelease,
+    /// Sonarr does not know this season of the series yet, or not the series.
+    #[error("Sonarr does not know this season yet")]
+    SeasonUnknown,
     #[error(transparent)]
     Connector(#[from] ConnectorError),
     #[error(transparent)]
@@ -728,6 +731,45 @@ impl Library {
 
     /// Forgets what was read from Radarr and Sonarr: after an addition or a settings
     /// change, the next question reads them again.
+    /// Whether Sonarr takes the episodes of a season of a series it holds. None when
+    /// it does not hold the series, does not know the season, or cannot be read.
+    pub async fn season_monitored(&self, tmdb_id: i32, tvdb_id: Option<i32>, season: i32) -> Option<bool> {
+        let snapshot = self.snapshot(ArrKind::Sonarr).await?;
+        let series = snapshot.series_of(tmdb_id, tvdb_id)?;
+        series
+            .seasons
+            .iter()
+            .find(|known| known.season_number == season)
+            .map(|known| known.monitored)
+    }
+
+    /// Asks Sonarr to take the episodes of a season of a series it holds, as they air:
+    /// a season still to come is pre-ordered so.
+    pub async fn monitor_season(
+        &self,
+        _proof: UserAction,
+        tmdb_id: i32,
+        tvdb_id: Option<i32>,
+        season: i32,
+    ) -> Result<(), AddError> {
+        let client = self
+            .client(ArrKind::Sonarr)
+            .await?
+            .ok_or_else(|| missing("Sonarr"))?;
+        let series_id = self
+            .snapshot(ArrKind::Sonarr)
+            .await
+            .and_then(|snapshot| snapshot.series_of(tmdb_id, tvdb_id).map(|series| series.id))
+            .ok_or(AddError::SeasonUnknown)?;
+        let monitored = client.monitor_season(series_id, season).await;
+        self.forget().await;
+        if monitored? {
+            Ok(())
+        } else {
+            Err(AddError::SeasonUnknown)
+        }
+    }
+
     pub async fn forget(&self) {
         *self.radarr.lock().await = None;
         *self.sonarr.lock().await = None;
