@@ -36,6 +36,14 @@ export function folded(text: string): string {
   return unaccented(text).trim();
 }
 
+/** By name, from A to Z whatever the case and the accents; a same name by country. */
+export function byName<T extends { name: string; country?: string }>(items: T[]): T[] {
+  return [...items].sort(
+    (a, b) =>
+      a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }) || (a.country ?? '').localeCompare(b.country ?? ''),
+  );
+}
+
 /** The items whose name holds the words searched, in any order. */
 export function matching<T extends { name: string }>(items: T[], query: string): T[] {
   const words = folded(query).split(/\s+/).filter(Boolean);

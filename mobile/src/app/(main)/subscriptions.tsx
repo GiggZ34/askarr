@@ -8,6 +8,7 @@ import { Divider, Failure, Field, ListScreen, LoadError, Loading, Paragraph, Row
 import {
   type StreamingChoice,
   type StreamingView,
+  byName,
   countryName,
   isSubscribed,
   matching,
@@ -79,10 +80,12 @@ function Subscriptions({ stored }: { stored: StreamingView }) {
     ...sub,
     ...(names.get(key(sub.providerId, sub.country)) ?? { name: `#${sub.providerId}`, logoUrl: null }),
   }));
-  const shownMine = matching(mine, query);
-  const others = matching(
-    (platforms.data ?? []).filter((platform) => !isSubscribed(choice, platform.id, browse)),
-    query,
+  const shownMine = byName(matching(mine, query));
+  const others = byName(
+    matching(
+      (platforms.data ?? []).filter((platform) => !isSubscribed(choice, platform.id, browse)),
+      query,
+    ),
   );
   const name = (code: string) => countryName(countries.data, code);
 

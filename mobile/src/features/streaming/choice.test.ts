@@ -1,5 +1,6 @@
 import {
   type Offer,
+  byName,
   type StreamingView,
   countryName,
   firstMine,
@@ -27,6 +28,17 @@ const offer = (name: string, country: string, mine: boolean): Offer => ({
 });
 
 describe('subscriptions', () => {
+  it('lists by name from A to Z, a same name by country', () => {
+    const named = (name: string, country = 'FR') => ({ name, country });
+    expect(byName([named('Netflix', 'US'), named('apple TV+'), named('Écran'), named('Netflix'), named('Canal+')])).toEqual([
+      named('apple TV+'),
+      named('Canal+'),
+      named('Écran'),
+      named('Netflix'),
+      named('Netflix', 'US'),
+    ]);
+  });
+
   it('sends back the country only when the person chose it', () => {
     expect(toChoice(view)).toEqual({ country: null, onlyMine: false, subscriptions: [{ providerId: 8, country: 'US' }] });
     expect(toChoice({ ...view, countryChosen: true }).country).toBe('FR');
