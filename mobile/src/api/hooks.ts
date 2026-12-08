@@ -73,6 +73,7 @@ const keys = {
   streamingPlatforms: (country: string) => ['streaming', 'platforms', country] as const,
   watchAll: ['titles', 'watch'] as const,
   watchlist: ['watchlist'] as const,
+  invitations: ['invitations'] as const,
   watch: (mediaType: Schemas['MediaType'], tmdbId: number) => ['titles', 'watch', mediaType, tmdbId] as const,
   profiles: ['profiles'] as const,
   models: (provider: ProviderId) => ['providers', provider, 'models'] as const,
@@ -429,6 +430,28 @@ export function usePreorderSeason() {
     mutationFn: ({ tmdbId, season }: { tmdbId: number; season: number }) =>
       call((api) => api.POST('/api/v1/library/seasons', { body: { tmdbId, season } })),
     onSuccess: (_, { tmdbId }) => queryClient.invalidateQueries({ queryKey: keys.title('tv', tmdbId) }),
+  });
+}
+
+/** The conversations this profile was invited to and has not answered yet. */
+export function useInvitations() {
+  const call = useApiCall();
+  return useQuery({ queryKey: keys.invitations, queryFn: () => call((api) => api.GET('/api/v1/me/invitations')) });
+}
+
+/** Accepts or refuses an invitation to a conversation. */
+export function useAnswerInvitation() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ conversationId, accept }: { conversationId: string; accept: boolean }) =>
+      call((api) =>
+        api.POST('/api/v1/conversations/{id}/invitation', { params: { path: { id: conversationId } }, body: { accept } }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.invitations });
+      void queryClient.invalidateQueries({ queryKey: conversationKeys.all });
+    },
   });
 }
 

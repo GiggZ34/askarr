@@ -11,6 +11,7 @@ const RING: Shape = { circle: [12, 12, 9] };
 const ICONS = {
   check: [RING, { path: 'M8 12.5l2.8 2.8L16 9.5' }],
   pending: [RING, { path: 'M8 12h8' }],
+  clock: [RING, { path: 'M12 7.5V12l3 2' }],
   error: [RING, { path: 'M9 9l6 6' }, { path: 'M15 9l-6 6' }],
   info: [RING, { path: 'M12 11v5' }, { path: 'M12 7.5v.5' }],
   plus: [RING, { path: 'M12 8v8' }, { path: 'M8 12h8' }],

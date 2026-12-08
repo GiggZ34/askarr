@@ -15,7 +15,9 @@ use utoipa::ToSchema;
 
 use super::extract::{ApiJson, ApiQuery, CurrentProfile, OptionalJson, TitlePath};
 use crate::{
-    agent::{AgentError, Conversation, ConversationDetail, ConversationSummary, TurnEvent},
+    agent::{
+        AgentError, Conversation, ConversationDetail, ConversationSummary, PendingInvitation, TurnEvent,
+    },
     app::AppState,
     error::{ApiError, ApiResult, ErrorBody},
     settings::ProviderId,
@@ -70,6 +72,11 @@ impl From<AgentError> for ApiError {
                 StatusCode::TOO_MANY_REQUESTS,
                 "daily_limit_reached",
                 "The daily message limit is reached.",
+            ),
+            AgentError::InvitationPending => ApiError::new(
+                StatusCode::FORBIDDEN,
+                "invitation_pending",
+                "Accept the invitation to this conversation before writing in it.",
             ),
             AgentError::NoProvider => ApiError::setting_missing("A model provider"),
             AgentError::ProviderReserved => ApiError::new(
@@ -153,6 +160,45 @@ pub async fn get_conversation(
     Path(id): Path<String>,
 ) -> ApiResult<Json<ConversationDetail>> {
     Ok(Json(state.agent.get(&profile.id, &id).await?))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InvitationAnswer {
+    pub accept: bool,
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/conversations/{id}/invitation", tag = "conversations",
+    description = "Accepts or refuses the invitation of the profile of the request to a conversation. Accepted: it writes in it, and the agent sees its records. Refused: it no longer reaches it, and is not invited to it again. Only an invitation not answered yet.",
+    params(("id" = String, Path)),
+    request_body = InvitationAnswer,
+    responses((status = 200, body = Conversation), (status = 404, body = ErrorBody, description = "No invitation of this profile waits for an answer here"))
+)]
+pub async fn answer_invitation(
+    State(state): State<AppState>,
+    CurrentProfile(profile): CurrentProfile,
+    Path(id): Path<String>,
+    ApiJson(body): ApiJson<InvitationAnswer>,
+) -> ApiResult<Json<Conversation>> {
+    Ok(Json(
+        state
+            .agent
+            .answer_invitation(&profile.id, &id, body.accept)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/me/invitations", tag = "conversations",
+    description = "The conversations the profile of the request was invited to and has not answered yet, the last first.",
+    responses((status = 200, body = Vec<PendingInvitation>))
+)]
+pub async fn pending_invitations(
+    State(state): State<AppState>,
+    CurrentProfile(profile): CurrentProfile,
+) -> ApiResult<Json<Vec<PendingInvitation>>> {
+    Ok(Json(state.agent.pending_invitations(&profile.id).await?))
 }
 
 #[utoipa::path(

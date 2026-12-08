@@ -21,7 +21,8 @@ export type BlockShared = {
   people: Named[];
   forPeople: number;
   onOpen: (proposal: Proposal) => void;
-  onAdd: (proposal: Proposal) => void;
+  /** Absent: the proposals are read, not added. */
+  onAdd?: (proposal: Proposal) => void;
 };
 
 function Proposals({ proposals, shared }: { proposals: Proposal[]; shared: BlockShared }) {
@@ -34,7 +35,7 @@ function Proposals({ proposals, shared }: { proposals: Proposal[]; shared: Block
           proposal={proposal}
           forPeople={shared.forPeople}
           onOpen={() => shared.onOpen(proposal)}
-          onAdd={() => shared.onAdd(proposal)}
+          onAdd={shared.onAdd ? () => shared.onAdd?.(proposal) : undefined}
         />
       ))}
     </View>

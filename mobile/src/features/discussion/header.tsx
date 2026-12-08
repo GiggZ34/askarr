@@ -97,6 +97,16 @@ export function Participants({
           <Text style={[styles.chipText, { color: colors.text }]}>{profileName(t, person)}</Text>
         </View>
       ))}
+      {conversation.invitations
+        .filter((invitation) => invitation.status === 'pending')
+        .map(({ person }) => (
+          <View key={person.id} style={[styles.chip, styles.pending, { borderColor: colors.border }]}>
+            <Icon name="clock" color={colors.muted} size={14} strokeWidth={2.2} />
+            <Text style={[styles.chipText, { color: colors.muted }]}>
+              {t('discussion.pending', { name: profileName(t, person) })}
+            </Text>
+          </View>
+        ))}
     </View>
   );
 }
@@ -114,6 +124,7 @@ const styles = StyleSheet.create({
   withText: { fontFamily: fonts.regular, fontSize: 13 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 28, paddingLeft: 4, paddingRight: 10, borderRadius: 14 },
   chipText: { fontFamily: fonts.semibold, fontSize: 13 },
+  pending: { borderWidth: 1, borderStyle: 'dashed', paddingLeft: 8 },
   shared: {
     flexDirection: 'row',
     alignItems: 'center',

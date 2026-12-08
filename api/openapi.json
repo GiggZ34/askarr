@@ -400,6 +400,56 @@
         }
       }
     },
+    "/api/v1/conversations/{id}/invitation": {
+      "post": {
+        "tags": [
+          "conversations"
+        ],
+        "description": "Accepts or refuses the invitation of the profile of the request to a conversation. Accepted: it writes in it, and the agent sees its records. Refused: it no longer reaches it, and is not invited to it again. Only an invitation not answered yet.",
+        "operationId": "answer_invitation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversation"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No invitation of this profile waits for an answer here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/conversations/{id}/messages": {
       "post": {
         "tags": [
@@ -1193,6 +1243,29 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/invitations": {
+      "get": {
+        "tags": [
+          "conversations"
+        ],
+        "description": "The conversations the profile of the request was invited to and has not answered yet, the last first.",
+        "operationId": "pending_invitations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PendingInvitation"
+                  }
                 }
               }
             }
@@ -3611,6 +3684,7 @@
           "model",
           "openedBy",
           "participants",
+          "invitations",
           "createdAt",
           "updatedAt"
         ],
@@ -3621,6 +3695,13 @@
           },
           "id": {
             "type": "string"
+          },
+          "invitations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Invitation"
+            },
+            "description": "Every invitation and its answer, the first first. Someone who has not answered\nreads the conversation but does not write in it, and the agent does not see\ntheir records; someone who refused no longer reaches it."
           },
           "kind": {
             "$ref": "#/components/schemas/ConversationKind"
@@ -3637,7 +3718,7 @@
             "items": {
               "$ref": "#/components/schemas/Person"
             },
-            "description": "The people invited to it. They read it and write in it."
+            "description": "The people invited to it who accepted. They read it and write in it."
           },
           "provider": {
             "type": "string",
@@ -4119,6 +4200,54 @@
             "minimum": 0
           }
         }
+      },
+      "Invitation": {
+        "type": "object",
+        "description": "Someone invited to a conversation, and their answer.",
+        "required": [
+          "person",
+          "status",
+          "invitedAt"
+        ],
+        "properties": {
+          "answeredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "invitedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "person": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "status": {
+            "$ref": "#/components/schemas/InvitationStatus"
+          }
+        }
+      },
+      "InvitationAnswer": {
+        "type": "object",
+        "required": [
+          "accept"
+        ],
+        "properties": {
+          "accept": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "InvitationStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "accepted",
+          "refused"
+        ]
       },
       "JellyfinConnectBody": {
         "type": "object",
@@ -4974,6 +5103,32 @@
           "token": {
             "type": "string",
             "description": "Device token. Returned once; store it in the system keychain."
+          }
+        }
+      },
+      "PendingInvitation": {
+        "type": "object",
+        "description": "A conversation someone was invited to and has not answered yet.",
+        "required": [
+          "conversationId",
+          "title",
+          "invitedBy",
+          "invitedAt"
+        ],
+        "properties": {
+          "conversationId": {
+            "type": "string"
+          },
+          "invitedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "invitedBy": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "title": {
+            "type": "string",
+            "description": "Start of the first message."
           }
         }
       },

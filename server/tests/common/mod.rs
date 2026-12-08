@@ -214,3 +214,17 @@ pub fn answer(turn: &Response) -> String {
         })
         .collect()
 }
+
+impl TestApp {
+    /// The person of `token` accepts the invitation to a conversation.
+    pub async fn accept_invitation(&self, token: &str, conversation: &str) {
+        let accepted = self
+            .post(
+                &format!("/api/v1/conversations/{conversation}/invitation"),
+                token,
+                serde_json::json!({ "accept": true }),
+            )
+            .await;
+        assert_eq!(accepted.status, axum::http::StatusCode::OK, "{}", accepted.text);
+    }
+}

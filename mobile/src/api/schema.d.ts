@@ -125,6 +125,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/conversations/{id}/invitation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Accepts or refuses the invitation of the profile of the request to a conversation. Accepted: it writes in it, and the agent sees its records. Refused: it no longer reaches it, and is not invited to it again. Only an invitation not answered yet. */
+        post: operations["answer_invitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/conversations/{id}/messages": {
         parameters: {
             query?: never;
@@ -323,6 +340,23 @@ export interface paths {
         };
         /** @description The profile and the device of the request. The owner's profile holds the account: connections, models, devices and profiles. */
         get: operations["me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The conversations the profile of the request was invited to and has not answered yet, the last first. */
+        get: operations["pending_invitations"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1023,6 +1057,12 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             id: string;
+            /**
+             * @description Every invitation and its answer, the first first. Someone who has not answered
+             *     reads the conversation but does not write in it, and the agent does not see
+             *     their records; someone who refused no longer reaches it.
+             */
+            invitations: components["schemas"]["Invitation"][];
             kind: components["schemas"]["ConversationKind"];
             model: string;
             /**
@@ -1030,7 +1070,7 @@ export interface components {
              *     and who can delete it.
              */
             openedBy: components["schemas"]["Person"];
-            /** @description The people invited to it. They read it and write in it. */
+            /** @description The people invited to it who accepted. They read it and write in it. */
             participants: components["schemas"]["Person"][];
             /** @description `claude` or `openai`. */
             provider: string;
@@ -1222,6 +1262,20 @@ export interface components {
              */
             updated: number;
         };
+        /** @description Someone invited to a conversation, and their answer. */
+        Invitation: {
+            /** Format: date-time */
+            answeredAt?: string | null;
+            /** Format: date-time */
+            invitedAt: string;
+            person: components["schemas"]["Person"];
+            status: components["schemas"]["InvitationStatus"];
+        };
+        InvitationAnswer: {
+            accept: boolean;
+        };
+        /** @enum {string} */
+        InvitationStatus: "pending" | "accepted" | "refused";
         /** @description Jellyfin credentials. The password is used once and never stored. */
         JellyfinConnectBody: {
             /** Format: password */
@@ -1556,6 +1610,15 @@ export interface components {
             server: components["schemas"]["PairedServer"];
             /** @description Device token. Returned once; store it in the system keychain. */
             token: string;
+        };
+        /** @description A conversation someone was invited to and has not answered yet. */
+        PendingInvitation: {
+            conversationId: string;
+            /** Format: date-time */
+            invitedAt: string;
+            invitedBy: components["schemas"]["Person"];
+            /** @description Start of the first message. */
+            title: string;
         };
         PeopleList: {
             items: components["schemas"]["Person"][];
@@ -2561,6 +2624,40 @@ export interface operations {
             };
         };
     };
+    answer_invitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationAnswer"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description No invitation of this profile waits for an answer here */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     send_message: {
         parameters: {
             query?: never;
@@ -3173,6 +3270,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    pending_invitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingInvitation"][];
                 };
             };
         };

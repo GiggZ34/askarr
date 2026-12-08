@@ -167,6 +167,11 @@ pub fn router(state: AppState) -> Router {
             get(conversations::get_conversation).delete(conversations::delete_conversation),
         )
         .route("/conversations/{id}/messages", post(conversations::send_message))
+        .route(
+            "/conversations/{id}/invitation",
+            post(conversations::answer_invitation),
+        )
+        .route("/me/invitations", get(conversations::pending_invitations))
         .route("/conversations/{id}/cancel", post(conversations::cancel_turn))
         .route(
             "/conversations/{id}/review-draft",

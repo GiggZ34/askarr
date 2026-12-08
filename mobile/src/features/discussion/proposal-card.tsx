@@ -29,7 +29,8 @@ export function ProposalCard({
 }: {
   proposal: Proposal;
   onOpen: () => void;
-  onAdd: () => void;
+  /** Absent: the proposal is read, not added. */
+  onAdd?: () => void;
   /** How many people the conversation is for: the reason then speaks to them all. */
   forPeople?: number;
 }) {
@@ -75,7 +76,7 @@ export function ProposalCard({
 }
 
 /** The state of the title when it has one in the library; otherwise what can be done with the proposal. */
-function ProposalAction({ proposal, onAdd }: { proposal: Proposal; onAdd: () => void }) {
+function ProposalAction({ proposal, onAdd }: { proposal: Proposal; onAdd?: () => void }) {
   const { t } = useTranslation();
   const colors = useColors();
   const settings = useSettings();
@@ -86,6 +87,7 @@ function ProposalAction({ proposal, onAdd }: { proposal: Proposal; onAdd: () => 
   }
   if (title.library.status !== 'absent') return <LibraryBadge state={title.library} upcoming={title.upcoming} />;
   if (status === 'adding') return <ActivityIndicator color={colors.muted} />;
+  if (!onAdd) return null;
   if (status === 'proposed' || status === 'failed') {
     return (
       <Pressable

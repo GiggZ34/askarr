@@ -590,11 +590,57 @@ pub struct Conversation {
     /// The person who opened the conversation: the only one who invites others to it
     /// and who can delete it.
     pub opened_by: Person,
-    /// The people invited to it. They read it and write in it.
+    /// The people invited to it who accepted. They read it and write in it.
     pub participants: Vec<Person>,
+    /// Every invitation and its answer, the first first. Someone who has not answered
+    /// reads the conversation but does not write in it, and the agent does not see
+    /// their records; someone who refused no longer reaches it.
+    pub invitations: Vec<Invitation>,
     pub created_at: DateTime<Utc>,
     /// Last activity.
     pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum InvitationStatus {
+    Pending,
+    Accepted,
+    Refused,
+}
+
+/// Someone invited to a conversation, and their answer.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Invitation {
+    pub person: Person,
+    pub status: InvitationStatus,
+    pub invited_at: DateTime<Utc>,
+    pub answered_at: Option<DateTime<Utc>>,
+}
+
+/// A conversation someone was invited to and has not answered yet.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingInvitation {
+    pub conversation_id: String,
+    /// Start of the first message.
+    pub title: String,
+    pub invited_by: Person,
+    pub invited_at: DateTime<Utc>,
+}
+
+fn invitation(names: &HashMap<String, String>, row: &conversation_participant::Model) -> Invitation {
+    Invitation {
+        person: person(names, &row.profile_id),
+        status: match row.status.as_str() {
+            conversation_participant::PENDING => InvitationStatus::Pending,
+            conversation_participant::REFUSED => InvitationStatus::Refused,
+            _ => InvitationStatus::Accepted,
+        },
+        invited_at: row.created_at.and_utc(),
+        answered_at: row.answered_at.map(|at| at.and_utc()),
+    }
 }
 
 /// What a conversation proposed, to find it again in the history.
@@ -664,6 +710,9 @@ pub enum AgentError {
     TurnInProgress,
     #[error("the daily message limit is reached")]
     DailyLimitReached,
+    /// Invited, not answered yet: the conversation is read, not written in.
+    #[error("the invitation to this conversation is not answered")]
+    InvitationPending,
     #[error("no model provider is available")]
     NoProvider,
     /// The provider runs on the owner's subscription, which only its holder may use.
@@ -761,11 +810,19 @@ fn person(names: &HashMap<String, String>, id: &str) -> Person {
 fn conversation_view(
     row: conversation::Model,
     names: &HashMap<String, String>,
-    invited: &[String],
+    invitations: &[conversation_participant::Model],
 ) -> Conversation {
     Conversation {
         opened_by: person(names, &row.profile_id),
-        participants: invited.iter().map(|id| person(names, id)).collect(),
+        participants: invitations
+            .iter()
+            .filter(|invited| invited.status == conversation_participant::ACCEPTED)
+            .map(|invited| person(names, &invited.profile_id))
+            .collect(),
+        invitations: invitations
+            .iter()
+            .map(|invited| invitation(names, invited))
+            .collect(),
         id: row.id,
         kind: if row.kind == KIND_REVIEW {
             ConversationKind::Review
@@ -898,9 +955,11 @@ impl Agent {
         if row.profile_id == profile_id {
             return Ok(row);
         }
+        // Invited and not refused: a pending invitation lets one read before answering.
         conversation_participant::Entity::find_by_id((id.to_owned(), profile_id.to_owned()))
             .one(&self.db)
             .await?
+            .filter(|invited| invited.status != conversation_participant::REFUSED)
             .map(|_| row)
             .ok_or(AgentError::NotFound)
     }
@@ -915,11 +974,15 @@ impl Agent {
             .collect())
     }
 
-    /// The profiles invited to these conversations, in the order they were.
-    async fn invited(&self, conversation_ids: Vec<String>) -> Result<HashMap<String, Vec<String>>, DbErr> {
-        let mut invited: HashMap<String, Vec<String>> = HashMap::new();
+    /// Every invitation to these conversations, answered or not, in the order they were
+    /// made.
+    async fn invitations(
+        &self,
+        conversation_ids: Vec<String>,
+    ) -> Result<HashMap<String, Vec<conversation_participant::Model>>, DbErr> {
+        let mut invitations: HashMap<String, Vec<conversation_participant::Model>> = HashMap::new();
         if conversation_ids.is_empty() {
-            return Ok(invited);
+            return Ok(invitations);
         }
         let rows = conversation_participant::Entity::find()
             .filter(conversation_participant::Column::ConversationId.is_in(conversation_ids))
@@ -928,19 +991,106 @@ impl Agent {
             .all(&self.db)
             .await?;
         for row in rows {
-            invited
-                .entry(row.conversation_id)
+            invitations
+                .entry(row.conversation_id.clone())
                 .or_default()
-                .push(row.profile_id);
+                .push(row);
         }
-        Ok(invited)
+        Ok(invitations)
+    }
+
+    /// The profiles invited to these conversations who accepted, in the order they were
+    /// invited: the people a conversation is for, beside the one who opened it.
+    async fn invited(&self, conversation_ids: Vec<String>) -> Result<HashMap<String, Vec<String>>, DbErr> {
+        Ok(self
+            .invitations(conversation_ids)
+            .await?
+            .into_iter()
+            .map(|(id, rows)| {
+                let accepted = rows
+                    .into_iter()
+                    .filter(|row| row.status == conversation_participant::ACCEPTED)
+                    .map(|row| row.profile_id)
+                    .collect();
+                (id, accepted)
+            })
+            .collect())
     }
 
     /// One conversation as the app shows it.
     async fn view(&self, row: conversation::Model) -> Result<Conversation, DbErr> {
         let names = self.names().await?;
-        let invited = self.invited(vec![row.id.clone()]).await?.remove(&row.id);
-        Ok(conversation_view(row, &names, &invited.unwrap_or_default()))
+        let invitations = self.invitations(vec![row.id.clone()]).await?.remove(&row.id);
+        Ok(conversation_view(row, &names, &invitations.unwrap_or_default()))
+    }
+
+    /// Accepts or refuses an invitation of the profile to a conversation. Only an
+    /// invitation not answered yet can be.
+    pub async fn answer_invitation(
+        &self,
+        profile_id: &str,
+        conversation_id: &str,
+        accept: bool,
+    ) -> Result<Conversation, AgentError> {
+        let answered = conversation_participant::Entity::update_many()
+            .col_expr(
+                conversation_participant::Column::Status,
+                Expr::value(if accept {
+                    conversation_participant::ACCEPTED
+                } else {
+                    conversation_participant::REFUSED
+                }),
+            )
+            .col_expr(
+                conversation_participant::Column::AnsweredAt,
+                Expr::value(store::now()),
+            )
+            .filter(conversation_participant::Column::ConversationId.eq(conversation_id))
+            .filter(conversation_participant::Column::ProfileId.eq(profile_id))
+            .filter(conversation_participant::Column::Status.eq(conversation_participant::PENDING))
+            .exec(&self.db)
+            .await?;
+        if answered.rows_affected == 0 {
+            return Err(AgentError::NotFound);
+        }
+        let row = conversation::Entity::find_by_id(conversation_id)
+            .one(&self.db)
+            .await?
+            .ok_or(AgentError::NotFound)?;
+        Ok(self.view(row).await?)
+    }
+
+    /// The invitations a profile has not answered yet, the last first.
+    pub async fn pending_invitations(&self, profile_id: &str) -> Result<Vec<PendingInvitation>, DbErr> {
+        let rows = conversation_participant::Entity::find()
+            .filter(conversation_participant::Column::ProfileId.eq(profile_id))
+            .filter(conversation_participant::Column::Status.eq(conversation_participant::PENDING))
+            .order_by_desc(conversation_participant::Column::CreatedAt)
+            .all(&self.db)
+            .await?;
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        let names = self.names().await?;
+        let conversations: HashMap<String, conversation::Model> = conversation::Entity::find()
+            .filter(conversation::Column::Id.is_in(rows.iter().map(|row| row.conversation_id.clone())))
+            .all(&self.db)
+            .await?
+            .into_iter()
+            .map(|row| (row.id.clone(), row))
+            .collect();
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| {
+                let conversation = conversations.get(&row.conversation_id)?;
+                Some(PendingInvitation {
+                    conversation_id: row.conversation_id,
+                    title: conversation.title.clone(),
+                    invited_by: person(&names, &conversation.profile_id),
+                    invited_at: row.created_at.and_utc(),
+                })
+            })
+            .collect())
     }
 
     /// The profiles a message invites: only the person who opened the conversation
@@ -966,12 +1116,14 @@ impl Agent {
                 "only the person who opened the conversation invites".into(),
             ));
         }
+        // Everyone invited before, whatever their answer: a refusal is not asked again.
         let already: HashSet<String> = self
-            .invited(vec![row.id.clone()])
+            .invitations(vec![row.id.clone()])
             .await?
             .remove(&row.id)
             .unwrap_or_default()
             .into_iter()
+            .map(|invited| invited.profile_id)
             .collect();
         let mut new = Vec::new();
         for id in mentions {
@@ -1121,6 +1273,7 @@ impl Agent {
             .column(conversation_participant::Column::ConversationId)
             .from(conversation_participant::Entity)
             .and_where(conversation_participant::Column::ProfileId.eq(profile_id))
+            .and_where(conversation_participant::Column::Status.eq(conversation_participant::ACCEPTED))
             .to_owned();
         let pages = conversation::Entity::find()
             .filter(
@@ -1137,14 +1290,14 @@ impl Agent {
         let ids: Vec<String> = rows.iter().map(|row| row.id.clone()).collect();
         let mut summaries = self.proposals_summaries(ids.clone()).await?;
         let names = self.names().await?;
-        let mut invited = self.invited(ids).await?;
+        let mut invitations = self.invitations(ids).await?;
         Ok((
             rows.into_iter()
                 .map(|row| ConversationSummary {
                     proposals: summaries.remove(&row.id).unwrap_or_default(),
                     conversation: {
-                        let invited = invited.remove(&row.id).unwrap_or_default();
-                        conversation_view(row, &names, &invited)
+                        let invitations = invitations.remove(&row.id).unwrap_or_default();
+                        conversation_view(row, &names, &invitations)
                     },
                 })
                 .collect(),
@@ -1198,8 +1351,8 @@ impl Agent {
     pub async fn get(&self, profile_id: &str, id: &str) -> Result<ConversationDetail, AgentError> {
         let row = self.reachable(profile_id, id).await?;
         let names = self.names().await?;
-        let invited = self
-            .invited(vec![row.id.clone()])
+        let invitations = self
+            .invitations(vec![row.id.clone()])
             .await?
             .remove(&row.id)
             .unwrap_or_default();
@@ -1214,7 +1367,7 @@ impl Agent {
         let message_ids: Vec<String> = messages.iter().map(|message| message.id.clone()).collect();
         let mut proposals = self.proposals.of_messages(&message_ids).await?;
         Ok(ConversationDetail {
-            conversation: conversation_view(row, &names, &invited),
+            conversation: conversation_view(row, &names, &invitations),
             messages: messages
                 .into_iter()
                 .map(|message| Message {
@@ -1408,6 +1561,15 @@ impl Agent {
         mentions: &[String],
     ) -> Result<mpsc::UnboundedReceiver<TurnEvent>, AgentError> {
         let row = self.reachable(&profile.id, id).await?;
+        if row.profile_id != profile.id {
+            let pending = conversation_participant::Entity::find_by_id((row.id.clone(), profile.id.clone()))
+                .one(&self.db)
+                .await?
+                .is_some_and(|invited| invited.status == conversation_participant::PENDING);
+            if pending {
+                return Err(AgentError::InvitationPending);
+            }
+        }
         let newly_invited = self.newly_invited(&row, profile, mentions).await?;
         let review = if row.kind == KIND_REVIEW {
             Some(self.review_turn(&row, text.is_none()).await?)
@@ -1630,6 +1792,8 @@ impl Agent {
                 conversation_id: Set(row.id.clone()),
                 profile_id: Set(profile_id.clone()),
                 created_at: Set(now),
+                status: Set(conversation_participant::PENDING.to_owned()),
+                answered_at: Set(None),
             }
             .insert(&self.db)
             .await?;
