@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use super::extract::CurrentDevice;
+use super::extract::CurrentProfile;
 use crate::{
     app::AppState,
     config::RagConfig,
@@ -68,7 +68,9 @@ pub struct ServerOption {
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Limits {
+    /// For each profile.
     pub daily_message_limit: u32,
+    /// Sent today by the profile of the request.
     pub messages_today: u32,
 }
 
@@ -94,7 +96,7 @@ pub struct StatusQuery {
 )]
 pub async fn server_status(
     State(state): State<AppState>,
-    _device: CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
     Query(query): Query<StatusQuery>,
 ) -> ApiResult<Json<ServerStatus>> {
     let refresh = query.refresh.unwrap_or(false);
@@ -134,7 +136,7 @@ pub async fn server_status(
         options: vec![rag_option(&state)],
         limits: Limits {
             daily_message_limit: general.daily_message_limit,
-            messages_today: state.agent.messages_today().await?,
+            messages_today: state.agent.messages_today(&profile.id).await?,
         },
     }))
 }

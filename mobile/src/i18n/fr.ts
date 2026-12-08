@@ -676,7 +676,7 @@ export const fr = {
     languageHint: "Langue de l'application et des réponses de l'assistant.",
     french: 'Français',
     english: 'English',
-    dailyLimit: 'Messages par jour',
+    dailyLimit: 'Messages par jour et par profil',
     dailyLimitHint: "Au-delà, l'assistant attend le lendemain.",
     retention: 'Conservation des discussions (jours)',
     retentionHint: 'Une discussion sans activité est effacée après ce délai. 0 : jamais effacée.',

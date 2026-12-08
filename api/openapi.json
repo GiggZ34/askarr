@@ -4003,7 +4003,7 @@
           "dailyMessageLimit": {
             "type": "integer",
             "format": "int32",
-            "description": "Messages per day for the whole installation.",
+            "description": "Messages per day for each profile.",
             "default": 50,
             "maximum": 10000,
             "minimum": 1
@@ -4424,11 +4424,13 @@
           "dailyMessageLimit": {
             "type": "integer",
             "format": "int32",
+            "description": "For each profile.",
             "minimum": 0
           },
           "messagesToday": {
             "type": "integer",
             "format": "int32",
+            "description": "Sent today by the profile of the request.",
             "minimum": 0
           }
         }

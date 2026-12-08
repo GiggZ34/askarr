@@ -1173,7 +1173,7 @@ export interface components {
             conversationRetentionDays: number;
             /**
              * Format: int32
-             * @description Messages per day for the whole installation.
+             * @description Messages per day for each profile.
              * @default 50
              */
             dailyMessageLimit: number;
@@ -1349,9 +1349,15 @@ export interface components {
          */
         LibraryStep: "searching" | "waiting" | "queued" | "downloading" | "stalled" | "paused" | "importing" | "blocked";
         Limits: {
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description For each profile.
+             */
             dailyMessageLimit: number;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description Sent today by the profile of the request.
+             */
             messagesToday: number;
         };
         /** @description The code the provider's site showed at the end of the sign-in. */
