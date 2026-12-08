@@ -4,9 +4,14 @@
 
 mod common;
 
-use askarr::devfakes;
+use std::sync::Arc;
+
+use askarr::{
+    agent::fake::{FakeBackend, Scenario, Step},
+    devfakes,
+};
 use axum::http::{Method, StatusCode};
-use common::TestApp;
+use common::{Response, TestApp};
 use serde_json::{Value, json};
 
 const LIST: &str = "/api/v1/me/watchlist";
@@ -94,5 +99,49 @@ async fn a_profile_keeps_titles_to_watch() {
     assert_eq!(
         app.call(Method::GET, LIST, None, None).await.status,
         StatusCode::UNAUTHORIZED
+    );
+}
+
+/// The text of the answer a turn streamed.
+fn answer(turn: &Response) -> String {
+    assert_eq!(turn.status, StatusCode::OK, "{}", turn.text);
+    turn.text
+        .split("\n\n")
+        .filter(|block| block.contains("event: text.delta"))
+        .filter_map(|block| block.lines().find_map(|line| line.strip_prefix("data: ")))
+        .map(|data| {
+            serde_json::from_str::<Value>(data).expect("event data")["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn the_agent_knows_what_the_server_cannot_add() {
+    let (app, owner) = ready().await;
+    app.state.agent.register(Arc::new(FakeBackend::playing(
+        app.state.tools.clone(),
+        Scenario {
+            steps: vec![Step::EchoMessage],
+        },
+    )));
+    let created = app.post("/api/v1/conversations", &owner, json!({})).await;
+    let talk = created.body["id"].as_str().expect("id").to_owned();
+    let path = format!("/api/v1/conversations/{talk}/messages");
+
+    // Radarr and Sonarr set: nothing is said.
+    let both = app.post(&path, &owner, json!({ "text": "Un film" })).await;
+    assert!(!answer(&both).contains("This server has no"), "{}", both.text);
+
+    let cleared = app
+        .patch("/api/v1/settings/radarr", &owner, json!({ "url": "" }))
+        .await;
+    assert_eq!(cleared.status, StatusCode::OK, "{}", cleared.text);
+    let told = answer(&app.post(&path, &owner, json!({ "text": "Un film" })).await);
+    assert!(
+        told.contains("[This server has no Radarr: films cannot be added to it."),
+        "{told}"
     );
 }
