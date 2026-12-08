@@ -93,6 +93,120 @@ pub struct TitleInfo {
     pub tmdb_rating: Option<f64>,
     pub poster_url: Option<String>,
     pub overview: Option<String>,
+    /// A title still to come: when, and where, it comes out. Absent once it is out.
+    #[serde(default)]
+    pub upcoming: Option<Upcoming>,
+}
+
+/// Where a title still to come comes out first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReleaseKind {
+    /// In the cinemas of the country of the settings.
+    Cinema,
+    /// On a streaming platform or a channel, named when it is known.
+    Platform,
+    /// Somewhere TMDB does not say.
+    Release,
+}
+
+/// When a title still to come comes out, as the app says it: "In cinemas on 16 December",
+/// "On Netflix on 14 January", "Season 3 on Apple TV+ on 9 January".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Upcoming {
+    pub date: NaiveDate,
+    pub kind: ReleaseKind,
+    pub platform: Option<String>,
+    /// Series: the season that starts then. Absent for a series that starts.
+    pub season: Option<i32>,
+}
+
+/// The title still to come, from the date of a list: where is not known there.
+fn upcoming_on(date: Option<&str>, today: NaiveDate) -> Option<Upcoming> {
+    let date = NaiveDate::parse_from_str(date?, "%Y-%m-%d").ok()?;
+    (date > today).then_some(Upcoming {
+        date,
+        kind: ReleaseKind::Release,
+        platform: None,
+        season: None,
+    })
+}
+
+/// The first release of a film still to come in a country: in its cinemas, or else on
+/// a platform. None once it is out there.
+fn film_release(dates: &tmdb::ReleaseDates, region: &str, today: NaiveDate) -> Option<Upcoming> {
+    const CINEMA: [i32; 2] = [2, 3];
+    const DIGITAL: i32 = 4;
+    let releases = &dates
+        .results
+        .iter()
+        .find(|country| country.iso_3166_1 == region)?
+        .release_dates;
+    let day = |release: &tmdb::ReleaseDate| {
+        NaiveDate::parse_from_str(release.release_date.get(..10)?, "%Y-%m-%d").ok()
+    };
+    // Already out, in cinemas or on a platform: nothing to wait for.
+    if releases
+        .iter()
+        .filter(|release| CINEMA.contains(&release.kind) || release.kind == DIGITAL)
+        .filter_map(day)
+        .any(|date| date <= today)
+    {
+        return None;
+    }
+    let first = |kinds: &[i32]| {
+        releases
+            .iter()
+            .filter(|release| kinds.contains(&release.kind))
+            .filter_map(|release| Some((day(release)?, release)))
+            .min_by_key(|(date, _)| *date)
+    };
+    if let Some((date, _)) = first(&CINEMA) {
+        return Some(Upcoming {
+            date,
+            kind: ReleaseKind::Cinema,
+            platform: None,
+            season: None,
+        });
+    }
+    let (date, release) = first(&[DIGITAL])?;
+    Some(Upcoming {
+        date,
+        kind: ReleaseKind::Platform,
+        platform: release.note.clone().filter(|note| !note.trim().is_empty()),
+        season: None,
+    })
+}
+
+/// A series that starts, or the next season of one, and where it airs.
+fn series_release(details: &tmdb::Details, today: NaiveDate) -> Option<Upcoming> {
+    let network = details.networks.first().map(|network| network.name.clone());
+    let kind = if network.is_some() {
+        ReleaseKind::Platform
+    } else {
+        ReleaseKind::Release
+    };
+    let parse = |date: Option<&str>| NaiveDate::parse_from_str(date?, "%Y-%m-%d").ok();
+    if let Some(first) = parse(details.first_air_date.as_deref())
+        && first > today
+    {
+        return Some(Upcoming {
+            date: first,
+            kind,
+            platform: network,
+            season: None,
+        });
+    }
+    let next = details.next_episode_to_air.as_ref()?;
+    let date = parse(next.air_date.as_deref())?;
+    // A season under way is not to come: only its first episode starts one.
+    (next.episode_number == 1 && date >= today).then_some(Upcoming {
+        date,
+        kind,
+        platform: network,
+        season: Some(next.season_number),
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -155,8 +269,13 @@ pub struct Criteria {
     pub anime_only: bool,
     /// Films only.
     pub max_runtime_minutes: Option<i32>,
+    /// Titles still to come only: out in the coming months.
+    pub upcoming: bool,
     pub sort: Sort,
 }
+
+/// How far ahead titles still to come are looked for.
+const UPCOMING_DAYS: i64 = 270;
 
 /// A ready-made list of titles, to browse without searching.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -279,6 +398,12 @@ impl Catalog {
             max_runtime_minutes: criteria
                 .max_runtime_minutes
                 .filter(|_| media_type == MediaType::Movie),
+            released_from: criteria
+                .upcoming
+                .then(|| chrono::Utc::now().date_naive() + Duration::days(1)),
+            released_to: criteria
+                .upcoming
+                .then(|| chrono::Utc::now().date_naive() + Duration::days(UPCOMING_DAYS)),
             sort: criteria.sort,
         };
         let key = format!("discover|{}|{language}|{page}|{query:?}", media_type.as_str());
@@ -362,13 +487,20 @@ impl Catalog {
 
     pub async fn details(&self, media_type: MediaType, tmdb_id: i32) -> Result<TitleDetails, CatalogError> {
         let (client, language) = self.client().await?;
-        // `v2`: the details kept before the trailer and the pictures are not read again.
-        let key = format!("details|v2|{}|{tmdb_id}|{language}", media_type.as_str());
-        self.cached(&key, Duration::hours(DETAILS_TTL_HOURS), || async {
-            let details = client.details(media_type, tmdb_id, &language).await?;
-            title_details(media_type, details, &language).ok_or(CatalogError::NotFound)
-        })
-        .await
+        let region = self.settings.load::<TmdbSettings>().await?.region;
+        // `v3`: the details kept before the dates of the titles still to come are not
+        // read again.
+        let key = format!("details|v3|{}|{tmdb_id}|{language}|{region}", media_type.as_str());
+        let today = chrono::Utc::now().date_naive();
+        let mut details = self
+            .cached(&key, Duration::hours(DETAILS_TTL_HOURS), || async {
+                let details = client.details(media_type, tmdb_id, &language).await?;
+                title_details(media_type, details, &language, &region, today).ok_or(CatalogError::NotFound)
+            })
+            .await?;
+        // Kept for a day: a date passed since is no longer to come.
+        details.info.upcoming = details.info.upcoming.filter(|upcoming| upcoming.date >= today);
+        Ok(details)
     }
 
     /// The TMDB id of a series from its TVDB id, or from its IMDb id when TMDB does not
@@ -543,6 +675,10 @@ impl Catalog {
             tmdb_rating: Set(info.tmdb_rating),
             poster_path: Set(details.poster_path.clone()),
             overview: Set(info.overview.clone()),
+            upcoming: Set(info
+                .upcoming
+                .as_ref()
+                .and_then(|upcoming| serde_json::to_string(upcoming).ok())),
             fetched_at: Set(store::now()),
         })
         .on_conflict(
@@ -562,6 +698,7 @@ impl Catalog {
                     title::Column::TmdbRating,
                     title::Column::PosterPath,
                     title::Column::Overview,
+                    title::Column::Upcoming,
                     title::Column::FetchedAt,
                 ])
                 .to_owned(),
@@ -593,6 +730,11 @@ pub fn stored_title(row: &title::Model) -> Option<TitleInfo> {
         tmdb_rating: row.tmdb_rating,
         poster_url: poster_url(row.poster_path.as_deref()),
         overview: row.overview.clone(),
+        upcoming: row
+            .upcoming
+            .as_deref()
+            .and_then(|json| serde_json::from_str::<Upcoming>(json).ok())
+            .filter(|upcoming| upcoming.date >= chrono::Utc::now().date_naive()),
     })
 }
 
@@ -751,10 +893,30 @@ fn search_item(
         tmdb_rating: rating(result.vote_average),
         poster_url: poster_url(result.poster_path.as_deref()),
         overview: non_empty(result.overview),
+        upcoming: upcoming_on(date.as_deref(), chrono::Utc::now().date_naive()),
     })
 }
 
-fn title_details(media_type: MediaType, details: tmdb::Details, language: &str) -> Option<TitleDetails> {
+fn title_details(
+    media_type: MediaType,
+    details: tmdb::Details,
+    language: &str,
+    region: &str,
+    today: NaiveDate,
+) -> Option<TitleDetails> {
+    let upcoming = match media_type {
+        MediaType::Movie => film_release(&details.release_dates, region, today).or_else(|| {
+            // Without dates for the country: the first release, wherever it is.
+            upcoming_on(details.release_date.as_deref(), today).filter(|_| {
+                !details
+                    .release_dates
+                    .results
+                    .iter()
+                    .any(|c| c.iso_3166_1 == region)
+            })
+        }),
+        MediaType::Tv => series_release(&details, today),
+    };
     let (title, original_title, date) = match media_type {
         MediaType::Movie => (details.title, details.original_title, details.release_date),
         MediaType::Tv => (details.name, details.original_name, details.first_air_date),
@@ -811,6 +973,7 @@ fn title_details(media_type: MediaType, details: tmdb::Details, language: &str) 
             tmdb_rating: rating(details.vote_average),
             poster_url: poster_url(details.poster_path.as_deref()),
             overview: non_empty(details.overview),
+            upcoming,
         },
         tvdb_id: details.external_ids.tvdb_id.filter(|id| *id > 0),
         imdb_id: non_empty(details.external_ids.imdb_id.or(details.imdb_id)),
@@ -846,6 +1009,68 @@ fn title_details(media_type: MediaType, details: tmdb::Details, language: &str) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn day(text: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap()
+    }
+
+    fn dates(value: serde_json::Value) -> tmdb::ReleaseDates {
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn a_film_to_come_comes_to_the_cinemas_or_else_to_a_platform() {
+        let today = day("2026-12-08");
+        let cinema = dates(serde_json::json!({ "results": [
+            { "iso_3166_1": "US", "release_dates": [{ "release_date": "2026-12-12T00:00:00.000Z", "type": 3 }] },
+            { "iso_3166_1": "FR", "release_dates": [
+                { "release_date": "2027-04-10T00:00:00.000Z", "type": 4, "note": "Canal+" },
+                { "release_date": "2026-12-16T00:00:00.000Z", "type": 3, "note": "" },
+            ] },
+        ] }));
+        let found = film_release(&cinema, "FR", today).unwrap();
+        assert_eq!((found.date, found.kind), (day("2026-12-16"), ReleaseKind::Cinema));
+
+        let streamed = dates(serde_json::json!({ "results": [
+            { "iso_3166_1": "FR", "release_dates": [{ "release_date": "2027-01-14T00:00:00.000Z", "type": 4, "note": "Netflix" }] },
+        ] }));
+        let found = film_release(&streamed, "FR", today).unwrap();
+        assert_eq!(found.kind, ReleaseKind::Platform);
+        assert_eq!(found.platform.as_deref(), Some("Netflix"));
+
+        // In cinemas already: nothing to wait for, even if a platform comes later.
+        let out = dates(serde_json::json!({ "results": [
+            { "iso_3166_1": "FR", "release_dates": [
+                { "release_date": "2026-11-20T00:00:00.000Z", "type": 3 },
+                { "release_date": "2027-03-01T00:00:00.000Z", "type": 4, "note": "Netflix" },
+            ] },
+        ] }));
+        assert_eq!(film_release(&out, "FR", today), None);
+        assert_eq!(film_release(&cinema, "BE", today), None);
+    }
+
+    #[test]
+    fn a_series_to_come_starts_or_starts_a_season() {
+        let today = day("2026-12-08");
+        let mut details: tmdb::Details = serde_json::from_value(serde_json::json!({
+            "id": 1,
+            "name": "Severance",
+            "first_air_date": "2022-02-18",
+            "networks": [{ "name": "Apple TV+" }],
+            "next_episode_to_air": { "air_date": "2027-01-09", "season_number": 3, "episode_number": 1 },
+        }))
+        .unwrap();
+        let found = series_release(&details, today).unwrap();
+        assert_eq!(found.season, Some(3));
+        assert_eq!(found.platform.as_deref(), Some("Apple TV+"));
+        // An episode in the middle of a season: nothing starts.
+        details.next_episode_to_air.as_mut().unwrap().episode_number = 4;
+        assert_eq!(series_release(&details, today), None);
+        // A series not started yet.
+        details.first_air_date = Some("2027-02-01".into());
+        let found = series_release(&details, today).unwrap();
+        assert_eq!((found.date, found.season), (day("2027-02-01"), None));
+    }
 
     fn countries(codes: &[&str]) -> Vec<String> {
         codes.iter().map(|c| (*c).to_owned()).collect()
@@ -962,7 +1187,14 @@ mod tests {
             ] }
         }))
         .unwrap();
-        let details = title_details(MediaType::Movie, raw, "fr-FR").unwrap();
+        let details = title_details(
+            MediaType::Movie,
+            raw,
+            "fr-FR",
+            "FR",
+            NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+        )
+        .unwrap();
         assert_eq!(
             details.backdrop_url.as_deref(),
             Some("https://image.tmdb.org/t/p/w1280/main.jpg")
@@ -995,7 +1227,14 @@ mod tests {
             "id": 1, "name": "Série", "first_air_date": "not a date", "origin_country": ["KR"]
         }))
         .unwrap();
-        let details = title_details(MediaType::Tv, raw, "fr-FR").unwrap();
+        let details = title_details(
+            MediaType::Tv,
+            raw,
+            "fr-FR",
+            "FR",
+            NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+        )
+        .unwrap();
         assert_eq!(details.countries, ["KR"]);
         assert_eq!(details.release_date, None);
         assert!(details.images.is_empty());

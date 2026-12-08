@@ -193,6 +193,51 @@ pub struct Details {
     /// Series. Empty for most anime: their direction is in the crew.
     #[serde(default)]
     pub created_by: Vec<Person>,
+    /// Films: their dates by country and kind of release.
+    #[serde(default)]
+    pub release_dates: ReleaseDates,
+    /// Series: the next episode to air, when one is announced.
+    pub next_episode_to_air: Option<NextEpisode>,
+    /// Series: the channels or platforms that broadcast them.
+    #[serde(default)]
+    pub networks: Vec<Network>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ReleaseDates {
+    #[serde(default)]
+    pub results: Vec<CountryReleases>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CountryReleases {
+    pub iso_3166_1: String,
+    #[serde(default)]
+    pub release_dates: Vec<ReleaseDate>,
+}
+
+/// TMDB's kinds of release: 1 premiere, 2 limited cinema, 3 cinema, 4 digital,
+/// 5 physical, 6 television.
+#[derive(Debug, Deserialize)]
+pub struct ReleaseDate {
+    /// Such as `2026-12-16T00:00:00.000Z`.
+    pub release_date: String,
+    #[serde(rename = "type")]
+    pub kind: i32,
+    /// Often the platform of a digital release, such as `Netflix`.
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct NextEpisode {
+    pub air_date: Option<String>,
+    pub season_number: i32,
+    pub episode_number: i32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Network {
+    pub name: String,
 }
 
 /// The sites whose ids TMDB can look a title up by.
@@ -244,6 +289,11 @@ pub struct DiscoverQuery {
     pub origin_country: Option<String>,
     /// Films only.
     pub max_runtime_minutes: Option<i32>,
+    /// Released, or first aired, from this day: for titles still to come. Takes the
+    /// place of `year_from`.
+    pub released_from: Option<chrono::NaiveDate>,
+    /// And up to this day, in place of `year_to`.
+    pub released_to: Option<chrono::NaiveDate>,
     pub sort: Sort,
 }
 
@@ -379,11 +429,16 @@ impl TmdbClient {
         } else {
             format!("{short},en")
         };
+        // Films: their release dates too, to say when one still to come comes out.
+        let appended = match media_type {
+            MediaType::Movie => "external_ids,credits,videos,images,release_dates",
+            MediaType::Tv => "external_ids,credits,videos,images",
+        };
         self.read(
             &path,
             &[
                 ("language", language),
-                ("append_to_response", "external_ids,credits,videos,images"),
+                ("append_to_response", appended),
                 // Pictures without a title or a slogan written on them.
                 ("include_image_language", "null"),
                 ("include_video_language", &video_languages),
@@ -423,11 +478,15 @@ impl TmdbClient {
             let ids: Vec<String> = query.genre_ids.iter().map(i32::to_string).collect();
             params.push(("with_genres".into(), ids.join(",")));
         }
-        if let Some(year) = query.year_from {
-            params.push((format!("{date}.gte"), format!("{year}-01-01")));
+        match (query.released_from, query.year_from) {
+            (Some(day), _) => params.push((format!("{date}.gte"), day.to_string())),
+            (None, Some(year)) => params.push((format!("{date}.gte"), format!("{year}-01-01"))),
+            (None, None) => {}
         }
-        if let Some(year) = query.year_to {
-            params.push((format!("{date}.lte"), format!("{year}-12-31")));
+        match (query.released_to, query.year_to) {
+            (Some(day), _) => params.push((format!("{date}.lte"), day.to_string())),
+            (None, Some(year)) => params.push((format!("{date}.lte"), format!("{year}-12-31"))),
+            (None, None) => {}
         }
         if let Some(country) = &query.origin_country {
             params.push(("with_origin_country".into(), country.clone()));

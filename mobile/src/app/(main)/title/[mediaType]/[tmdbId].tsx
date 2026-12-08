@@ -18,6 +18,7 @@ import { type MediaType, serviceFor, titleChips, watchedText } from '@/features/
 import { Poster } from '@/features/titles/poster';
 import { TitleChips, TmdbRating } from '@/features/titles/title-head';
 import { TitleHero } from '@/features/titles/title-hero';
+import { UpcomingLine } from '@/features/titles/upcoming-line';
 import { canAdd } from '@/features/watchlist/kept';
 import { WatchButton } from '@/features/watchlist/watch-button';
 import { currentLanguage } from '@/i18n';
@@ -161,16 +162,20 @@ export default function TitleScreen() {
 
           <View style={styles.state}>
             {data.tmdbRating == null ? null : <TmdbRating rating={data.tmdbRating} language={language} />}
-            {addable ? <LibraryBadge state={data.library} /> : null}
+            {addable ? <LibraryBadge state={data.library} upcoming={data.upcoming} /> : null}
             {watched ? <Text style={[styles.watched, { color: colors.muted }]}>{watched}</Text> : null}
           </View>
+
+          {data.upcoming ? <UpcomingLine upcoming={data.upcoming} large /> : null}
 
           <View style={styles.actions}>
             {addable ? null : <WatchButton mediaType={mediaType} tmdbId={tmdbId} title={data.title} />}
             {status === 'absent' && addable ? (
               <ButtonRow>
                 <Button
-                  title={t('library.addTo', { service: t(`services.${serviceFor(mediaType)}`) })}
+                  title={t(data.upcoming ? 'upcoming.preorderIn' : 'library.addTo', {
+                    service: t(`services.${serviceFor(mediaType)}`),
+                  })}
                   onPress={() => setConfirming(true)}
                 />
               </ButtonRow>

@@ -8,6 +8,7 @@ import { fonts, radius, spacing, useColors } from '@/theme';
 
 import { listed, speed, type StepLook, stepLook, timeLeft } from './download-step';
 import { serviceFor, type Title } from './media';
+import { type Upcoming, isPreordered, upcomingText } from './upcoming';
 
 type LibraryState = Schemas['LibraryState'];
 
@@ -101,9 +102,18 @@ function useDownloadFacts(progress: LibraryState['progress']): string | null {
 }
 
 /** State of a title on one line, for a card or a row. Nothing for a title that is absent. */
-export function LibraryBadge({ state }: { state: LibraryState }) {
+export function LibraryBadge({ state, upcoming }: { state: LibraryState; upcoming?: Upcoming | null }) {
   const { t } = useTranslation();
   const colors = useColors();
+  // Added before it is out: nothing is searched for yet.
+  if (isPreordered(state, upcoming)) {
+    return (
+      <View style={styles.badge}>
+        <View style={[styles.ring, { borderColor: colors.accentText }]} />
+        <Text style={[styles.badgeText, { color: colors.accentText }]}>{t('upcoming.preordered')}</Text>
+      </View>
+    );
+  }
   switch (state.status) {
     case 'absent':
       return null;
@@ -157,6 +167,18 @@ export function LibraryCard({
       : null;
 
   let content;
+  // Added before it is out: when it comes out says more than the search.
+  if (isPreordered(title.library, title.upcoming)) {
+    return (
+      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <View style={styles.badge}>
+          <View style={[styles.ring, styles.large, { borderColor: colors.accentText }]} />
+          <Text style={[styles.status, { color: colors.accentText }]}>{t('upcoming.preordered')}</Text>
+        </View>
+        {title.upcoming ? detail(upcomingText(t, title.upcoming, currentLanguage())) : null}
+      </View>
+    );
+  }
   switch (status) {
     case 'absent':
       content = (

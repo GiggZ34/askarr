@@ -457,9 +457,36 @@ pub(super) const CATALOGUE: &[FakeTitle] = &[
     },
 ];
 
+/// Titles still to come: only a discovery of what comes out soon lists them.
+pub(super) const UPCOMING: &[FakeTitle] = &[FakeTitle {
+    media_type: MediaType::Movie,
+    tmdb_id: 990_001,
+    tvdb_id: 0,
+    title: "Le Dernier Hiver",
+    original_title: "The Last Winter",
+    original_language: "en",
+    origin_country: "US",
+    year: 2030,
+    genre_ids: &[53, 18],
+    runtime: 124,
+    seasons: 0,
+    episodes: 0,
+    rating: 0.0,
+    overview: "Un village isolé par la neige attend un printemps qui ne vient pas.",
+    director: "Camille Martin",
+    cast: &[],
+    poster: "",
+    backdrop: "",
+    stills: &[],
+    tagline: "",
+    votes: 0,
+    trailer: ("last-winter", "Bande-annonce", "fr"),
+}];
+
 pub(super) fn find(media_type: MediaType, tmdb_id: i32) -> Option<&'static FakeTitle> {
     CATALOGUE
         .iter()
+        .chain(UPCOMING)
         .find(|t| t.media_type == media_type && t.tmdb_id == tmdb_id)
 }
 
@@ -566,6 +593,11 @@ impl FakeTitle {
         ] });
         match self.media_type {
             MediaType::Movie => {
+                // In French cinemas on 16 December of its year.
+                details["release_dates"] = json!({ "results": [{
+                    "iso_3166_1": "FR",
+                    "release_dates": [{ "release_date": format!("{}-12-16T00:00:00.000Z", self.year), "type": 3, "note": "" }],
+                }] });
                 details["runtime"] = json!(self.runtime);
                 details["imdb_id"] = json!(self.imdb_id());
                 details["external_ids"] = json!({ "imdb_id": self.imdb_id() });

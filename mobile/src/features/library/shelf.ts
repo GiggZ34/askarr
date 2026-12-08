@@ -24,6 +24,8 @@ export type ShelfItem = {
   rating: number | null;
   /** Absent: not watched yet. */
   watchStatus: Schemas['WatchStatus'] | null;
+  /** Still to come: when and where it comes out. */
+  upcoming: Schemas['Upcoming'] | null;
 };
 
 function ofLibrary(entry: Schemas['LibraryEntry']): ShelfItem {
@@ -36,6 +38,7 @@ function ofLibrary(entry: Schemas['LibraryEntry']): ShelfItem {
     library: entry.library,
     rating: entry.fiche?.rating ?? null,
     watchStatus: entry.fiche?.watchStatus ?? null,
+    upcoming: entry.upcoming ?? null,
   };
 }
 
@@ -49,6 +52,7 @@ function ofFiche(fiche: Schemas['Fiche']): ShelfItem {
     library: null,
     rating: fiche.rating ?? null,
     watchStatus: fiche.watchStatus,
+    upcoming: fiche.title.upcoming ?? null,
   };
 }
 

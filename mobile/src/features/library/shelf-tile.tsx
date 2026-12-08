@@ -3,6 +3,8 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon, ratingIcon } from '@/components/icons';
 import { useStepLine, useToneColor } from '@/features/titles/library-state';
+import { isPreordered, shortDay } from '@/features/titles/upcoming';
+import { currentLanguage } from '@/i18n';
 import { fonts, radius, useColors } from '@/theme';
 
 import type { ShelfItem } from './shelf';
@@ -27,7 +29,15 @@ export function ShelfTile({ item, width, onOpen }: { item: ShelfItem; width: num
   const stepColor = useToneColor(step?.look.tone ?? 'accent');
 
   let line;
-  if (step) {
+  // Added before it is out: when it comes out, not the search.
+  if (isPreordered(item.library, item.upcoming) && item.upcoming) {
+    line = (
+      <Text numberOfLines={1} style={[styles.line, { color: colors.accentText }]}>
+        {t('upcoming.preordered')}
+        <Text style={{ color: colors.muted }}> · {shortDay(item.upcoming.date, currentLanguage())}</Text>
+      </Text>
+    );
+  } else if (step) {
     line = (
       <Text numberOfLines={1} style={[styles.line, { color: stepColor }]}>
         {step.text}

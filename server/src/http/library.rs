@@ -132,6 +132,7 @@ fn bare(title: &OwnedTitle) -> TitleInfo {
         tmdb_rating: None,
         poster_url: None,
         overview: None,
+        upcoming: None,
     }
 }
 

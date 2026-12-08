@@ -140,7 +140,7 @@ function Sheet({ title, proposalId, onClose }: { title: Title; proposalId?: stri
       <View style={styles.actions}>
         <ButtonRow>
           <Button
-            title={t(force ? 'add.anyway' : 'library.add')}
+            title={t(force ? 'add.anyway' : title?.upcoming ? 'upcoming.preorder' : 'library.add')}
             variant={force ? 'secondary' : 'primary'}
             loading={add.isPending}
             onPress={submit}

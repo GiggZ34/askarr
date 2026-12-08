@@ -8,6 +8,7 @@ import { OnPlatform } from '@/features/streaming/on-platform';
 import { LibraryBadge } from '@/features/titles/library-state';
 import { titleMeta } from '@/features/titles/media';
 import { Poster } from '@/features/titles/poster';
+import { UpcomingLine } from '@/features/titles/upcoming-line';
 import { canAdd } from '@/features/watchlist/kept';
 import { WatchButton } from '@/features/watchlist/watch-button';
 import { currentLanguage } from '@/i18n';
@@ -45,6 +46,7 @@ export function ProposalCard({
             {title.title}
           </Text>
           <Text style={[styles.meta, { color: colors.muted }]}>{titleMeta(t, title)}</Text>
+          {title.upcoming ? <UpcomingLine upcoming={title.upcoming} /> : null}
           <OnPlatform mediaType={title.mediaType} tmdbId={title.tmdbId} />
           <View style={styles.footer}>
             {rating === null ? (
@@ -82,7 +84,7 @@ function ProposalAction({ proposal, onAdd }: { proposal: Proposal; onAdd: () => 
   if (!canAdd(settings.data, title.mediaType)) {
     return <WatchButton mediaType={title.mediaType} tmdbId={title.tmdbId} title={title.title} compact />;
   }
-  if (title.library.status !== 'absent') return <LibraryBadge state={title.library} />;
+  if (title.library.status !== 'absent') return <LibraryBadge state={title.library} upcoming={title.upcoming} />;
   if (status === 'adding') return <ActivityIndicator color={colors.muted} />;
   if (status === 'proposed' || status === 'failed') {
     return (
@@ -93,7 +95,7 @@ function ProposalAction({ proposal, onAdd }: { proposal: Proposal; onAdd: () => 
         style={({ pressed }) => [styles.add, { backgroundColor: colors.accent }, pressed && styles.pressed]}
       >
         <Text style={[styles.addText, { color: colors.onAccent }]}>
-          {status === 'failed' ? t('common.retry') : t('library.add')}
+          {status === 'failed' ? t('common.retry') : t(title.upcoming ? 'upcoming.preorder' : 'library.add')}
         </Text>
       </Pressable>
     );

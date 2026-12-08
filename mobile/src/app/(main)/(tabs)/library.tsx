@@ -8,6 +8,7 @@ import { useManualRefresh, useSettings } from '@/api/hooks';
 import { Icon } from '@/components/icons';
 import { Paragraph, Screen, Segmented, Title } from '@/components/ui';
 import { FilterChips } from '@/features/library/filter-chips';
+import { PreorderedSection, preordered } from '@/features/library/preordered';
 import { type ShelfFilter, useShelf } from '@/features/library/shelf';
 import { ShelfSection } from '@/features/library/shelf-section';
 import { useOpenTitle } from '@/features/titles/open-title';
@@ -68,6 +69,9 @@ export default function LibraryScreen() {
         <WatchlistView onOpen={open} />
       ) : (
         <>
+          {filter === 'all' ? (
+            <PreorderedSection items={preordered([...movies.items, ...series.items])} onOpen={open} />
+          ) : null}
           <FilterChips value={filter} onChange={setFilter} />
           {empty ? (
             <Paragraph>{t('shelf.empty')}</Paragraph>

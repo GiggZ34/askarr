@@ -1712,6 +1712,11 @@ export interface components {
             /** @description Reviews that can be found now. */
             indexed: number;
         };
+        /**
+         * @description Where a title still to come comes out first.
+         * @enum {string}
+         */
+        ReleaseKind: "cinema" | "platform" | "release";
         RenameBody: {
             name: string;
         };
@@ -2122,6 +2127,7 @@ export interface components {
              * @description Out of 10. Absent when nobody voted.
              */
             tmdbRating?: number | null;
+            upcoming?: components["schemas"]["Upcoming"] | null;
             /** Format: int32 */
             year?: number | null;
         };
@@ -2148,6 +2154,21 @@ export interface components {
             thumbnailUrl: string;
             /** @description Page of the video. */
             url: string;
+        };
+        /**
+         * @description When a title still to come comes out, as the app says it: "In cinemas on 16 December",
+         *     "On Netflix on 14 January", "Season 3 on Apple TV+ on 9 January".
+         */
+        Upcoming: {
+            /** Format: date */
+            date: string;
+            kind: components["schemas"]["ReleaseKind"];
+            platform?: string | null;
+            /**
+             * Format: int32
+             * @description Series: the season that starts then. Absent for a series that starts.
+             */
+            season?: number | null;
         };
         /** @description Where a person can watch a title. */
         WatchOptions: {

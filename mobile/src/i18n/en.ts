@@ -575,6 +575,16 @@ export const en: Translations = {
     all: 'All',
     empty: 'Nothing to watch yet. Keep a title from a proposal or its page.',
   },
+  upcoming: {
+    cinema: 'In cinemas on {{day}}',
+    platform: 'On {{platform}} on {{day}}',
+    release: 'Out on {{day}}',
+    season: 'Season {{season}} {{where}}',
+    preorder: 'Pre-order',
+    preorderIn: 'Pre-order in {{service}}',
+    preordered: 'Pre-ordered',
+    shelf: 'Pre-ordered · {{count}}',
+  },
   pairAgain: {
     title: 'Pair again?',
     body: 'This phone will forget this server. You will need a new pairing code.',

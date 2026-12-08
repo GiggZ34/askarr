@@ -152,6 +152,9 @@ pub mod title {
         pub poster_path: Option<String>,
         #[sea_orm(column_type = "Text", nullable)]
         pub overview: Option<String>,
+        /// A title still to come: when and where, as JSON. None once known to be out.
+        #[sea_orm(column_type = "Text", nullable)]
+        pub upcoming: Option<String>,
         pub fetched_at: DateTime,
     }
 
