@@ -201,6 +201,42 @@ pub struct Details {
     /// Series: the channels or platforms that broadcast them.
     #[serde(default)]
     pub networks: Vec<Network>,
+    /// Themes and moods, in English whatever the language.
+    #[serde(default)]
+    pub keywords: Keywords,
+}
+
+/// The keywords of a title: under `keywords` for a film, `results` for a series.
+#[derive(Debug, Default, Deserialize)]
+pub struct Keywords {
+    #[serde(default, alias = "results")]
+    pub keywords: Vec<Keyword>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Keyword {
+    pub name: String,
+}
+
+/// The reviews viewers wrote on TMDB, mostly in English.
+#[derive(Debug, Default, Deserialize)]
+pub struct Reviews {
+    #[serde(default)]
+    pub results: Vec<Review>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Review {
+    #[serde(default)]
+    pub content: String,
+    #[serde(default)]
+    pub author_details: ReviewAuthor,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ReviewAuthor {
+    /// Out of 10, when the viewer gave one.
+    pub rating: Option<f64>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -431,8 +467,8 @@ impl TmdbClient {
         };
         // Films: their release dates too, to say when one still to come comes out.
         let appended = match media_type {
-            MediaType::Movie => "external_ids,credits,videos,images,release_dates",
-            MediaType::Tv => "external_ids,credits,videos,images",
+            MediaType::Movie => "external_ids,credits,videos,images,release_dates,keywords",
+            MediaType::Tv => "external_ids,credits,videos,images,keywords",
         };
         self.read(
             &path,
@@ -445,6 +481,12 @@ impl TmdbClient {
             ],
         )
         .await
+    }
+
+    /// The first page of the reviews viewers wrote, in any language.
+    pub async fn reviews(&self, media_type: MediaType, id: i32) -> Result<Reviews, ConnectorError> {
+        let path = format!("/{}/{id}/reviews", media_type.as_str());
+        self.read(&path, &[("page", "1")]).await
     }
 
     /// Lists films or series by criteria, without text.

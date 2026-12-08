@@ -55,6 +55,11 @@ const MAX_RESULTS: usize = 20;
 const MAX_CHECKED: usize = 20;
 const OVERVIEW_CHARS: usize = 300;
 const CAST_GIVEN: usize = 5;
+/// Keywords of a title given to the model: its themes and moods.
+const KEYWORDS_GIVEN: usize = 15;
+/// Reviews of other viewers given with a title, and how much of each.
+const VIEWER_REVIEWS_GIVEN: usize = 3;
+const VIEWER_REVIEW_CHARS: usize = 700;
 const MAX_REASON_CHARS: usize = 600;
 const MAX_SUMMARY_CHARS: usize = 200;
 const MAX_HISTORY: usize = 50;
@@ -321,8 +326,9 @@ pub fn definitions() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: GET_TITLE,
             description: "Details of one title: runtime or seasons and episodes, direction, main cast, full \
-                overview, state in the library and, when the person watched or rated it, `watch`, `my_rating` \
-                and `my_review`.",
+                overview, `keywords` (themes and moods, in English), a few `viewer_reviews` other people wrote \
+                on TMDB (their rating out of 10 and their words), state in the library and, when the person \
+                watched or rated it, `watch`, `my_rating` and `my_review`.",
             input_schema: schema::<TitleKey>(),
             read_only: true,
         },
@@ -863,6 +869,19 @@ impl ToolBox {
             .take(CAST_GIVEN)
             .map(|member| json!({ "name": member.name, "character": member.character }))
             .collect();
+        if !details.keywords.is_empty() {
+            title["keywords"] = json!(details.keywords.iter().take(KEYWORDS_GIVEN).collect::<Vec<_>>());
+        }
+        // What other viewers thought: best effort, the title stands without it.
+        if let Ok(reviews) = self.catalog.viewer_reviews(key.media_type, key.tmdb_id).await
+            && !reviews.is_empty()
+        {
+            title["viewer_reviews"] = reviews
+                .iter()
+                .take(VIEWER_REVIEWS_GIVEN)
+                .map(|review| json!({ "rating": review.rating, "text": shorten(&review.text, VIEWER_REVIEW_CHARS) }))
+                .collect();
+        }
         Ok(Done {
             summary: shorten(&info.title, MAX_SUMMARY_CHARS),
             text: title.to_string(),

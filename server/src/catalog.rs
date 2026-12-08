@@ -260,6 +260,17 @@ pub struct TitleDetails {
     pub images: Vec<String>,
     pub cast: Vec<CastMember>,
     pub directors: Vec<String>,
+    /// Themes and moods from TMDB, in English.
+    #[serde(default)]
+    pub keywords: Vec<String>,
+}
+
+/// What a viewer wrote of a title on TMDB.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ViewerReview {
+    /// Out of 10, when they gave one.
+    pub rating: Option<f64>,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -466,7 +477,8 @@ impl Catalog {
         let region = self.settings.load::<TmdbSettings>().await?.region;
         // `v3`: the details kept before the dates of the titles still to come are not
         // read again.
-        let key = format!("details|v3|{}|{tmdb_id}|{language}|{region}", media_type.as_str());
+        // `v4`: with the keywords.
+        let key = format!("details|v4|{}|{tmdb_id}|{language}|{region}", media_type.as_str());
         let today = today();
         let mut details = self
             .cached(&key, Duration::hours(DETAILS_TTL_HOURS), || async {
@@ -480,6 +492,29 @@ impl Catalog {
             .upcoming
             .filter(|upcoming| still_to_come(upcoming.date, today));
         Ok(details)
+    }
+
+    /// The reviews viewers wrote of a title on TMDB, the first page, without the empty ones.
+    pub async fn viewer_reviews(
+        &self,
+        media_type: MediaType,
+        tmdb_id: i32,
+    ) -> Result<Vec<ViewerReview>, CatalogError> {
+        let (client, _) = self.client().await?;
+        let key = format!("reviews|{}|{tmdb_id}", media_type.as_str());
+        self.cached(&key, Duration::hours(DETAILS_TTL_HOURS), || async {
+            let reviews = client.reviews(media_type, tmdb_id).await?;
+            Ok(reviews
+                .results
+                .into_iter()
+                .filter(|review| !review.content.trim().is_empty())
+                .map(|review| ViewerReview {
+                    rating: review.author_details.rating,
+                    text: review.content.trim().to_owned(),
+                })
+                .collect())
+        })
+        .await
     }
 
     /// The TMDB id of a series from its TVDB id, or from its IMDb id when TMDB does not
@@ -992,6 +1027,12 @@ fn title_details(
             })
             .collect(),
         directors,
+        keywords: details
+            .keywords
+            .keywords
+            .into_iter()
+            .map(|keyword| keyword.name)
+            .collect(),
     })
 }
 
