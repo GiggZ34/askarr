@@ -735,6 +735,9 @@ export const en: Translations = {
   errors: {
     unknown: 'Something went wrong ({{code}}).',
     unknown_failure: 'Something went wrong.',
+    season_not_known: 'Sonarr does not know this season yet. Try again later.',
+    season_not_upcoming: 'Only a season still to come can be pre-ordered.',
+    series_not_monitored: 'This series is paused in Sonarr.',
     server_unreachable:
       'The server does not respond. Check that the phone is on the same network as the server, or that your private network is on.',
     unexpected_response: 'This address answers, but it is not an Askarr server.',

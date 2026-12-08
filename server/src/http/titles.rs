@@ -77,29 +77,33 @@ pub struct SeasonRequest {
 
 #[utoipa::path(
     post, path = "/api/v1/library/seasons", tag = "titles",
-    description = "Pre-orders a season of a series Sonarr holds: Sonarr takes its episodes as they air. Called on a tap of the user, never by the agent.",
+    description = "Pre-orders the season still to come of a series Sonarr holds and monitors: Sonarr takes its episodes as they air. Written in the journal, with the free space checked as for an addition. Called on a tap of the user, never by the agent.",
     request_body = SeasonRequest,
     responses(
         (status = 204),
         (status = 400, body = ErrorBody, description = "`validation_failed`"),
-        (status = 409, body = ErrorBody, description = "`season_not_known`: Sonarr does not hold the series, or does not know the season yet"),
-        (status = 422, body = ErrorBody, description = "`setting_missing`: no Sonarr"),
+        (status = 409, body = ErrorBody, description = "`season_not_known`: Sonarr does not hold the series, or does not know the season yet; `season_not_upcoming`: not the season still to come; `series_not_monitored`: the series is paused in Sonarr"),
+        (status = 422, body = ErrorBody, description = "`not_enough_disk_space`, `setting_missing`"),
         (status = 502, body = ErrorBody),
     )
 )]
 pub async fn preorder_season(
     State(state): State<AppState>,
+    CurrentProfile(profile): CurrentProfile,
     ApiJson(body): ApiJson<SeasonRequest>,
 ) -> ApiResult<StatusCode> {
     if body.tmdb_id <= 0 || body.season <= 0 {
         return Err(ApiError::validation("season", "expected positive numbers"));
     }
-    let details = state.catalog.details(MediaType::Tv, body.tmdb_id).await?;
-    state
-        .library
-        .monitor_season(UserAction::tap(), body.tmdb_id, details.tvdb_id, body.season)
-        .await?;
-    Ok(StatusCode::NO_CONTENT)
+    // To its end, like an addition: Sonarr may have taken it when the phone hangs up.
+    to_the_end(async move {
+        state
+            .add_flow()
+            .preorder_season(UserAction::tap(), &profile.id, body.tmdb_id, body.season)
+            .await?;
+        Ok(StatusCode::NO_CONTENT)
+    })
+    .await
 }
 
 #[derive(Debug, Serialize, ToSchema)]

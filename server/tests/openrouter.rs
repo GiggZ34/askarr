@@ -327,6 +327,34 @@ async fn the_models_kept_are_chosen_in_openrouters_list() {
 }
 
 #[tokio::test]
+async fn a_conversation_takes_only_a_model_the_owner_kept() {
+    let setup = connected().await;
+    // Kept: taken.
+    let kept = setup
+        .post(
+            "/conversations",
+            json!({ "provider": "openrouter", "model": GEMINI }),
+        )
+        .await;
+    assert_eq!(kept.status, StatusCode::CREATED, "{}", kept.text);
+    // Listed by OpenRouter but not kept, or unknown: refused, whoever asks.
+    for model in [MISTRAL, "someone/expensive-model"] {
+        let refused = setup
+            .post(
+                "/conversations",
+                json!({ "provider": "openrouter", "model": model }),
+            )
+            .await;
+        assert_eq!(
+            refused.status,
+            StatusCode::BAD_REQUEST,
+            "{model}: {}",
+            refused.text
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_turn_searches_proposes_and_answers() {
     let setup = connected().await;
     let conversation = setup.conversation().await;

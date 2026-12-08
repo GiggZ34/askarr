@@ -733,6 +733,9 @@ export const fr = {
   errors: {
     unknown: 'Une erreur est survenue ({{code}}).',
     unknown_failure: 'Une erreur est survenue.',
+    season_not_known: "Sonarr ne connaît pas encore cette saison. Réessayez plus tard.",
+    season_not_upcoming: "Seule une saison à venir peut être précommandée.",
+    series_not_monitored: 'Cette série est en pause dans Sonarr.',
     server_unreachable:
       'Le serveur ne répond pas. Vérifiez que le téléphone est sur le même réseau que lui, ou que votre réseau privé est actif.',
     unexpected_response: "Cette adresse répond, mais ce n'est pas un serveur Askarr.",

@@ -143,8 +143,17 @@ async fn a_season_still_to_come_of_a_series_held_is_pre_ordered() {
         json!({ "number": 6, "monitored": true })
     );
 
-    // A season Sonarr does not know, a series it does not hold.
-    for (tmdb_id, season) in [(1396, 9), (1399, 9)] {
+    // Written in the journal, by the profile that asked.
+    let journal = app.get("/api/v1/library/additions", &owner).await;
+    assert_eq!(
+        journal.body["items"][0]["title"]["tmdbId"], 1396,
+        "{}",
+        journal.text
+    );
+    assert_eq!(journal.body["items"][0]["service"], "sonarr");
+
+    // Only the season still to come: not a past one, not one of a series without any.
+    for (tmdb_id, season) in [(1396, 2), (1396, 9), (1399, 9)] {
         let refused = app
             .post(
                 "/api/v1/library/seasons",
@@ -153,7 +162,7 @@ async fn a_season_still_to_come_of_a_series_held_is_pre_ordered() {
             )
             .await;
         assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.text);
-        assert_eq!(refused.body["error"]["code"], "season_not_known");
+        assert_eq!(refused.body["error"]["code"], "season_not_upcoming");
     }
     let bad = app
         .post(

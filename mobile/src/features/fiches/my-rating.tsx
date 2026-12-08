@@ -9,6 +9,7 @@ import { Button, ButtonRow, Failure, Notice } from '@/components/ui';
 import { useProviders } from '@/features/providers/models';
 import { fonts, radius, spacing, useColors } from '@/theme';
 
+import { handOpening } from './interview-opening';
 import { type Rating, RatingWheel } from './rating-wheel';
 import { ReviewField } from './review-field';
 
@@ -110,7 +111,8 @@ function RatingForm({
     setShownStored(storedReview);
     setReview(storedReview);
   }
-  const deepen = () =>
+  const deepen = () => {
+    handOpening(mediaType, tmdbId, review.trim());
     router.push({
       pathname: '/review-interview',
       params: {
@@ -119,9 +121,9 @@ function RatingForm({
         name,
         rating: rating === null ? '' : String(rating),
         watchedAt: fiche?.watchedAt ?? '',
-        text: review.trim(),
       },
     });
+  };
 
   const dirty = rating !== (fiche?.rating ?? null) || review.trim() !== (fiche?.review ?? '');
   const submit = () =>
