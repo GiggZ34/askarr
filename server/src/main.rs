@@ -167,7 +167,11 @@ async fn serve(dev: bool, real_provider: bool, agent_user: AgentUser) -> Result<
         .as_ref()
         .map_or_else(|| tmdb::DEFAULT_BASE_URL.to_owned(), |f| f.tmdb_base_url.clone());
     let listen = config.listen_addr();
-    let state = AppState::build(config, tmdb_base_url)
+    let letterboxd_base_url = fakes.as_ref().map_or_else(
+        || askarr::letterboxd::DEFAULT_BASE_URL.to_owned(),
+        |f| f.letterboxd_base_url.clone(),
+    );
+    let state = AppState::build_with(config, tmdb_base_url, letterboxd_base_url)
         .await
         .map_err(|e| e.to_string())?;
     if !dev || real_provider {

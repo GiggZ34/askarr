@@ -8,6 +8,7 @@
 
 mod arr;
 mod jellyfin;
+pub mod letterboxd;
 pub mod openrouter;
 pub mod prowlarr;
 pub mod qbittorrent;
@@ -71,6 +72,8 @@ pub struct FakeServices {
     pub qbittorrent_url: String,
     /// Stands for `https://openrouter.ai/api/v1`.
     pub openrouter_url: String,
+    /// Stands for `https://letterboxd.com`.
+    pub letterboxd_base_url: String,
     pub tmdb: TmdbFake,
     pub radarr: ArrFake,
     pub sonarr: ArrFake,
@@ -141,6 +144,7 @@ async fn start_fakes(simulate_downloads: bool) -> std::io::Result<FakeServices> 
         prowlarr_url: spawn(prowlarr::router(prowlarr.clone())).await?,
         qbittorrent_url: spawn(qbittorrent::router(vec![radarr.clone(), sonarr.clone()])).await?,
         openrouter_url: spawn(openrouter::router(openrouter.clone())).await?,
+        letterboxd_base_url: spawn(letterboxd::router()).await?,
         tmdb,
         radarr,
         sonarr,

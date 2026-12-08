@@ -50,6 +50,7 @@ export default function MainLayout() {
       <Stack.Screen name="profiles" options={{ title: t('profiles.title') }} />
       <Stack.Screen name="preferences" options={{ title: t('preferences.title') }} />
       <Stack.Screen name="subscriptions" options={{ title: t('streaming.title') }} />
+      <Stack.Screen name="letterboxd" options={{ title: t('letterboxd.title') }} />
       <Stack.Screen name="streaming-country" options={{ title: t('streaming.countryTitle') }} />
       <Stack.Screen name="server" options={{ title: t('settings.server') }} />
       <Stack.Screen name="address" options={{ title: t('address.title') }} />

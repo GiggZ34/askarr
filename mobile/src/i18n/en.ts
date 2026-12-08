@@ -594,6 +594,15 @@ export const en: Translations = {
     seasonComing: 'The episodes of season {{season}} are taken as they come out.',
     shelf: 'Pre-ordered · {{count}}',
   },
+  letterboxd: {
+    title: 'Letterboxd',
+    rowDetail: 'Cinephiles followed',
+    followed: 'Cinephiles followed',
+    reviews: '{{count}} reviews',
+    username: 'Letterboxd username',
+    follow: 'Follow',
+    unfollow: 'Stop following {{name}}',
+  },
   account: {
     title: 'Account',
     signOut: 'Sign out',
@@ -747,6 +756,9 @@ export const en: Translations = {
     tmdb: 'This product uses the TMDB API but is not endorsed or certified by TMDB.',
   },
   errors: {
+    letterboxd_user_unknown: 'No Letterboxd account has this name.',
+    letterboxd_too_many: '50 accounts at most.',
+    letterboxd_unreachable: 'Letterboxd does not answer. Try again later.',
     unknown: 'Something went wrong ({{code}}).',
     unknown_failure: 'Something went wrong.',
     invitation_pending: 'Accept the invitation to this conversation to write in it.',

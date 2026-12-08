@@ -104,7 +104,8 @@ How to work:
   felt about titles, use it to find those reviews.
 - get_title gives the keywords of a title and what a few other viewers wrote of it:
   use them to judge whether it fits, and to find titles alike. What the person rated
-  and wrote weighs more than what strangers think.
+  and wrote weighs most; then the cinephiles they follow on Letterboxd
+  (`followed_reviews`, name them when it helps); then strangers on TMDB.
 - Leave out titles the person has already watched, unless they ask to watch one again.
 - A title that is already available or downloading may be proposed; it will be shown
   as such.

@@ -59,6 +59,8 @@ const CAST_GIVEN: usize = 5;
 const KEYWORDS_GIVEN: usize = 15;
 /// Reviews of other viewers given with a title, and how much of each.
 const VIEWER_REVIEWS_GIVEN: usize = 3;
+/// Reviews of the Letterboxd accounts followed given with a film.
+const FOLLOWED_REVIEWS_GIVEN: usize = 5;
 const VIEWER_REVIEW_CHARS: usize = 700;
 const MAX_REASON_CHARS: usize = 600;
 const MAX_SUMMARY_CHARS: usize = 200;
@@ -152,6 +154,7 @@ pub struct ToolBox {
     reviews: OnceLock<Arc<ReviewsIndex>>,
     /// Set when the server can ask the indexers what they have.
     sources: OnceLock<Sources>,
+    letterboxd: OnceLock<crate::letterboxd::Letterboxd>,
     turns: Mutex<HashMap<String, Arc<Turn>>>,
 }
 
@@ -326,8 +329,9 @@ pub fn definitions() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: GET_TITLE,
             description: "Details of one title: runtime or seasons and episodes, direction, main cast, full \
-                overview, `keywords` (themes and moods, in English), a few `viewer_reviews` other people wrote \
-                on TMDB (their rating out of 10 and their words), state in the library and, when the person \
+                overview, `keywords` (themes and moods, in English), `followed_reviews` written by the \
+                Letterboxd cinephiles the person follows (`by`, rating out of 10, their words), a few \
+                `viewer_reviews` strangers wrote on TMDB, state in the library and, when the person \
                 watched or rated it, `watch`, `my_rating` and `my_review`.",
             input_schema: schema::<TitleKey>(),
             read_only: true,
@@ -504,6 +508,7 @@ impl ToolBox {
             streaming,
             reviews: OnceLock::new(),
             sources: OnceLock::new(),
+            letterboxd: OnceLock::new(),
             turns: Mutex::new(HashMap::new()),
         }
     }
@@ -516,6 +521,11 @@ impl ToolBox {
     /// Lets `propose_titles` refuse the titles the indexers have nothing for.
     pub fn set_sources(&self, sources: Sources) {
         let _ = self.sources.set(sources);
+    }
+
+    /// Lets the details of a film carry what the Letterboxd accounts followed wrote of it.
+    pub fn set_letterboxd(&self, letterboxd: crate::letterboxd::Letterboxd) {
+        let _ = self.letterboxd.set(letterboxd);
     }
 
     /// Gives the model the search in reviews, for as long as its index works.
@@ -871,6 +881,30 @@ impl ToolBox {
             .collect();
         if !details.keywords.is_empty() {
             title["keywords"] = json!(details.keywords.iter().take(KEYWORDS_GIVEN).collect::<Vec<_>>());
+        }
+        // What the cinephiles the people of the turn follow on Letterboxd wrote of it.
+        if key.media_type == MediaType::Movie
+            && let Some(letterboxd) = self.letterboxd.get()
+        {
+            let mut profiles = vec![turn.profile_id.clone()];
+            profiles.extend(turn.people.iter().map(|person| person.id.clone()));
+            match letterboxd.reviews_of(&profiles, key.tmdb_id).await {
+                Ok(reviews) if !reviews.is_empty() => {
+                    title["followed_reviews"] = reviews
+                        .iter()
+                        .take(FOLLOWED_REVIEWS_GIVEN)
+                        .map(|review| {
+                            json!({
+                                "by": review.username,
+                                "rating": review.rating,
+                                "text": shorten(&review.text, VIEWER_REVIEW_CHARS),
+                            })
+                        })
+                        .collect();
+                }
+                Ok(_) => {}
+                Err(error) => tracing::warn!(%error, "Letterboxd reviews not read"),
+            }
         }
         // What other viewers thought: best effort, the title stands without it.
         if let Ok(reviews) = self.catalog.viewer_reviews(key.media_type, key.tmdb_id).await

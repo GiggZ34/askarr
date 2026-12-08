@@ -15,6 +15,7 @@ pub mod error;
 pub mod fiches;
 pub mod http;
 pub mod jellyfin_import;
+pub mod letterboxd;
 pub mod library;
 pub mod preferences;
 pub mod profiles;

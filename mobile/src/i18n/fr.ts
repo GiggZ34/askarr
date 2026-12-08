@@ -592,6 +592,15 @@ export const fr = {
     seasonComing: 'Récupération des épisodes de la saison {{season}} à leur sortie.',
     shelf: 'Précommandés · {{count}}',
   },
+  letterboxd: {
+    title: 'Letterboxd',
+    rowDetail: 'Cinéphiles suivis',
+    followed: 'Cinéphiles suivis',
+    reviews: '{{count}} avis',
+    username: 'Pseudo Letterboxd',
+    follow: 'Suivre',
+    unfollow: 'Ne plus suivre {{name}}',
+  },
   account: {
     title: 'Compte',
     signOut: 'Se déconnecter',
@@ -747,6 +756,9 @@ export const fr = {
   errors: {
     unknown: 'Une erreur est survenue ({{code}}).',
     unknown_failure: 'Une erreur est survenue.',
+    letterboxd_user_unknown: 'Aucun compte Letterboxd ne porte ce nom.',
+    letterboxd_too_many: '50 comptes au plus.',
+    letterboxd_unreachable: 'Letterboxd ne répond pas. Réessayez plus tard.',
     invitation_pending: "Acceptez l'invitation à cette discussion pour y écrire.",
     https_required:
       'Une adresse publique doit passer par HTTPS : en HTTP, le jeton de ce téléphone circulerait en clair. Le réseau local et un VPN restent en HTTP.',
