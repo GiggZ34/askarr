@@ -14,16 +14,16 @@ use askarr::{
     },
     profiles::OWNER_PROFILE_ID,
     settings::Language,
-    tools::{GET_TITLE, Turn},
+    tools::{GET_FOLLOWED_REVIEWS, GET_TITLE, Turn},
 };
 use axum::http::{Method, StatusCode};
-use common::TestApp;
+use common::{TestApp, answer};
 use serde_json::{Value, json};
 
 const PATH: &str = "/api/v1/me/letterboxd";
 
-/// What get_title tells the agent of a film, in a conversation of the owner.
-async fn title(app: &TestApp, owner: &str, tmdb_id: i64) -> Value {
+/// What a tool tells the agent, in a new conversation of the owner.
+async fn tool(app: &TestApp, owner: &str, name: &str, input: Value) -> Value {
     let created = app.post("/api/v1/conversations", owner, json!({})).await;
     let talk = created.body["id"].as_str().expect("id").to_owned();
     let said = app
@@ -50,19 +50,21 @@ async fn title(app: &TestApp, owner: &str, tmdb_id: i64) -> Value {
         people: Vec::new(),
         events: Box::new(|_| {}),
     });
-    let output = app
-        .state
-        .tools
-        .call(
-            &token,
-            GET_TITLE,
-            json!({ "media_type": "movie", "tmdb_id": tmdb_id }),
-        )
-        .await
-        .expect("turn");
+    let output = app.state.tools.call(&token, name, input).await.expect("turn");
     app.state.tools.close_turn(&token);
     assert!(output.ok, "{}", output.text);
     serde_json::from_str(&output.text).expect("json")
+}
+
+/// What get_title tells the agent of a film.
+async fn title(app: &TestApp, owner: &str, tmdb_id: i64) -> Value {
+    tool(
+        app,
+        owner,
+        GET_TITLE,
+        json!({ "media_type": "movie", "tmdb_id": tmdb_id }),
+    )
+    .await
 }
 
 #[tokio::test]
@@ -131,6 +133,56 @@ async fn the_cinephiles_followed_are_read_and_given_with_a_film() {
         ])
     );
     assert_eq!(title(&app, &owner, 603).await.get("followed_reviews"), None);
+
+    // The agent is told whom the person follows with each message.
+    let created = app.post("/api/v1/conversations", &owner, json!({})).await;
+    let talk = created.body["id"].as_str().expect("id").to_owned();
+    let told = app
+        .post(
+            &format!("/api/v1/conversations/{talk}/messages"),
+            &owner,
+            json!({ "text": "Un film" }),
+        )
+        .await;
+    assert!(
+        answer(&told).contains(&format!(
+            "[Letterboxd cinephiles the person follows: {CINEPHILE}, {OTHER_CINEPHILE}."
+        )),
+        "{}",
+        told.text
+    );
+
+    // And lists the films they reviewed, the best rated first, the unrated last.
+    let films = tool(&app, &owner, GET_FOLLOWED_REVIEWS, json!({})).await;
+    let by: Vec<&str> = films["films"]
+        .as_array()
+        .expect("films")
+        .iter()
+        .filter_map(|film| film["by"].as_str())
+        .collect();
+    assert_eq!(by, [CINEPHILE, OTHER_CINEPHILE], "{films}");
+    assert_eq!(films["films"][0]["tmdb_id"], 27_205);
+    assert_eq!(films["films"][0]["rating"], 9);
+    let one = tool(
+        &app,
+        &owner,
+        GET_FOLLOWED_REVIEWS,
+        json!({ "username": "@KinoBlog" }),
+    )
+    .await;
+    assert_eq!(one["films"].as_array().map(Vec::len), Some(1), "{one}");
+    let best = tool(&app, &owner, GET_FOLLOWED_REVIEWS, json!({ "min_rating": 9 })).await;
+    assert_eq!(best["films"][0]["by"], CINEPHILE, "{best}");
+    assert_eq!(best["films"].as_array().map(Vec::len), Some(1), "{best}");
+    let nobody = tool(
+        &app,
+        &owner,
+        GET_FOLLOWED_REVIEWS,
+        json!({ "username": "inconnu" }),
+    )
+    .await;
+    assert_eq!(nobody["films"], json!([]));
+    assert!(nobody["note"].is_string(), "{nobody}");
 
     // Unfollowed, its reviews go.
     let left = app

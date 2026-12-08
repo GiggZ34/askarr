@@ -1642,6 +1642,9 @@ impl Agent {
                 let who = several.then_some(person.name.as_str());
                 stated.extend(said.note(who));
                 stated.extend(self.tools.streaming().note(&person.id, who).await?);
+                if let Some(letterboxd) = self.tools.letterboxd() {
+                    stated.extend(letterboxd.note(&person.id, who).await?);
+                }
             }
         }
         // Alone, the person is "the person": nothing changes for the model.

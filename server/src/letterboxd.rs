@@ -13,7 +13,7 @@ use chrono::{DateTime, NaiveDateTime, Utc};
 use quick_xml::{Reader, events::Event};
 use sea_orm::{
     ColumnTrait, DbErr, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set,
-    sea_query::OnConflict,
+    sea_query::{NullOrdering, OnConflict, Order},
 };
 use serde::Serialize;
 use thiserror::Error;
@@ -47,6 +47,18 @@ pub struct Followed {
 pub struct FollowedList {
     /// In the order they were followed.
     pub items: Vec<Followed>,
+}
+
+/// A film an account the person follows reviewed, with that review.
+#[derive(Debug, Clone, Serialize)]
+pub struct ReviewedFilm {
+    pub username: String,
+    pub tmdb_id: i32,
+    pub title: String,
+    pub year: Option<i32>,
+    /// Out of 10.
+    pub rating: Option<i32>,
+    pub text: String,
 }
 
 /// A review of a film by an account the person follows.
@@ -141,6 +153,77 @@ impl Letterboxd {
             .await?;
         self.forget_unfollowed().await?;
         self.followed(profile_id).await
+    }
+
+    /// The accounts these profiles follow, by name.
+    pub async fn names_followed(&self, profile_ids: &[String]) -> Result<Vec<String>, DbErr> {
+        let mut names: Vec<String> = letterboxd_follow::Entity::find()
+            .select_only()
+            .column(letterboxd_follow::Column::Username)
+            .filter(letterboxd_follow::Column::ProfileId.is_in(profile_ids.iter().cloned()))
+            .distinct()
+            .into_tuple()
+            .all(&self.db)
+            .await?;
+        names.sort();
+        Ok(names)
+    }
+
+    /// The films the accounts these profiles follow reviewed, the best rated first, then
+    /// the newest. `username` keeps one of them; `min_rating` (out of 10) the films rated
+    /// at least that.
+    pub async fn reviewed_films(
+        &self,
+        profile_ids: &[String],
+        username: Option<&str>,
+        min_rating: Option<i32>,
+        limit: u64,
+    ) -> Result<Vec<ReviewedFilm>, DbErr> {
+        let mut followed = self.names_followed(profile_ids).await?;
+        if let Some(name) = username {
+            let name = name.trim().trim_start_matches('@').to_lowercase();
+            followed.retain(|followed| *followed == name);
+        }
+        if followed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut query =
+            letterboxd_review::Entity::find().filter(letterboxd_review::Column::Username.is_in(followed));
+        if let Some(min) = min_rating {
+            query = query.filter(letterboxd_review::Column::Rating.gte(min));
+        }
+        let rows = query
+            // Unrated reviews last, whatever the database's habit.
+            .order_by_with_nulls(letterboxd_review::Column::Rating, Order::Desc, NullOrdering::Last)
+            .order_by_desc(letterboxd_review::Column::PublishedAt)
+            .limit(limit)
+            .all(&self.db)
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| ReviewedFilm {
+                username: row.username,
+                tmdb_id: row.tmdb_id,
+                title: row.film_title,
+                year: row.film_year,
+                rating: row.rating,
+                text: row.text,
+            })
+            .collect())
+    }
+
+    /// What the model is told with a message: the accounts the person follows. None
+    /// when they follow none. `who`: the person's name in a conversation for several.
+    pub async fn note(&self, profile_id: &str, who: Option<&str>) -> Result<Option<String>, DbErr> {
+        let names = self.names_followed(&[profile_id.to_owned()]).await?;
+        if names.is_empty() {
+            return Ok(None);
+        }
+        let whose = who.unwrap_or("the person");
+        Ok(Some(format!(
+            "[Letterboxd cinephiles {whose} follows: {}. get_followed_reviews lists the films they reviewed, with their rating and words; get_title gives their reviews of one film.]",
+            names.join(", ")
+        )))
     }
 
     /// The reviews of a film by the accounts these profiles follow, the newest first.

@@ -661,6 +661,7 @@ mod tests {
             expected_tools(),
             [
                 "mcp__askarr__check_library",
+                "mcp__askarr__get_followed_reviews",
                 "mcp__askarr__get_taste_profile",
                 "mcp__askarr__get_title",
                 "mcp__askarr__get_watch_history",
