@@ -9,7 +9,7 @@ use std::{
 
 use axum::{
     Json, Router,
-    extract::{Query, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -41,6 +41,8 @@ struct JellyfinState {
     opened: usize,
     /// Name and password of the accounts beside the owner's.
     members: Vec<(String, String)>,
+    /// The ids of the accounts disabled by the administrator.
+    disabled: Vec<String>,
     /// What each account watched: its id, then the item.
     items: Vec<(String, Value)>,
 }
@@ -148,6 +150,28 @@ impl JellyfinFake {
         );
     }
 
+    /// Deletes a member's account: its sessions end with it.
+    pub fn remove_member(&self, name: &str) {
+        let mut state = self.state();
+        state.members.retain(|(known, _)| known != name);
+        let id = member_id(name);
+        state.sessions.retain(|(_, known, _)| *known != id);
+    }
+
+    /// Disables a member's account: its sessions end, the account stays.
+    pub fn disable_member(&self, name: &str) {
+        let mut state = self.state();
+        let id = member_id(name);
+        state.sessions.retain(|(_, known, _)| *known != id);
+        state.disabled.push(id);
+    }
+
+    /// Ends a member's session only, as when they sign out of every device.
+    pub fn end_member_session(&self, name: &str) {
+        let id = member_id(name);
+        self.state().sessions.retain(|(_, known, _)| *known != id);
+    }
+
     /// Ends the owner's session, as when the token is revoked on the Jellyfin side.
     pub fn end_session(&self) {
         self.state().sessions.retain(|(_, id, _)| id != USER_ID);
@@ -183,6 +207,7 @@ pub(super) fn router(fake: JellyfinFake) -> Router {
         .route("/System/Info/Public", get(public_info))
         .route("/Users/AuthenticateByName", post(authenticate))
         .route("/Users/Me", get(me))
+        .route("/Users/{id}", get(user))
         .route("/Sessions/Logout", post(logout))
         .route("/Items", get(items))
         .with_state(fake)
@@ -234,6 +259,22 @@ async fn me(State(fake): State<JellyfinFake>, headers: HeaderMap) -> Response {
         Some((id, name)) => Json(json!({ "Name": name, "Id": id })).into_response(),
         None => unauthorized(),
     }
+}
+
+/// An account, as the owner's administrator session reads it.
+async fn user(State(fake): State<JellyfinFake>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    let state = fake.state();
+    match signed_in(&state, &headers) {
+        Some((caller, _)) if caller == USER_ID => {}
+        Some(_) => return StatusCode::FORBIDDEN.into_response(),
+        None => return unauthorized(),
+    }
+    let known = id == USER_ID || state.members.iter().any(|(name, _)| member_id(name) == id);
+    if !known {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    Json(json!({ "Id": id, "Policy": { "IsDisabled": state.disabled.contains(&id), "IsAdministrator": id == USER_ID } }))
+        .into_response()
 }
 
 async fn logout(State(fake): State<JellyfinFake>, headers: HeaderMap) -> Response {

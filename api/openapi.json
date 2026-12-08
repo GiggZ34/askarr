@@ -2497,7 +2497,7 @@
         "tags": [
           "settings"
         ],
-        "description": "Every setting, without secrets: for each secret, only whether it is set.",
+        "description": "Every setting, without secrets: for each secret, only whether it is set. A member reads `hidden` in place of each address, and no folder or account name.",
         "operationId": "get_settings",
         "responses": {
           "200": {

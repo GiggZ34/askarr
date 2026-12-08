@@ -1,5 +1,5 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
@@ -14,6 +14,7 @@ import {
   toChoice,
   withToggled,
 } from '@/features/streaming/choice';
+import { takeCountry } from '@/features/streaming/country-pick';
 import { PlatformRow } from '@/features/streaming/platform-row';
 import { fonts, spacing, useColors } from '@/theme';
 
@@ -23,7 +24,8 @@ const key = (providerId: number, country: string) => `${country}:${providerId}`;
 
 /**
  * The streaming platforms of the profile, each in its country. Every change is saved at
- * once. `home` comes back from the choice of a country; `browse` lists another country's
+ * once. The country chosen on the list of countries comes back in memory: where the
+ * person watches from, or another country to browse; `browse` lists that country's
  * platforms, for a subscription watched from abroad.
  */
 export default function SubscriptionsScreen() {
@@ -37,7 +39,6 @@ function Subscriptions({ stored }: { stored: StreamingView }) {
   const { t } = useTranslation();
   const colors = useColors();
   const router = useRouter();
-  const params = useLocalSearchParams<{ home?: string; browse?: string }>();
   const save = useSaveStreaming();
   const countries = useStreamingCountries();
   const [choice, setChoice] = useState<StreamingChoice>(() => toChoice(stored));
@@ -47,7 +48,8 @@ function Subscriptions({ stored }: { stored: StreamingView }) {
   const [query, setQuery] = useState('');
   // Without a choice, the person watches from the server's country.
   const home = choice.country ?? stored.country;
-  const browse = params.browse ?? home;
+  const [browsed, setBrowsed] = useState<string | null>(null);
+  const browse = browsed ?? home;
   const platforms = useStreamingPlatforms(browse);
 
   const change = (next: StreamingChoice) => {
@@ -55,15 +57,18 @@ function Subscriptions({ stored }: { stored: StreamingView }) {
     save.mutate(next);
   };
 
-  // The country chosen on the next screen.
-  const appliedHome = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (!params.home || params.home === appliedHome.current) return;
-    appliedHome.current = params.home;
-    if (params.home !== choice.country) change({ ...choice, country: params.home });
-    // Applied once per choice.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params.home]);
+  // The country chosen on the list of countries, back on this screen.
+  useFocusEffect(
+    useCallback(() => {
+      const pick = takeCountry();
+      if (!pick) return;
+      if (pick.mode === 'browse') setBrowsed(pick.code);
+      else if (pick.code !== choice.country) change({ ...choice, country: pick.code });
+      // With the choice of now: the subscriptions ticked since the screen opened stay.
+      // `change` follows `choice`.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [choice]),
+  );
 
   const toggle = (providerId: number, country: string, named: Named) => {
     setNames((known) => new Map(known).set(key(providerId, country), named));
@@ -145,7 +150,7 @@ function Subscriptions({ stored }: { stored: StreamingView }) {
         {browse !== home ? (
           <>
             <Divider />
-            <Row label={t('streaming.backHome', { country: name(home) })} onPress={() => router.setParams({ browse: home })} />
+            <Row label={t('streaming.backHome', { country: name(home) })} onPress={() => setBrowsed(null)} />
           </>
         ) : null}
       </Section>

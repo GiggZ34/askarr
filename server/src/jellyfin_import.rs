@@ -20,7 +20,7 @@ use crate::{
     catalog::Catalog,
     connectors::{
         ConnectorError,
-        jellyfin::{self, JellyfinClient, LibraryItem},
+        jellyfin::{self, AccountState, JellyfinClient, LibraryItem},
         tmdb::MediaType,
     },
     fiches::{FicheError, Fiches, Recorded, Viewing, WatchStatus},
@@ -178,6 +178,28 @@ impl JellyfinImport {
         Ok((member.jellyfin_user_id, client))
     }
 
+    /// A member whose Jellyfin account was removed or disabled loses Askarr too: their
+    /// profile is removed as the owner would, which revokes their phones, and the owner
+    /// can restore it. Only the owner's account can tell, when it is an administrator's;
+    /// a session that merely ended changes nothing.
+    async fn end_if_account_gone(&self, profile_id: &str, user_id: &str) {
+        let Ok((_, owners)) = self.account(OWNER_PROFILE_ID).await else {
+            return;
+        };
+        match owners.account_state(user_id).await {
+            Ok(Some(AccountState::Removed | AccountState::Disabled)) => {
+                match self.profiles.remove(profile_id).await {
+                    Ok(()) => tracing::info!(profile_id, "Jellyfin account gone: profile removed"),
+                    Err(error) => {
+                        tracing::warn!(profile_id, %error, "could not remove the profile of a Jellyfin account gone")
+                    }
+                }
+            }
+            Ok(_) => {}
+            Err(error) => tracing::warn!(profile_id, %error, "could not check a Jellyfin account"),
+        }
+    }
+
     /// Reads what a profile watched in Jellyfin and writes it in its records.
     pub async fn run(&self, profile_id: &str) -> Result<ImportReport, ImportError> {
         let _one_at_a_time = self.running.lock().await;
@@ -192,6 +214,7 @@ impl JellyfinImport {
                     self.settings
                         .delete_secret(&profiles::jellyfin_token_secret(profile_id))
                         .await?;
+                    self.end_if_account_gone(profile_id, &user_id).await;
                 }
                 return Err(error.into());
             }

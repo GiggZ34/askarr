@@ -43,8 +43,23 @@ type SessionContextValue = {
   acknowledgePairing: () => void;
 };
 
-const STORE_KEY = 'askarr.session';
-const STORE_OPTIONS = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK };
+/** Kept on this phone only: a backup restored on another phone does not carry it. */
+const STORE_KEY = 'askarr.session.device';
+const STORE_OPTIONS = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
+/** Where versions up to 0.4 kept it, included in backups. */
+const OLD_STORE_KEY = 'askarr.session';
+
+/** The stored session, moved out of the old entry the first time. */
+async function readStored(): Promise<string | null> {
+  const current = await SecureStore.getItemAsync(STORE_KEY, STORE_OPTIONS);
+  if (current !== null) return current;
+  const old = await SecureStore.getItemAsync(OLD_STORE_KEY);
+  if (old === null) return null;
+  // Written in the new place first: a stop in between loses nothing.
+  await SecureStore.setItemAsync(STORE_KEY, old, STORE_OPTIONS);
+  await SecureStore.deleteItemAsync(OLD_STORE_KEY);
+  return old;
+}
 
 export const APP_VERSION = Constants.expoConfig?.version ?? '0.0.0';
 
@@ -68,7 +83,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     (async () => {
       let stored: unknown = null;
       try {
-        stored = JSON.parse((await SecureStore.getItemAsync(STORE_KEY)) ?? 'null');
+        stored = JSON.parse((await readStored()) ?? 'null');
       } catch {
         // An unreadable entry is the same as no entry: the phone pairs again.
       }
@@ -86,7 +101,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const unpair = useCallback(async () => {
-    await SecureStore.deleteItemAsync(STORE_KEY);
+    await SecureStore.deleteItemAsync(STORE_KEY, STORE_OPTIONS);
+    await SecureStore.deleteItemAsync(OLD_STORE_KEY);
     setState({ status: 'unpaired' });
   }, []);
 

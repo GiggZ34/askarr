@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import { useStreamingCountries } from '@/api/hooks';
 import { Divider, Field, LoadError, Loading, Row, Screen, Section } from '@/components/ui';
 import { matching } from '@/features/streaming/choice';
+import { handCountry } from '@/features/streaming/country-pick';
 
 /**
  * A country, for where the person watches from (`home`) or for a subscription of
@@ -20,11 +21,10 @@ export default function StreamingCountryScreen() {
   if (countries.isPending) return <Loading />;
   if (countries.isError) return <LoadError error={countries.error} onRetry={() => void countries.refetch()} />;
 
-  const pick = (code: string) =>
-    router.navigate({
-      pathname: '/subscriptions',
-      params: params.mode === 'home' ? { home: code } : { browse: code },
-    });
+  const pick = (code: string) => {
+    handCountry({ mode: params.mode === 'home' ? 'home' : 'browse', code });
+    router.back();
+  };
   const shown = matching(countries.data, query);
 
   return (

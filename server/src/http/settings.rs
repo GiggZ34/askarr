@@ -7,7 +7,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use super::extract::{ApiJson, CurrentDevice, OptionalJson};
+use super::extract::{ApiJson, CurrentDevice, CurrentProfile, OptionalJson};
 use crate::{
     app::AppState,
     connections::{ArrOptions, ConnectionTest, ConnectionTestRequest},
@@ -226,16 +226,47 @@ async fn jellyfin_view(settings: &SettingsStore, section: JellyfinSettings) -> A
     })
 }
 
+/// What a member reads in place of an address that is set.
+pub const HIDDEN_ADDRESS: &str = "hidden";
+
+/// The settings as a member sees them: whether each service is set, not where it is.
+/// The addresses read `hidden`, and the folders and accounts are left out: they would
+/// map the owner's network.
+fn for_member(mut view: SettingsView) -> SettingsView {
+    let hide = |url: &mut Option<String>| {
+        if url.is_some() {
+            *url = Some(HIDDEN_ADDRESS.to_owned());
+        }
+    };
+    hide(&mut view.radarr.settings.url);
+    view.radarr.settings.root_folder_path = None;
+    hide(&mut view.sonarr.settings.url);
+    view.sonarr.settings.root_folder_path = None;
+    view.sonarr.settings.anime_root_folder_path = None;
+    hide(&mut view.prowlarr.settings.url);
+    hide(&mut view.qbittorrent.settings.url);
+    view.qbittorrent.settings.username = None;
+    hide(&mut view.jellyfin.settings.url);
+    view.jellyfin.settings.user_id = None;
+    view.jellyfin.settings.user_name = None;
+    view
+}
+
 #[utoipa::path(
     get, path = "/api/v1/settings", tag = "settings",
-    description = "Every setting, without secrets: for each secret, only whether it is set.",
+    description = "Every setting, without secrets: for each secret, only whether it is set. A member reads `hidden` in place of each address, and no folder or account name.",
     responses((status = 200, body = SettingsView), (status = 401, body = ErrorBody))
 )]
 pub async fn get_settings(
     State(state): State<AppState>,
-    _device: CurrentDevice,
+    CurrentProfile(profile): CurrentProfile,
 ) -> ApiResult<Json<SettingsView>> {
-    Ok(Json(view(&state.settings).await?))
+    let view = view(&state.settings).await?;
+    Ok(Json(if profile.is_owner() {
+        view
+    } else {
+        for_member(view)
+    }))
 }
 
 #[utoipa::path(

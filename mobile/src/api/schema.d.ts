@@ -717,7 +717,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Every setting, without secrets: for each secret, only whether it is set. */
+        /** @description Every setting, without secrets: for each secret, only whether it is set. A member reads `hidden` in place of each address, and no folder or account name. */
         get: operations["get_settings"];
         put?: never;
         post?: never;
