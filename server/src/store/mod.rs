@@ -80,6 +80,15 @@ pub fn paginate<T>(items: Vec<T>, page: u64, size: u64) -> (Vec<T>, u64) {
 }
 
 /// Current time in UTC. Every stored date is UTC.
+/// A list kept as JSON text. A column that does not read is logged, then empty: a
+/// record whose list was damaged still opens.
+pub fn json_list<T: serde::de::DeserializeOwned>(json: &str, what: &'static str) -> Vec<T> {
+    serde_json::from_str(json).unwrap_or_else(|error| {
+        tracing::warn!(%error, what, "a stored list could not be read");
+        Vec::new()
+    })
+}
+
 pub fn now() -> NaiveDateTime {
     Utc::now().naive_utc()
 }

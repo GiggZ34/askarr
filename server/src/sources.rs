@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use chrono::{Datelike, NaiveDate, Utc};
+use chrono::{Datelike, NaiveDate};
 use serde::Serialize;
 use thiserror::Error;
 use utoipa::ToSchema;
@@ -170,7 +170,7 @@ impl Sources {
         if titles.is_empty() || !self.configured().await {
             return;
         }
-        let today = Utc::now().date_naive();
+        let today = crate::catalog::today();
         let mut added = false;
         {
             let mut queue = self.queue();
@@ -244,7 +244,7 @@ impl Sources {
         let (Some(url), Some(key)) = (url, key) else {
             return Ok(SourcesReport::unchecked(SourcesStatus::NotConfigured));
         };
-        if not_released(title, Utc::now().date_naive()) {
+        if not_released(title, crate::catalog::today()) {
             return Ok(SourcesReport::unchecked(SourcesStatus::NotReleased));
         }
         let cache_key = (title.media_type, title.tmdb_id);
@@ -342,7 +342,7 @@ fn distinct(names: &[String]) -> Vec<String> {
 /// its year is.
 fn not_released(title: &SourceQuery, today: NaiveDate) -> bool {
     match (title.release_date, title.year) {
-        (Some(date), _) => date > today,
+        (Some(date), _) => crate::catalog::still_to_come(date, today),
         (None, Some(year)) => year > today.year(),
         (None, None) => false,
     }

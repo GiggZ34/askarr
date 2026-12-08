@@ -3,6 +3,7 @@ import { type ComponentRef, type ReactNode, type RefObject, useEffect, useRef } 
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
+  FlatList,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -168,6 +169,76 @@ export function Title({ children, size = 30 }: { children: string; size?: 28 | 3
     <Text accessibilityRole="header" style={[styles.title, { color: colors.text, fontSize: size, lineHeight: size + 6 }]}>
       {children}
     </Text>
+  );
+}
+
+/**
+ * A page whose middle is a long list of rows on one card, under `title`: only the rows
+ * on screen are drawn, where a `Screen` would draw them all. `header` and `footer` hold
+ * what comes before and after; `empty` takes the card's place when there is no row.
+ */
+export function ListScreen<T>({
+  data,
+  keyOf,
+  renderRow,
+  header,
+  title,
+  empty,
+  footer,
+}: {
+  data: T[];
+  keyOf: (item: T) => string;
+  renderRow: (item: T) => ReactNode;
+  header?: ReactNode;
+  title?: string;
+  empty?: ReactNode;
+  footer?: ReactNode;
+}) {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const last = data.length - 1;
+  return (
+    <AboveKeyboard style={{ backgroundColor: colors.background }}>
+      <FlatList
+        data={data}
+        keyExtractor={keyOf}
+        contentContainerStyle={[
+          styles.listScreen,
+          Platform.OS === 'android' && { paddingBottom: SCREEN_END + insets.bottom },
+        ]}
+        contentInsetAdjustmentBehavior="automatic"
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        ListHeaderComponent={
+          <View style={styles.listHeader}>
+            {header}
+            <View style={styles.section}>
+              {title ? <Text style={[styles.sectionTitle, { color: colors.muted }]}>{title.toUpperCase()}</Text> : null}
+              {data.length === 0 && empty ? (
+                <View style={[styles.card, styles.cardRows, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                  {empty}
+                </View>
+              ) : null}
+            </View>
+          </View>
+        }
+        renderItem={({ item, index }) => (
+          <View
+            style={[
+              styles.listRow,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+              index === 0 && styles.listFirst,
+              index === last && styles.listLast,
+            ]}
+          >
+            {index > 0 ? <Divider /> : null}
+            {renderRow(item)}
+          </View>
+        )}
+        ListFooterComponent={footer ? <View style={styles.listFooter}>{footer}</View> : undefined}
+      />
+    </AboveKeyboard>
   );
 }
 
@@ -649,6 +720,12 @@ export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => v
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   screen: { padding: spacing.l, gap: 20, paddingBottom: SCREEN_END },
+  listScreen: { padding: spacing.l, paddingBottom: SCREEN_END },
+  listHeader: { gap: 20, paddingBottom: spacing.s },
+  listRow: { borderLeftWidth: 1, borderRightWidth: 1, paddingHorizontal: spacing.l },
+  listFirst: { borderTopWidth: 1, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card },
+  listLast: { borderBottomWidth: 1, borderBottomLeftRadius: radius.card, borderBottomRightRadius: radius.card },
+  listFooter: { gap: 20, paddingTop: 20 },
   footerBar: { paddingHorizontal: spacing.l, paddingTop: spacing.m, gap: spacing.l },
   title: { fontFamily: fonts.title, letterSpacing: -0.8 },
   section: { gap: spacing.s },

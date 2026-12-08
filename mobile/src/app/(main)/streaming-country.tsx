@@ -1,10 +1,9 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useStreamingCountries } from '@/api/hooks';
-import { Divider, Field, LoadError, Loading, Row, Screen, Section } from '@/components/ui';
+import { Field, ListScreen, LoadError, Loading, Row } from '@/components/ui';
 import { matching } from '@/features/streaming/choice';
 import { handCountry } from '@/features/streaming/country-pick';
 
@@ -28,26 +27,25 @@ export default function StreamingCountryScreen() {
   const shown = matching(countries.data, query);
 
   return (
-    <Screen>
-      <Field
-        label={t('streaming.countrySearch')}
-        value={query}
-        onChangeText={setQuery}
-        placeholder={t('streaming.countryPlaceholder')}
-        returnKeyType="search"
-      />
-      <Section rows>
-        {shown.map((country, index) => (
-          <View key={country.code}>
-            {index > 0 ? <Divider /> : null}
-            <Row
-              label={country.name}
-              value={country.code === params.current ? t('streaming.current') : undefined}
-              onPress={() => pick(country.code)}
-            />
-          </View>
-        ))}
-      </Section>
-    </Screen>
+    <ListScreen
+      data={shown}
+      keyOf={(country) => country.code}
+      renderRow={(country) => (
+        <Row
+          label={country.name}
+          value={country.code === params.current ? t('streaming.current') : undefined}
+          onPress={() => pick(country.code)}
+        />
+      )}
+      header={
+        <Field
+          label={t('streaming.countrySearch')}
+          value={query}
+          onChangeText={setQuery}
+          placeholder={t('streaming.countryPlaceholder')}
+          returnKeyType="search"
+        />
+      }
+    />
   );
 }

@@ -122,10 +122,21 @@ pub struct Upcoming {
     pub season: Option<i32>,
 }
 
+/// Today, where the server is: its `TZ`. In UTC, a French evening after midnight
+/// would still be the day before.
+pub fn today() -> NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+/// Whether a title out on `date` is still to come: on the day itself, it is out.
+pub fn still_to_come(date: NaiveDate, today: NaiveDate) -> bool {
+    date > today
+}
+
 /// The title still to come, from the date of a list: where is not known there.
 fn upcoming_on(date: Option<&str>, today: NaiveDate) -> Option<Upcoming> {
     let date = NaiveDate::parse_from_str(date?, "%Y-%m-%d").ok()?;
-    (date > today).then_some(Upcoming {
+    still_to_come(date, today).then_some(Upcoming {
         date,
         kind: ReleaseKind::Release,
         platform: None,
@@ -151,7 +162,7 @@ fn film_release(dates: &tmdb::ReleaseDates, region: &str, today: NaiveDate) -> O
         .iter()
         .filter(|release| CINEMA.contains(&release.kind) || release.kind == DIGITAL)
         .filter_map(day)
-        .any(|date| date <= today)
+        .any(|date| !still_to_come(date, today))
     {
         return None;
     }
@@ -189,7 +200,7 @@ fn series_release(details: &tmdb::Details, today: NaiveDate) -> Option<Upcoming>
     };
     let parse = |date: Option<&str>| NaiveDate::parse_from_str(date?, "%Y-%m-%d").ok();
     if let Some(first) = parse(details.first_air_date.as_deref())
-        && first > today
+        && still_to_come(first, today)
     {
         return Some(Upcoming {
             date: first,
@@ -201,7 +212,7 @@ fn series_release(details: &tmdb::Details, today: NaiveDate) -> Option<Upcoming>
     let next = details.next_episode_to_air.as_ref()?;
     let date = parse(next.air_date.as_deref())?;
     // A season under way is not to come: only its first episode starts one.
-    (next.episode_number == 1 && date >= today).then_some(Upcoming {
+    (next.episode_number == 1 && still_to_come(date, today)).then_some(Upcoming {
         date,
         kind,
         platform: network,
@@ -273,6 +284,9 @@ pub struct Criteria {
     pub upcoming: bool,
     pub sort: Sort,
 }
+
+/// TMDB lookups run at the same time for one request: more would be answered 429.
+pub const LOOKUPS_AT_ONCE: usize = 8;
 
 /// How far ahead titles still to come are looked for.
 const UPCOMING_DAYS: i64 = 270;
@@ -398,12 +412,8 @@ impl Catalog {
             max_runtime_minutes: criteria
                 .max_runtime_minutes
                 .filter(|_| media_type == MediaType::Movie),
-            released_from: criteria
-                .upcoming
-                .then(|| chrono::Utc::now().date_naive() + Duration::days(1)),
-            released_to: criteria
-                .upcoming
-                .then(|| chrono::Utc::now().date_naive() + Duration::days(UPCOMING_DAYS)),
+            released_from: criteria.upcoming.then(|| today() + Duration::days(1)),
+            released_to: criteria.upcoming.then(|| today() + Duration::days(UPCOMING_DAYS)),
             sort: criteria.sort,
         };
         let key = format!("discover|{}|{language}|{page}|{query:?}", media_type.as_str());
@@ -491,7 +501,7 @@ impl Catalog {
         // `v3`: the details kept before the dates of the titles still to come are not
         // read again.
         let key = format!("details|v3|{}|{tmdb_id}|{language}|{region}", media_type.as_str());
-        let today = chrono::Utc::now().date_naive();
+        let today = today();
         let mut details = self
             .cached(&key, Duration::hours(DETAILS_TTL_HOURS), || async {
                 let details = client.details(media_type, tmdb_id, &language).await?;
@@ -499,7 +509,10 @@ impl Catalog {
             })
             .await?;
         // Kept for a day: a date passed since is no longer to come.
-        details.info.upcoming = details.info.upcoming.filter(|upcoming| upcoming.date >= today);
+        details.info.upcoming = details
+            .info
+            .upcoming
+            .filter(|upcoming| still_to_come(upcoming.date, today));
         Ok(details)
     }
 
@@ -724,7 +737,7 @@ pub fn stored_title(row: &title::Model) -> Option<TitleInfo> {
         original_title: row.original_title.clone(),
         year: row.year,
         is_anime: row.is_anime,
-        genres: serde_json::from_str(&row.genres).unwrap_or_default(),
+        genres: store::json_list(&row.genres, "title genres"),
         seasons: row.seasons,
         episodes: row.episodes,
         tmdb_rating: row.tmdb_rating,
@@ -734,7 +747,7 @@ pub fn stored_title(row: &title::Model) -> Option<TitleInfo> {
             .upcoming
             .as_deref()
             .and_then(|json| serde_json::from_str::<Upcoming>(json).ok())
-            .filter(|upcoming| upcoming.date >= chrono::Utc::now().date_naive()),
+            .filter(|upcoming| still_to_come(upcoming.date, today())),
     })
 }
 
@@ -893,7 +906,7 @@ fn search_item(
         tmdb_rating: rating(result.vote_average),
         poster_url: poster_url(result.poster_path.as_deref()),
         overview: non_empty(result.overview),
-        upcoming: upcoming_on(date.as_deref(), chrono::Utc::now().date_naive()),
+        upcoming: upcoming_on(date.as_deref(), today()),
     })
 }
 
@@ -1016,6 +1029,14 @@ mod tests {
 
     fn dates(value: serde_json::Value) -> tmdb::ReleaseDates {
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn on_its_day_a_title_is_out() {
+        let today = day("2026-12-16");
+        assert!(still_to_come(day("2026-12-17"), today));
+        assert!(!still_to_come(today, today));
+        assert_eq!(upcoming_on(Some("2026-12-16"), today), None);
     }
 
     #[test]

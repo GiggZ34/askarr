@@ -1271,6 +1271,13 @@ impl Agent {
 
     /// Closes the answers a previous run of the server left unfinished.
     pub async fn recover(&self) -> Result<(), DbErr> {
+        // An addition the server stopped in the middle of: the proposal can be confirmed
+        // again; a title Radarr or Sonarr took shows as in the library.
+        proposal::Entity::update_many()
+            .col_expr(proposal::Column::Status, Expr::value(proposals::PROPOSED))
+            .filter(proposal::Column::Status.eq(proposals::ADDING))
+            .exec(&self.db)
+            .await?;
         message::Entity::update_many()
             .col_expr(message::Column::Status, Expr::value(ERROR))
             .col_expr(message::Column::ErrorCode, Expr::value(TURN_INTERRUPTED))
@@ -1499,7 +1506,7 @@ impl Agent {
             backend_session_id: row.backend_session_id,
             user_message: text.unwrap_or_default().to_owned(),
             language: general.language,
-            today: Utc::now().date_naive(),
+            today: crate::catalog::today(),
             tools_token: tools_token.clone(),
             tools_url: self.tools_url.get().cloned(),
             model: row.model,

@@ -155,6 +155,22 @@ impl QbittorrentClient {
         read_json(SERVICE, self.read(&cookie, "/torrents/info").await?).await
     }
 
+    /// The same, with the cookie of an earlier sign-in when there is one: qBittorrent
+    /// is signed into again only when it refuses it, and `cookie` keeps the new one.
+    pub async fn torrents_with(&self, cookie: &mut Option<String>) -> Result<Vec<Torrent>, ConnectorError> {
+        if let Some(known) = cookie.as_deref() {
+            match self.read(known, "/torrents/info").await {
+                Ok(response) => return read_json(SERVICE, response).await,
+                Err(ConnectorError::Unauthorized { .. }) => *cookie = None,
+                Err(error) => return Err(error),
+            }
+        }
+        let fresh = self.sign_in().await?;
+        let response = self.read(&fresh, "/torrents/info").await?;
+        *cookie = Some(fresh);
+        read_json(SERVICE, response).await
+    }
+
     /// The totals of qBittorrent and every torrent it holds.
     pub async fn overview(&self) -> Result<(ServerState, Vec<Torrent>), ConnectorError> {
         let cookie = self.sign_in().await?;
