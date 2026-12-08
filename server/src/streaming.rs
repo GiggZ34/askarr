@@ -151,22 +151,6 @@ fn is_country(code: &str) -> bool {
     code.len() == 2 && code.bytes().all(|b| b.is_ascii_uppercase())
 }
 
-/// A name to sort by: lower case, without the accents of Latin letters.
-fn sort_key(name: &str) -> String {
-    const ACCENTED: &str = "àáâãäåçèéêëìíîïñòóôõöùúûüýÿ";
-    const PLAIN: &str = "aaaaaaceeeeiiiinooooouuuuyy";
-    name.to_lowercase()
-        .chars()
-        .map(|c| {
-            ACCENTED
-                .chars()
-                .position(|a| a == c)
-                .and_then(|i| PLAIN.chars().nth(i))
-                .unwrap_or(c)
-        })
-        .collect()
-}
-
 fn logo_url(path: Option<&str>) -> Option<String> {
     path.map(|path| format!("{LOGO_BASE_URL}{path}"))
 }
@@ -424,7 +408,7 @@ impl Streaming {
             profile_id: Set(profile_id.to_owned()),
             country: Set(choice.country.clone()),
             only_mine: Set(choice.only_mine),
-            subscriptions: Set(serde_json::to_string(&choice.subscriptions).unwrap_or_else(|_| "[]".into())),
+            subscriptions: Set(store::json_text(&choice.subscriptions)),
             updated_at: Set(store::now()),
         };
         // One statement: two first saves at once must not both insert.
@@ -460,7 +444,7 @@ impl Streaming {
                 code: region.iso_3166_1,
             })
             .collect();
-        countries.sort_by_key(|country| sort_key(&country.name));
+        countries.sort_by_key(|country| crate::text::unaccented(&country.name));
         Ok(countries)
     }
 
@@ -682,12 +666,6 @@ mod tests {
             note_line(&listed, true, Some("Camille")).starts_with("[Streaming subscriptions of Camille:")
         );
         assert!(note_line(&listed, true, None).ends_with("propose only titles they include]"));
-    }
-
-    #[test]
-    fn accents_do_not_change_the_order() {
-        assert_eq!(sort_key("États-Unis"), "etats-unis");
-        assert!(sort_key("États-Unis") < sort_key("France"));
     }
 
     #[test]

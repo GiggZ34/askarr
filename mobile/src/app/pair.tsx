@@ -2,16 +2,15 @@ import Constants from 'expo-constants';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Platform } from 'react-native';
+import { Platform } from 'react-native';
 
-import { ApiError, UNEXPECTED_RESPONSE, createApiClient, revokeOwnDevice, unwrap } from '@/api/client';
+import { unwrap } from '@/api/client';
 import { Button, ButtonRow, Field, Notice, Screen, Section, Title } from '@/components/ui';
-import { reachServer } from '@/features/access/reach';
+import { afterUnencryptedWarning, askarrAt, keepOrRevoke } from '@/features/access/server-submit';
 import { errorText } from '@/i18n';
 import {
   formatPairingCode,
   isCompletePairingCode,
-  isUnencryptedPublicAddress,
   normalizeServerAddress,
   readPairingLink,
 } from '@/lib/server-address';
@@ -44,24 +43,19 @@ export default function PairScreen() {
     if (name.trim() === '') return setProblem(t('pair.nameRequired'));
     setProblem(null);
 
-    // Over the Internet in plain HTTP, the code and the token could be read on the way.
-    if (isUnencryptedPublicAddress(serverUrl)) {
-      Alert.alert(t('pair.unencryptedTitle'), t('pair.unencryptedBody'), [
-        { text: t('common.cancel'), style: 'cancel' },
-        { text: t('pair.unencryptedContinue'), style: 'destructive', onPress: () => void pairWith(serverUrl) },
-      ]);
-      return;
-    }
-    void pairWith(serverUrl);
+    afterUnencryptedWarning(
+      t,
+      serverUrl,
+      { body: t('pair.unencryptedBody'), continue: t('pair.unencryptedContinue') },
+      () => void pairWith(serverUrl),
+    );
   };
 
   const pairWith = async (serverUrl: string) => {
     setBusy(true);
     setProblem(null);
     try {
-      const api = createApiClient({ baseUrl: serverUrl, appVersion: APP_VERSION });
-      const server = await reachServer(api);
-      if (typeof server?.serverId !== 'string') throw new ApiError(0, UNEXPECTED_RESPONSE, 'Not an Askarr server');
+      const api = await askarrAt(serverUrl);
       const paired = await unwrap(
         api.POST('/api/v1/pairing', {
           body: {
@@ -72,24 +66,14 @@ export default function PairScreen() {
           },
         }),
       );
-      try {
-        await pair({
-          serverUrl,
-          serverId: paired.server.serverId,
-          token: paired.token,
-          deviceId: paired.device.id,
-          role: 'owner',
-        });
-      } catch (error) {
-        // The token could not be kept, so the device the server just registered is unusable.
-        await revokeOwnDevice({
-          baseUrl: serverUrl,
-          appVersion: APP_VERSION,
-          token: paired.token,
-          deviceId: paired.device.id,
-        });
-        throw error;
-      }
+      const session = {
+        serverUrl,
+        serverId: paired.server.serverId,
+        token: paired.token,
+        deviceId: paired.device.id,
+        role: 'owner' as const,
+      };
+      await keepOrRevoke(() => pair(session), session);
     } catch (error) {
       setProblem(errorText(t, error));
       setBusy(false);

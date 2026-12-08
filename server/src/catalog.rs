@@ -353,24 +353,7 @@ impl Catalog {
         );
         self.cached(&key, Duration::hours(SEARCH_TTL_HOURS), || async {
             let response = client.search(scope, query, page, &language).await?;
-            let mut genres = HashMap::new();
-            for media_type in [MediaType::Movie, MediaType::Tv] {
-                if scope.is_none_or(|s| s == media_type) {
-                    genres.insert(
-                        media_type,
-                        self.genre_names(&client, media_type, &language).await?,
-                    );
-                }
-            }
-            Ok(SearchPage {
-                items: response
-                    .results
-                    .into_iter()
-                    .filter_map(|result| search_item(result, scope, &genres))
-                    .collect(),
-                page: response.page,
-                total_pages: response.total_pages.min(MAX_PAGE),
-            })
+            self.mixed_page(&client, &language, response, scope).await
         })
         .await
     }
@@ -436,24 +419,7 @@ impl Catalog {
                 );
                 self.cached(&key, Duration::hours(SEARCH_TTL_HOURS), || async {
                     let response = client.trending(scope, page, &language).await?;
-                    let mut genres = HashMap::new();
-                    for media_type in [MediaType::Movie, MediaType::Tv] {
-                        if scope.is_none_or(|s| s == media_type) {
-                            genres.insert(
-                                media_type,
-                                self.genre_names(&client, media_type, &language).await?,
-                            );
-                        }
-                    }
-                    Ok(SearchPage {
-                        items: response
-                            .results
-                            .into_iter()
-                            .filter_map(|result| search_item(result, scope, &genres))
-                            .collect(),
-                        page: response.page,
-                        total_pages: response.total_pages.min(MAX_PAGE),
-                    })
+                    self.mixed_page(&client, &language, response, scope).await
                 })
                 .await
             }
@@ -608,6 +574,31 @@ impl Catalog {
         .await
     }
 
+    /// A page of films, series, or both when `scope` is `None`, with the genres named.
+    async fn mixed_page(
+        &self,
+        client: &TmdbClient,
+        language: &str,
+        response: tmdb::SearchResponse,
+        scope: Option<MediaType>,
+    ) -> Result<SearchPage, CatalogError> {
+        let mut genres = HashMap::new();
+        for media_type in [MediaType::Movie, MediaType::Tv] {
+            if scope.is_none_or(|s| s == media_type) {
+                genres.insert(media_type, self.genre_names(client, media_type, language).await?);
+            }
+        }
+        Ok(SearchPage {
+            items: response
+                .results
+                .into_iter()
+                .filter_map(|result| search_item(result, scope, &genres))
+                .collect(),
+            page: response.page,
+            total_pages: response.total_pages.min(MAX_PAGE),
+        })
+    }
+
     async fn genre_names(
         &self,
         client: &TmdbClient,
@@ -670,7 +661,7 @@ impl Catalog {
     /// Keeps a local copy of a title Askarr acted on, and returns it.
     pub async fn remember(&self, details: &TitleDetails) -> Result<title::Model, CatalogError> {
         let info = &details.info;
-        let genres = serde_json::to_string(&info.genres).unwrap_or_else(|_| "[]".into());
+        let genres = store::json_text(&info.genres);
         title::Entity::insert(title::ActiveModel {
             id: Set(store::new_id()),
             media_type: Set(info.media_type.as_str().to_owned()),
@@ -778,32 +769,17 @@ fn page_of(response: tmdb::SearchResponse, media_type: MediaType, names: HashMap
     }
 }
 
-/// Lower case, without accents, spaces or punctuation: `Science-Fiction` and
-/// `science fiction` are the same genre.
-fn fold(text: &str) -> String {
-    text.to_lowercase()
-        .chars()
-        .filter_map(|c| match c {
-            'à' | 'â' | 'ä' => Some('a'),
-            'é' | 'è' | 'ê' | 'ë' => Some('e'),
-            'î' | 'ï' => Some('i'),
-            'ô' | 'ö' => Some('o'),
-            'ù' | 'û' | 'ü' => Some('u'),
-            'ç' => Some('c'),
-            c if c.is_alphanumeric() => Some(c),
-            _ => None,
-        })
-        .collect()
-}
-
 /// The genre a name designates: the one called exactly so, else the one whose name
 /// contains it (`science-fiction` for the series genre "Science-Fiction & Fantastique").
 fn genre_id(wanted: &str, names: &HashMap<i32, String>) -> Option<i32> {
-    let wanted = fold(wanted);
+    let wanted = crate::text::letters(wanted);
     if wanted.is_empty() {
         return None;
     }
-    let mut folded: Vec<(i32, String)> = names.iter().map(|(id, name)| (*id, fold(name))).collect();
+    let mut folded: Vec<(i32, String)> = names
+        .iter()
+        .map(|(id, name)| (*id, crate::text::letters(name)))
+        .collect();
     folded.sort();
     folded
         .iter()

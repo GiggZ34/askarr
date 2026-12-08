@@ -195,6 +195,42 @@ impl Default for RadarrSettings {
     }
 }
 
+/// A service Askarr reaches at an address, with the secret of its section.
+pub trait Reached: Section {
+    fn url(&self) -> Option<&str>;
+}
+
+/// A service whose address and secret are both set.
+pub struct Endpoint<S> {
+    pub settings: S,
+    pub url: String,
+    pub secret: String,
+}
+
+impl Reached for RadarrSettings {
+    fn url(&self) -> Option<&str> {
+        self.url.as_deref()
+    }
+}
+
+impl Reached for SonarrSettings {
+    fn url(&self) -> Option<&str> {
+        self.url.as_deref()
+    }
+}
+
+impl Reached for ProwlarrSettings {
+    fn url(&self) -> Option<&str> {
+        self.url.as_deref()
+    }
+}
+
+impl Reached for QbittorrentSettings {
+    fn url(&self) -> Option<&str> {
+        self.url.as_deref()
+    }
+}
+
 impl Section for RadarrSettings {
     const KEY: &'static str = "radarr";
     const SECRET: Option<&'static str> = Some(secret_names::RADARR_API_KEY);
@@ -692,6 +728,32 @@ impl SettingsStore {
         String::from_utf8(plain)
             .map(Some)
             .map_err(|_| SettingsError::Corrupt(name.into()))
+    }
+
+    /// The settings, address and secret of a service, when the address and the secret
+    /// are both set.
+    pub async fn endpoint<S: Reached>(&self) -> Result<Option<Endpoint<S>>, SettingsError> {
+        let settings = self.load::<S>().await?;
+        let Some(url) = settings.url().map(str::to_owned) else {
+            return Ok(None);
+        };
+        let Some(name) = S::SECRET else {
+            return Ok(None);
+        };
+        Ok(self.secret(name).await?.map(|secret| Endpoint {
+            settings,
+            url,
+            secret,
+        }))
+    }
+
+    /// Whether a service has its address and its secret, without reading the secret.
+    pub async fn is_reachable<S: Reached>(&self) -> Result<bool, SettingsError> {
+        let set = self.load::<S>().await?.url().is_some();
+        Ok(match (set, S::SECRET) {
+            (true, Some(name)) => self.secret_is_set(name).await?,
+            _ => false,
+        })
     }
 
     pub async fn secret_is_set(&self, name: &str) -> Result<bool, SettingsError> {

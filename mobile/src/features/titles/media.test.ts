@@ -47,12 +47,12 @@ describe('titleChips', () => {
   it('counts the seasons and episodes of a series, one or many', () => {
     expect(titleChips(t, title({ mediaType: 'tv', seasons: 1, episodes: 26 }))).toEqual([
       { label: 'media.tv' },
-      { label: 'media.seasonsOne {"n":1}' },
-      { label: 'media.episodesMany {"n":26}' },
+      { label: 'media.seasons {"count":1}' },
+      { label: 'media.episodes {"count":26}' },
     ]);
     expect(titleChips(t, title({ mediaType: 'tv', seasons: 3, episodes: 1 })).slice(1)).toEqual([
-      { label: 'media.seasonsMany {"n":3}' },
-      { label: 'media.episodesOne {"n":1}' },
+      { label: 'media.seasons {"count":3}' },
+      { label: 'media.episodes {"count":1}' },
     ]);
   });
 });

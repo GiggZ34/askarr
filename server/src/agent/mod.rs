@@ -42,7 +42,7 @@ use crate::{
     proposals::{self, Proposal, Proposals},
     settings::{
         AgentSettings, GeneralSettings, Language, MAX_MODEL_CHARS, ProviderId, ProviderMode, RadarrSettings,
-        SettingsError, SettingsStore, SonarrSettings, secret_names,
+        SettingsError, SettingsStore, SonarrSettings,
     },
     store::{
         self, Db,
@@ -808,10 +808,8 @@ impl Agent {
 
     /// What the model is told of the services the server lacks to add titles.
     async fn library_note(&self) -> Result<Option<String>, SettingsError> {
-        let radarr = self.settings.load::<RadarrSettings>().await?.url.is_some()
-            && self.settings.secret_is_set(secret_names::RADARR_API_KEY).await?;
-        let sonarr = self.settings.load::<SonarrSettings>().await?.url.is_some()
-            && self.settings.secret_is_set(secret_names::SONARR_API_KEY).await?;
+        let radarr = self.settings.is_reachable::<RadarrSettings>().await?;
+        let sonarr = self.settings.is_reachable::<SonarrSettings>().await?;
         Ok(library_line(radarr, sonarr).map(str::to_owned))
     }
 

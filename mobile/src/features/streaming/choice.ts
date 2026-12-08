@@ -1,4 +1,5 @@
 import type { Schemas } from '@/api/client';
+import { unaccented } from '@/lib/text';
 
 export type StreamingView = Schemas['StreamingView'];
 export type StreamingChoice = Schemas['StreamingChoice'];
@@ -32,11 +33,7 @@ export function withToggled(choice: StreamingChoice, providerId: number, country
 
 /** Lower case, without accents: "Télé" is found by "tele". */
 export function folded(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .trim();
+  return unaccented(text).trim();
 }
 
 /** The items whose name holds the words searched, in any order. */

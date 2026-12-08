@@ -30,8 +30,8 @@ use crate::{
     fiches::FicheSummary,
     http::UserAction,
     settings::{
-        BYTES_PER_GB, QbittorrentSettings, RadarrSettings, SettingsError, SettingsStore, SonarrSettings,
-        secret_names,
+        BYTES_PER_GB, Endpoint, QbittorrentSettings, RadarrSettings, SettingsError, SettingsStore,
+        SonarrSettings,
     },
 };
 
@@ -910,9 +910,16 @@ impl Library {
 
     /// The torrents of qBittorrent. None when it is not set.
     async fn torrents(&self) -> Result<Vec<Torrent>, ReadError> {
-        let stored = self.settings.load::<QbittorrentSettings>().await?;
-        let password = self.settings.secret(secret_names::QBITTORRENT_PASSWORD).await?;
-        let (Some(url), Some(username), Some(password)) = (stored.url, stored.username, password) else {
+        let Some(Endpoint {
+            settings:
+                QbittorrentSettings {
+                    username: Some(username),
+                    ..
+                },
+            url,
+            secret: password,
+        }) = self.settings.endpoint::<QbittorrentSettings>().await?
+        else {
             return Ok(Vec::new());
         };
         let mut session = self.qbittorrent.lock().await;
@@ -969,20 +976,19 @@ impl Library {
     }
 
     async fn client(&self, kind: ArrKind) -> Result<Option<ArrClient>, SettingsError> {
-        let (url, secret) = match kind {
-            ArrKind::Radarr => (
-                self.settings.load::<RadarrSettings>().await?.url,
-                secret_names::RADARR_API_KEY,
-            ),
-            ArrKind::Sonarr => (
-                self.settings.load::<SonarrSettings>().await?.url,
-                secret_names::SONARR_API_KEY,
-            ),
+        let reached = match kind {
+            ArrKind::Radarr => self
+                .settings
+                .endpoint::<RadarrSettings>()
+                .await?
+                .map(|e| (e.url, e.secret)),
+            ArrKind::Sonarr => self
+                .settings
+                .endpoint::<SonarrSettings>()
+                .await?
+                .map(|e| (e.url, e.secret)),
         };
-        let (Some(url), Some(key)) = (url, self.settings.secret(secret).await?) else {
-            return Ok(None);
-        };
-        Ok(Some(ArrClient::new(self.http.clone(), kind, &url, &key)))
+        Ok(reached.map(|(url, key)| ArrClient::new(self.http.clone(), kind, &url, &key)))
     }
 
     /// The indexers the downloads of a title came from, the latest first: one for a
@@ -1196,14 +1202,6 @@ pub fn imdb_number(id: &str) -> Option<i64> {
     id.strip_prefix("tt")?.parse().ok().filter(|number| *number > 0)
 }
 
-/// A name without its case, spaces and punctuation, as the names of releases are read.
-fn plain(name: &str) -> String {
-    name.chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
 /// Whether another film has the name and the year of this one, `record` being Radarr's
 /// own record of it. False when Radarr cannot tell: the film is then added as any other.
 async fn namesake(client: &ArrClient, record: &Value) -> bool {
@@ -1217,7 +1215,7 @@ async fn namesake(client: &ArrClient, record: &Value) -> bool {
     let names: Vec<String> = [Some(title), record["originalTitle"].as_str()]
         .into_iter()
         .flatten()
-        .map(plain)
+        .map(crate::text::letters)
         .filter(|name| !name.is_empty())
         .collect();
     match client.find_movies(&format!("{title} {year}")).await {
@@ -1227,7 +1225,7 @@ async fn namesake(client: &ArrClient, record: &Value) -> bool {
                 && [Some(film.title.as_str()), film.original_title.as_deref()]
                     .into_iter()
                     .flatten()
-                    .any(|name| names.contains(&plain(name)))
+                    .any(|name| names.contains(&crate::text::letters(name)))
         }),
         Err(error) => {
             tracing::warn!(%error, "could not look for films of the same name");

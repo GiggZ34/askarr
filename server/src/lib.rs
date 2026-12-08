@@ -27,5 +27,6 @@ pub mod sources;
 pub mod store;
 pub mod streaming;
 pub mod taste;
+pub mod text;
 pub mod tools;
 pub mod watchlist;

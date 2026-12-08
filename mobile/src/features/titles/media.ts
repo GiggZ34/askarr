@@ -13,7 +13,7 @@ export function serviceFor(mediaType: MediaType): ArrService {
 }
 
 function counted(t: TFunction, key: 'seasons' | 'episodes', n: number): string {
-  return t(`media.${key}${n > 1 ? 'Many' : 'One'}`, { n });
+  return t(`media.${key}`, { count: n });
 }
 
 /** `Film · 2024 · 2 h 46` or `Series · 1998 · 1 season, 26 episodes`, with what is known. */
@@ -43,8 +43,8 @@ export function titleChips(t: TFunction, title: Schemas['TitleDetail']): TitleCh
     const runtime = runtimeParts(title.runtimeMinutes);
     chips.push({ label: t(runtime.hours > 0 ? 'media.runtimeHours' : 'media.runtimeMinutes', runtime) });
   }
-  if (title.seasons) chips.push({ label: t(title.seasons > 1 ? 'media.seasonsMany' : 'media.seasonsOne', { n: title.seasons }) });
-  if (title.episodes) chips.push({ label: t(title.episodes > 1 ? 'media.episodesMany' : 'media.episodesOne', { n: title.episodes }) });
+  if (title.seasons) chips.push({ label: counted(t, 'seasons', title.seasons) });
+  if (title.episodes) chips.push({ label: counted(t, 'episodes', title.episodes) });
   for (const genre of title.genres) chips.push({ label: genre });
   return chips;
 }

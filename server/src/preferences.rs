@@ -271,15 +271,6 @@ impl Preferences {
     }
 }
 
-fn list<T: serde::de::DeserializeOwned>(json: &str) -> Vec<T> {
-    store::json_list(json, "profile preferences")
-}
-
-/// A list of keys as JSON text.
-fn json<T: Serialize>(list: &[T]) -> String {
-    serde_json::to_string(list).unwrap_or_else(|_| "[]".to_owned())
-}
-
 #[derive(Clone)]
 pub struct PreferencesStore {
     db: Db,
@@ -300,9 +291,9 @@ impl PreferencesStore {
         };
         Ok(Preferences {
             about: row.about,
-            liked_genres: list(&row.liked_genres),
-            avoided_genres: list(&row.avoided_genres),
-            watches: list(&row.watches),
+            liked_genres: store::json_list(&row.liked_genres, "liked genres"),
+            avoided_genres: store::json_list(&row.avoided_genres, "avoided genres"),
+            watches: store::json_list(&row.watches, "watched kinds"),
             audience: Audience::parse(&row.audience),
             max_film_minutes: row.max_film_minutes,
             films_from_year: row.films_from_year,
@@ -315,9 +306,9 @@ impl PreferencesStore {
         let row = profile_preference::ActiveModel {
             profile_id: Set(profile_id.to_owned()),
             about: Set(stated.about.clone()),
-            liked_genres: Set(json(&stated.liked_genres)),
-            avoided_genres: Set(json(&stated.avoided_genres)),
-            watches: Set(json(&stated.watches)),
+            liked_genres: Set(store::json_text(&stated.liked_genres)),
+            avoided_genres: Set(store::json_text(&stated.avoided_genres)),
+            watches: Set(store::json_text(&stated.watches)),
             audience: Set(stated.audience.as_str().to_owned()),
             max_film_minutes: Set(stated.max_film_minutes),
             films_from_year: Set(stated.films_from_year),

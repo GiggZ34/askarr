@@ -120,7 +120,7 @@ function ConversationRow({
         ? date.toLocaleDateString(language, { weekday: 'long' })
         : date.toLocaleDateString(language, { day: 'numeric', month: 'short' });
   const { count, added, titles } = item.proposals;
-  const counted = (key: 'proposals' | 'added', n: number) => t(`history.${key}${n > 1 ? 'Many' : 'One'}`, { n });
+  const counted = (key: 'proposals' | 'added', n: number) => t(`history.${key}`, { count: n });
   // A conversation for several people says with whom, or who shared it. A server one
   // version behind does not send the people: the conversation is then the person's own.
   const participants = item.participants ?? [];

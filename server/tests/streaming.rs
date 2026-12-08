@@ -14,7 +14,7 @@ use askarr::{
     tools::{GET_TITLE, Turn},
 };
 use axum::http::{Method, StatusCode};
-use common::{Response, TestApp};
+use common::{Response, TestApp, answer};
 use serde_json::{Value, json};
 
 const PATH: &str = "/api/v1/me/streaming";
@@ -172,22 +172,6 @@ async fn a_title_says_where_the_profile_can_watch_it() {
 
     let unknown = app.get("/api/v1/titles/movie/1/watch", &owner).await;
     assert_eq!(unknown.status, StatusCode::NOT_FOUND, "{}", unknown.text);
-}
-
-/// The text of the answer a turn streamed.
-fn answer(turn: &Response) -> String {
-    assert_eq!(turn.status, StatusCode::OK, "{}", turn.text);
-    turn.text
-        .split("\n\n")
-        .filter(|block| block.contains("event: text.delta"))
-        .filter_map(|block| block.lines().find_map(|line| line.strip_prefix("data: ")))
-        .map(|data| {
-            serde_json::from_str::<Value>(data).expect("event data")["text"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned()
-        })
-        .collect()
 }
 
 #[tokio::test]
