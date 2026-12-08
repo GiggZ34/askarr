@@ -4,7 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import type { Schemas } from '@/api/client';
 import { useSettings } from '@/api/hooks';
 import { Icon, Star } from '@/components/icons';
-import { OnPlatform } from '@/features/streaming/on-platform';
+import { OnPlatformLine, useMyPlatform } from '@/features/streaming/on-platform';
 import { LibraryBadge } from '@/features/titles/library-state';
 import { titleMeta } from '@/features/titles/media';
 import { Poster } from '@/features/titles/poster';
@@ -37,6 +37,7 @@ export function ProposalCard({
   const { t } = useTranslation();
   const colors = useColors();
   const { title } = proposal;
+  const platform = useMyPlatform(title.mediaType, title.tmdbId);
   const rating = title.tmdbRating == null ? null : formatRating(title.tmdbRating, currentLanguage());
   return (
     <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -48,7 +49,7 @@ export function ProposalCard({
           </Text>
           <Text style={[styles.meta, { color: colors.muted }]}>{titleMeta(t, title)}</Text>
           {title.upcoming ? <UpcomingLine upcoming={title.upcoming} /> : null}
-          <OnPlatform mediaType={title.mediaType} tmdbId={title.tmdbId} />
+          {platform ? <OnPlatformLine on={platform.on} home={platform.home} /> : null}
           <View style={styles.footer}>
             {rating === null ? (
               <View />
@@ -58,7 +59,7 @@ export function ProposalCard({
                 <Text style={[styles.ratingText, { color: colors.text }]}>{rating}</Text>
               </View>
             )}
-            <ProposalAction proposal={proposal} onAdd={onAdd} />
+            <ProposalAction proposal={proposal} onAdd={onAdd} onSubscription={platform !== undefined} />
           </View>
         </View>
       </View>
@@ -76,13 +77,24 @@ export function ProposalCard({
 }
 
 /** The state of the title when it has one in the library; otherwise what can be done with the proposal. */
-function ProposalAction({ proposal, onAdd }: { proposal: Proposal; onAdd?: () => void }) {
+function ProposalAction({
+  proposal,
+  onAdd,
+  onSubscription,
+}: {
+  proposal: Proposal;
+  onAdd?: () => void;
+  /** Included in one of the person's subscriptions: kept to watch rather than added. */
+  onSubscription: boolean;
+}) {
   const { t } = useTranslation();
   const colors = useColors();
   const settings = useSettings();
   const { status, title } = proposal;
   // Without Radarr, or Sonarr, there is no library: the title is kept to watch on a platform.
-  if (!canAdd(settings.data, title.mediaType)) {
+  // On a subscription, there is nothing to download: it is kept to watch. Adding stays on its page.
+  const toWatch = onSubscription && title.library.status === 'absent' && status === 'proposed';
+  if (!canAdd(settings.data, title.mediaType) || toWatch) {
     return <WatchButton mediaType={title.mediaType} tmdbId={title.tmdbId} title={title.title} compact />;
   }
   if (title.library.status !== 'absent') return <LibraryBadge state={title.library} upcoming={title.upcoming} />;
