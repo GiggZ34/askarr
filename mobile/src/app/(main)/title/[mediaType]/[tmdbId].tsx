@@ -8,6 +8,7 @@ import { useManualRefresh, usePreorderSeason, useSettings, useTitle } from '@/ap
 import { Icon } from '@/components/icons';
 import { AboveKeyboard, Button, ButtonRow, Failure, LoadError, Loading } from '@/components/ui';
 import { MyRating } from '@/features/fiches/my-rating';
+import { useMyPlatform } from '@/features/streaming/on-platform';
 import { WhereToWatch } from '@/features/streaming/where-to-watch';
 import { AddSheet } from '@/features/titles/add-sheet';
 import { CastStrip } from '@/features/titles/cast-strip';
@@ -82,6 +83,7 @@ export default function TitleScreen() {
   const tmdbId = Number(params.tmdbId);
   const title = useTitle(mediaType, tmdbId);
   const settings = useSettings();
+  const onSubscription = useMyPlatform(mediaType, tmdbId) !== undefined;
   const preorderSeason = usePreorderSeason();
   const { refreshing, refresh } = useManualRefresh(title.refetch);
   const [confirming, setConfirming] = useState(false);
@@ -120,6 +122,8 @@ export default function TitleScreen() {
   const chips = titleChips(t, data);
   // Without Radarr, or Sonarr, there is no library: the title is kept to watch instead.
   const addable = canAdd(settings.data, mediaType);
+  // On a subscription, nothing to download: keeping it to watch comes first, adding after.
+  const toWatchFirst = addable && status === 'absent' && !data.upcoming && onSubscription;
   const watched = watchedText(t, data.fiche, language);
 
   return (
@@ -170,7 +174,7 @@ export default function TitleScreen() {
           {data.upcoming ? <UpcomingLine upcoming={data.upcoming} large /> : null}
 
           <View style={styles.actions}>
-            {addable ? null : <WatchButton mediaType={mediaType} tmdbId={tmdbId} title={data.title} />}
+            {addable && !toWatchFirst ? null : <WatchButton mediaType={mediaType} tmdbId={tmdbId} title={data.title} />}
             {addable && data.nextSeason && !data.nextSeason.monitored ? (
               <ButtonRow>
                 <Button
@@ -187,6 +191,7 @@ export default function TitleScreen() {
                   title={t(data.upcoming ? 'upcoming.preorderIn' : 'library.addTo', {
                     service: t(`services.${serviceFor(mediaType)}`),
                   })}
+                  variant={toWatchFirst ? 'secondary' : 'primary'}
                   onPress={() => setConfirming(true)}
                 />
               </ButtonRow>
