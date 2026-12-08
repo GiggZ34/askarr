@@ -2,18 +2,19 @@
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode, header::HOST},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 use super::extract::{ApiJson, ClientIp, CurrentDevice, CurrentProfile};
 use crate::{
     app::AppState,
     auth::PairingRequest,
-    error::{ApiResult, ErrorBody},
+    error::{ApiError, ApiResult, ErrorBody},
+    server_key::is_challenge,
     store::entities::device,
 };
 
@@ -24,6 +25,19 @@ pub struct ServerInfo {
     pub server_id: String,
     pub version: String,
     pub min_app_version: String,
+    /// The public key of this installation, base64url (32 bytes, Ed25519).
+    pub identity_key: String,
+    /// With `challenge`: its signature, base64url (64 bytes), of
+    /// `askarr server proof v1` + newline + serverId + newline + challenge.
+    pub proof: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ServerInfoParams {
+    /// Random base64url text, 16 to 128 characters, chosen by the phone: the server
+    /// signs it to prove who it is.
+    pub challenge: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -100,6 +114,8 @@ impl Device {
 pub struct PairedServer {
     pub server_id: String,
     pub version: String,
+    /// The public key the app keeps, to check the server's proofs later.
+    pub identity_key: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -133,16 +149,34 @@ pub struct DeviceList {
 
 #[utoipa::path(
     get, path = "/api/v1/server", tag = "pairing",
-    description = "Identifies the server. No token needed: the app calls it to check an address.",
+    description = "Identifies the server. No token needed: the app calls it to check an address. With `challenge`, the server signs it with the key of this installation: the app checks the signature with the key it kept at pairing before it sends its token.",
     security(()),
-    responses((status = 200, body = ServerInfo))
+    params(ServerInfoParams),
+    responses((status = 200, body = ServerInfo), (status = 400, body = ErrorBody, description = "`validation_failed`: a challenge that is not base64url of 16 to 128 characters"))
 )]
-pub async fn server_info(State(state): State<AppState>) -> Json<ServerInfo> {
-    Json(ServerInfo {
+pub async fn server_info(
+    State(state): State<AppState>,
+    Query(params): Query<ServerInfoParams>,
+) -> ApiResult<Json<ServerInfo>> {
+    let proof = match params.challenge.as_deref() {
+        Some(challenge) if is_challenge(challenge) => {
+            Some(state.server_key.prove(&state.server_id, challenge))
+        }
+        Some(_) => {
+            return Err(ApiError::validation(
+                "challenge",
+                "expected base64url of 16 to 128 characters",
+            ));
+        }
+        None => None,
+    };
+    Ok(Json(ServerInfo {
         server_id: state.server_id.clone(),
         version: super::SERVER_VERSION.to_owned(),
         min_app_version: super::MIN_APP_VERSION.to_owned(),
-    })
+        identity_key: state.server_key.public_key().to_owned(),
+        proof,
+    }))
 }
 
 #[utoipa::path(
@@ -208,6 +242,7 @@ pub async fn pair(
         device: Device::from_model(device, None, owner.as_ref().map_or("", |owner| &owner.name)),
         token,
         server: PairedServer {
+            identity_key: state.server_key.public_key().to_owned(),
             server_id: state.server_id.clone(),
             version: super::SERVER_VERSION.to_owned(),
         },

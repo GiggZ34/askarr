@@ -6,7 +6,7 @@ import { Platform } from 'react-native';
 
 import { ApiError, unwrap } from '@/api/client';
 import { Button, ButtonRow, Field, Notice, Paragraph, Screen, Section, Title } from '@/components/ui';
-import { afterUnencryptedWarning, askarrAt, keepOrRevoke } from '@/features/access/server-submit';
+import { askarrAt, keepOrRevoke, unencryptedProblem } from '@/features/access/server-submit';
 import { errorText } from '@/i18n';
 import { normalizeServerAddress } from '@/lib/server-address';
 import { APP_VERSION, useSession } from '@/session/session';
@@ -34,12 +34,9 @@ export default function SignInScreen() {
     if (password === '') return setProblem(t('signIn.passwordRequired'));
     setProblem(null);
 
-    afterUnencryptedWarning(
-      t,
-      serverUrl,
-      { body: t('signIn.unencryptedBody'), continue: t('signIn.unencryptedContinue') },
-      () => void signInTo(serverUrl),
-    );
+    const unsafe = unencryptedProblem(t, serverUrl);
+    if (unsafe) return setProblem(unsafe);
+    void signInTo(serverUrl);
   };
 
   const signInTo = async (serverUrl: string) => {
@@ -64,6 +61,7 @@ export default function SignInScreen() {
         token: signedIn.token,
         deviceId: signedIn.device.id,
         role: signedIn.profile.role,
+        identityKey: signedIn.server.identityKey,
       };
       // Nothing to set up for a member: the connection assistant is the owner's.
       await keepOrRevoke(() => pair(session, { fresh: false }), session);

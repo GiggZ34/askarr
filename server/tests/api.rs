@@ -26,6 +26,66 @@ async fn server_and_health_need_no_token() {
 }
 
 #[tokio::test]
+async fn the_server_proves_who_it_is_with_the_key_given_at_pairing() {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use ring::signature::{ED25519, UnparsedPublicKey};
+
+    let app = TestApp::new().await;
+    let code = app.state.auth.create_code("test").await.expect("code");
+    let paired = app.pair_with(&code.code, "Pixel", "10.0.0.2").await;
+    assert_eq!(paired.status, StatusCode::OK, "{}", paired.text);
+    let key = paired.body["server"]["identityKey"]
+        .as_str()
+        .expect("key")
+        .to_owned();
+
+    let challenge = "aZ09-_challenge-from-the-phone";
+    let answer = app
+        .call(
+            Method::GET,
+            &format!("/api/v1/server?challenge={challenge}"),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    assert_eq!(answer.body["identityKey"], key.as_str());
+    let proof = URL_SAFE_NO_PAD
+        .decode(answer.body["proof"].as_str().expect("proof"))
+        .expect("base64url");
+    let public = UnparsedPublicKey::new(&ED25519, URL_SAFE_NO_PAD.decode(&key).expect("base64url"));
+    let signed = format!("askarr server proof v1\n{}\n{challenge}", app.state.server_id);
+    assert!(public.verify(signed.as_bytes(), &proof).is_ok());
+    // Another challenge, another proof: an old one cannot be played again.
+    assert!(
+        public
+            .verify(b"askarr server proof v1\nother\nchallenge", &proof)
+            .is_err()
+    );
+
+    // Without a challenge, no proof; a challenge of another shape is refused.
+    let plain = app.call(Method::GET, "/api/v1/server", None, None).await;
+    assert_eq!(plain.body["proof"], Value::Null);
+    for bad in ["short", "has%20space%20in%20it-xxxxx"] {
+        let refused = app
+            .call(
+                Method::GET,
+                &format!("/api/v1/server?challenge={bad}"),
+                None,
+                None,
+            )
+            .await;
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{bad}: {}", refused.text);
+    }
+
+    // The key is kept: built again from the same data, the server has the same one.
+    let again = askarr::server_key::ServerKey::load_or_create(&app.state.settings)
+        .await
+        .expect("key");
+    assert_eq!(again.public_key(), key);
+}
+
+#[tokio::test]
 async fn two_devices_pair_and_a_revoked_one_is_refused_at_once() {
     let app = TestApp::new().await;
     let first = app.pair("Pixel").await;

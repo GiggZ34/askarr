@@ -67,10 +67,6 @@ export const fr = {
     invalidAddress: "Cette adresse n'est pas valide.",
     incompleteCode: 'Le code fait huit caractères.',
     nameRequired: 'Donnez un nom à ce téléphone.',
-    unencryptedTitle: 'Liaison non chiffrée',
-    unencryptedBody:
-      "Cette adresse est publique et en HTTP : le code d'appairage et vos échanges circuleraient en clair sur Internet. Préférez Tailscale ou une adresse en HTTPS.",
-    unencryptedContinue: 'Appairer quand même',
     jellyfin: 'Me connecter avec mon compte Jellyfin',
   },
   signIn: {
@@ -84,9 +80,6 @@ export const fr = {
     usernameRequired: "Saisissez votre nom d'utilisateur Jellyfin.",
     passwordRequired: 'Saisissez votre mot de passe Jellyfin.',
     refused: 'Jellyfin refuse ce nom ou ce mot de passe.',
-    unencryptedBody:
-      'Cette adresse est publique et en HTTP : votre mot de passe et vos échanges circuleraient en clair sur Internet. Préférez Tailscale ou une adresse en HTTPS.',
-    unencryptedContinue: 'Me connecter quand même',
   },
   profiles: {
     title: 'Profils',
@@ -597,9 +590,6 @@ export const fr = {
     hint: 'Si le même serveur répond, le téléphone reste appairé.',
     save: 'Enregistrer',
     otherServer: "Un autre serveur Askarr répond à cette adresse. Pour l'utiliser, appairez ce téléphone avec un code.",
-    unencryptedBody:
-      'Cette adresse est publique et en HTTP : tout ce que vous échangez passerait en clair sur Internet. Préférez Tailscale ou une adresse HTTPS.',
-    unencryptedContinue: 'Enregistrer quand même',
   },
   serverChanged: {
     title: "Ce n'est plus le même serveur",
@@ -733,6 +723,8 @@ export const fr = {
   errors: {
     unknown: 'Une erreur est survenue ({{code}}).',
     unknown_failure: 'Une erreur est survenue.',
+    https_required:
+      'Une adresse publique doit passer par HTTPS : en HTTP, le jeton de ce téléphone circulerait en clair. Le réseau local et un VPN restent en HTTP.',
     season_not_known: "Sonarr ne connaît pas encore cette saison. Réessayez plus tard.",
     season_not_upcoming: "Seule une saison à venir peut être précommandée.",
     series_not_monitored: 'Cette série est en pause dans Sonarr.',

@@ -17,6 +17,11 @@ export type Session = {
    * a code always made it the owner's.
    */
   role?: 'owner' | 'member';
+  /**
+   * The public key of the server, kept at pairing: it checks the server's proofs.
+   * Absent on a phone paired before servers had one, until the first check.
+   */
+  identityKey?: string | null;
 };
 
 type SessionState =
@@ -113,20 +118,33 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const session = state.status === 'paired' ? state.session : null;
   const ensureServer = useCallback(async () => {
     if (!session) throw new ApiError(401, 'unauthorized', 'This phone is not paired.');
+    let shown: string | null;
     try {
-      await ensureSameServer({ baseUrl: session.serverUrl, serverId: session.serverId, appVersion: APP_VERSION });
+      shown = await ensureSameServer({
+        baseUrl: session.serverUrl,
+        serverId: session.serverId,
+        appVersion: APP_VERSION,
+        identityKey: session.identityKey,
+      });
     } catch (error) {
       if (error instanceof ApiError && error.code === SERVER_CHANGED) setState({ status: 'changed', session });
       throw error;
     }
-  }, [session]);
+    // Paired before servers had a key: the same server showed its key, kept from now on.
+    if (!session.identityKey && shown) await pair({ ...session, identityKey: shown }, { fresh: false });
+  }, [session, pair]);
 
   const moveServer = useCallback(
     async (serverUrl: string) => {
       if (!session) throw new ApiError(401, 'unauthorized', 'This phone is not paired.');
       // Asked without the token: it goes only to the server it was given by.
-      await ensureSameServer({ baseUrl: serverUrl, serverId: session.serverId, appVersion: APP_VERSION });
-      await pair({ ...session, serverUrl }, { fresh: false });
+      const shown = await ensureSameServer({
+        baseUrl: serverUrl,
+        serverId: session.serverId,
+        appVersion: APP_VERSION,
+        identityKey: session.identityKey,
+      });
+      await pair({ ...session, serverUrl, identityKey: session.identityKey ?? shown }, { fresh: false });
     },
     [session, pair],
   );

@@ -49,6 +49,8 @@ pub enum StartError {
     Io(#[from] std::io::Error),
     #[error("HTTP client: {0}")]
     Http(#[from] reqwest::Error),
+    #[error("server key: {0}")]
+    ServerKey(#[from] crate::server_key::ServerKeyError),
 }
 
 pub struct AppInner {
@@ -74,6 +76,8 @@ pub struct AppInner {
     pub tools: Arc<ToolBox>,
     pub agent: Arc<Agent>,
     pub server_id: String,
+    /// Proves the server is the one a phone was paired with.
+    pub server_key: Arc<crate::server_key::ServerKey>,
     pub started_at: DateTime<Utc>,
     status_cache: Mutex<Expiring<ServicesStatus>>,
 }
@@ -113,6 +117,7 @@ impl AppState {
         let key = MasterKey::load_or_create(config.secret_key.as_deref(), &config.data_dir)?;
         let server_id = load_or_create_server_id(&db).await?;
         let settings = SettingsStore::new(db.clone(), key);
+        let server_key = Arc::new(crate::server_key::ServerKey::load_or_create(&settings).await?);
         let http = connectors::http_client()?;
         let connections = Connections::new(
             settings.clone(),
@@ -205,6 +210,7 @@ impl AppState {
             connections,
             catalog,
             server_id,
+            server_key,
             started_at: Utc::now(),
             status_cache: Mutex::new(Expiring::new(STATUS_TTL)),
         })))

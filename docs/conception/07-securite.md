@@ -100,7 +100,22 @@ l'installation.
 - Sur Tailscale, la liaison est chiffrée par le réseau privé. C'est le mode conseillé,
   et le seul hors de la maison.
 - Qui veut du HTTPS de bout en bout place un proxy devant le serveur ou utilise
-  `tailscale serve`. L'application accepte indifféremment `http://` et `https://`.
+  `tailscale serve`. Sur une adresse privée (réseau local, `.local`, `.lan`,
+  Tailscale), l'application accepte `http://` et `https://`. Une adresse publique doit
+  passer par HTTPS : l'application n'y envoie ni code, ni mot de passe, ni jeton en HTTP.
+
+### Identité du serveur
+
+- Chaque installation a une clé Ed25519, créée au premier démarrage et gardée chiffrée
+  avec les autres secrets. L'identifiant du serveur, lui, est public.
+- À l'appairage, l'application garde la clé publique. Avant d'envoyer son jeton, elle
+  envoie un défi aléatoire (`GET /server?challenge=`) ; le serveur le signe, et
+  l'application vérifie la signature avec la clé gardée. Une machine qui a pris
+  l'adresse sans avoir la clé est refusée : « Ce n'est plus le même serveur ».
+- Un téléphone appairé avant cette version apprend la clé à la première vérification
+  réussie de l'identifiant, puis l'exige.
+- La signature ne chiffre rien : contre une écoute de la liaison, c'est HTTPS ou le
+  réseau privé qui protègent.
 - Le serveur n'active pas le partage entre origines (CORS) : aucune page web n'a de
   raison de l'appeler.
 
