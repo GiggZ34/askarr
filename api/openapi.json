@@ -1291,6 +1291,146 @@
         }
       }
     },
+    "/api/v1/me/watchlist": {
+      "get": {
+        "tags": [
+          "titles"
+        ],
+        "description": "The titles the profile of the request keeps to watch, the last kept first, each with the subscriptions of the profile that include it.",
+        "operationId": "get_watchlist",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistView"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/watchlist/{mediaType}/{tmdbId}": {
+      "put": {
+        "tags": [
+          "titles"
+        ],
+        "description": "Keeps a title to watch. Keeping it again changes nothing.",
+        "operationId": "keep",
+        "parameters": [
+          {
+            "name": "mediaType",
+            "in": "path",
+            "description": "`movie` or `tv`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tmdbId",
+            "in": "path",
+            "description": "TMDB id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`watchlist_full`: 500 titles already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`setting_missing`: no TMDB key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "titles"
+        ],
+        "description": "Takes a title off the list. Taking off one that is not there changes nothing.",
+        "operationId": "drop_title",
+        "parameters": [
+          {
+            "name": "mediaType",
+            "in": "path",
+            "description": "`movie` or `tv`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tmdbId",
+            "in": "path",
+            "description": "TMDB id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pairing": {
       "post": {
         "tags": [
@@ -4540,6 +4680,28 @@
           "buy"
         ]
       },
+      "OnSubscription": {
+        "type": "object",
+        "description": "The subscriptions that include a title, such as `Netflix (US)`.\nA subscription that includes a title.",
+        "required": [
+          "providerId",
+          "country",
+          "name"
+        ],
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "Two-letter code."
+          },
+          "name": {
+            "type": "string"
+          },
+          "providerId": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "OpenAiSettings": {
         "type": "object",
         "description": "How OpenAI is reached, through the Codex program.",
@@ -6408,6 +6570,48 @@
           "series",
           "anime"
         ]
+      },
+      "WatchlistItem": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TitleInfo"
+          },
+          {
+            "type": "object",
+            "required": [
+              "addedAt",
+              "onSubscriptions"
+            ],
+            "properties": {
+              "addedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "onSubscriptions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OnSubscription"
+                },
+                "description": "The person's subscriptions that include it, those of other countries included."
+              }
+            }
+          }
+        ]
+      },
+      "WatchlistView": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WatchlistItem"
+            },
+            "description": "The last kept first."
+          }
+        }
       }
     },
     "securitySchemes": {

@@ -262,6 +262,18 @@ abonnement est une plateforme dans un pays : Netflix en France et Netflix aux
   « Sur Netflix US » pour un abonnement d'un autre pays.
 - Chaque profil ne voit et ne change que les siens.
 
+### 3.10 À regarder
+
+Sans Radarr, ou sans Sonarr, un titre ne s'ajoute pas au serveur : il se garde « À
+regarder », pour le voir sur une plateforme.
+
+- Le bouton « À regarder » remplace « Ajouter » sur une proposition et sur la fiche d'un
+  film quand Radarr n'est pas réglé, d'une série quand Sonarr ne l'est pas.
+- La liste est dans la Bibliothèque, à côté de la collection : le dernier titre gardé
+  d'abord, chacun avec l'abonnement qui l'inclut (« Sur Netflix »), et un filtre par
+  abonnement. Sans Radarr ni Sonarr, c'est elle qui s'ouvre d'abord.
+- 500 titres au plus. Chaque profil a la sienne.
+
 ## 4. Écrans
 
 Barre d'onglets : **Discussion**, **Recherche**, **Bibliothèque**, **Réglages**.

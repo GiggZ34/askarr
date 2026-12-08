@@ -6,6 +6,8 @@ import { useColors } from '@/theme';
 
 const SIZES = {
   small: { width: 64, height: 96, borderRadius: 8 },
+  /** A line of a list. */
+  thumb: { width: 48, height: 72, borderRadius: 6 },
   large: { width: 112, height: 168, borderRadius: 10 },
   /** Square cover at the top of the page of a title: the poster is cut to fit. */
   cover: { width: 96, height: 96, borderRadius: 12 },
@@ -40,7 +42,7 @@ export function Poster({
       accessibilityLabel={label}
       style={[SIZES[size], styles.empty, { backgroundColor: colors.divider }]}
     >
-      <Icon name="film" color={colors.faint} size={size === 'small' ? 24 : 32} strokeWidth={1.8} />
+      <Icon name="film" color={colors.faint} size={size === 'small' || size === 'thumb' ? 24 : 32} strokeWidth={1.8} />
     </View>
   );
 }

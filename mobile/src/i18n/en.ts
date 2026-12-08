@@ -565,6 +565,16 @@ export const en: Translations = {
       buy: 'Buy',
     },
   },
+  watchlist: {
+    title: 'To watch',
+    collection: 'Collection',
+    keep: 'To watch',
+    kept: 'In my list',
+    keepTitle: 'Keep {{title}} to watch',
+    keptTitle: '{{title}} is in my list: remove',
+    all: 'All',
+    empty: 'Nothing to watch yet. Keep a title from a proposal or its page.',
+  },
   pairAgain: {
     title: 'Pair again?',
     body: 'This phone will forget this server. You will need a new pairing code.',

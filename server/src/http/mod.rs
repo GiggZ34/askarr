@@ -17,6 +17,7 @@ pub mod settings;
 pub mod status;
 pub mod streaming;
 pub mod titles;
+pub mod watchlist;
 
 use axum::http::{HeaderValue, header::CACHE_CONTROL};
 use axum::{
@@ -118,6 +119,11 @@ pub fn router(state: AppState) -> Router {
             get(streaming::get_streaming).put(streaming::put_streaming),
         )
         .route("/streaming/countries", get(streaming::countries))
+        .route("/me/watchlist", get(watchlist::get_watchlist))
+        .route(
+            "/me/watchlist/{media_type}/{tmdb_id}",
+            put(watchlist::keep).delete(watchlist::drop_title),
+        )
         .route("/streaming/platforms", get(streaming::platforms))
         .route("/devices", get(pairing::list_devices))
         .route(

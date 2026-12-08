@@ -6,11 +6,13 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 import type { Schemas } from '@/api/client';
 import { useManualRefresh, useSettings } from '@/api/hooks';
 import { Icon } from '@/components/icons';
-import { Paragraph, Screen, Title } from '@/components/ui';
+import { Paragraph, Screen, Segmented, Title } from '@/components/ui';
 import { FilterChips } from '@/features/library/filter-chips';
 import { type ShelfFilter, useShelf } from '@/features/library/shelf';
 import { ShelfSection } from '@/features/library/shelf-section';
 import { useOpenTitle } from '@/features/titles/open-title';
+import { canAdd } from '@/features/watchlist/kept';
+import { WatchlistView } from '@/features/watchlist/watchlist-view';
 import { fonts, spacing, useColors } from '@/theme';
 
 /** What Radarr and Sonarr hold, films then series, and what was watched elsewhere. */
@@ -21,12 +23,16 @@ export default function LibraryScreen() {
   const colors = useColors();
   const { width } = useWindowDimensions();
   const [filter, setFilter] = useState<ShelfFilter>('all');
+  const [part, setPart] = useState<'watchlist' | 'library' | null>(null);
   const movies = useShelf('movie', filter);
   const series = useShelf('tv', filter);
   const settings = useSettings();
   // Only a server connected to qBittorrent knows what it shares.
   const shares = Boolean(settings.data?.qbittorrent?.url) && settings.data?.qbittorrent?.apiKey.isSet === true;
   const { refreshing, refresh } = useManualRefresh(() => Promise.all([movies.refetch(), series.refetch()]));
+  // Without Radarr or Sonarr, what is kept to watch comes first.
+  const hasServer = settings.data ? canAdd(settings.data, 'movie') || canAdd(settings.data, 'tv') : true;
+  const shown = part ?? (hasServer ? 'library' : 'watchlist');
 
   const seeAll = (type: Schemas['MediaType']) => router.push({ pathname: '/library/[type]', params: { type, filter } });
   // Nothing at all, and both services answered: the library itself is empty.
@@ -49,25 +55,40 @@ export default function LibraryScreen() {
           </Pressable>
         ) : null}
       </View>
-      <FilterChips value={filter} onChange={setFilter} />
-      {empty ? (
-        <Paragraph>{t('shelf.empty')}</Paragraph>
+      <Segmented
+        label={t('shelf.title')}
+        options={[
+          { value: 'watchlist', label: t('watchlist.title') },
+          { value: 'library', label: t('watchlist.collection') },
+        ]}
+        selected={shown}
+        onSelect={setPart}
+      />
+      {shown === 'watchlist' ? (
+        <WatchlistView onOpen={open} />
       ) : (
         <>
-          <ShelfSection
-            mediaType="movie"
-            shelf={movies}
-            width={width - spacing.l * 2}
-            onOpen={open}
-            onSeeAll={() => seeAll('movie')}
-          />
-          <ShelfSection
-            mediaType="tv"
-            shelf={series}
-            width={width - spacing.l * 2}
-            onOpen={open}
-            onSeeAll={() => seeAll('tv')}
-          />
+          <FilterChips value={filter} onChange={setFilter} />
+          {empty ? (
+            <Paragraph>{t('shelf.empty')}</Paragraph>
+          ) : (
+            <>
+              <ShelfSection
+                mediaType="movie"
+                shelf={movies}
+                width={width - spacing.l * 2}
+                onOpen={open}
+                onSeeAll={() => seeAll('movie')}
+              />
+              <ShelfSection
+                mediaType="tv"
+                shelf={series}
+                width={width - spacing.l * 2}
+                onOpen={open}
+                onSeeAll={() => seeAll('tv')}
+              />
+            </>
+          )}
         </>
       )}
     </Screen>

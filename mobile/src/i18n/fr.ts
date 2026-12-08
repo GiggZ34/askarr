@@ -563,6 +563,16 @@ export const fr = {
       buy: 'Achat',
     },
   },
+  watchlist: {
+    title: 'À regarder',
+    collection: 'Collection',
+    keep: 'À regarder',
+    kept: 'Dans ma liste',
+    keepTitle: 'Garder {{title}} à regarder',
+    keptTitle: '{{title}} est dans ma liste : retirer',
+    all: 'Tout',
+    empty: "Rien à regarder pour l'instant. Gardez un titre depuis une proposition ou sa fiche.",
+  },
   pairAgain: {
     title: 'Appairer de nouveau ?',
     body: "Ce téléphone oubliera ce serveur. Il faudra un nouveau code d'appairage.",

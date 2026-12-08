@@ -537,7 +537,8 @@ impl ToolBox {
         let readers: Vec<&str> = turn.readers().into_iter().map(|(id, _)| id).collect();
         let mut streamed = self.streaming.included(&readers, &keys).await.map_err(internal)?;
         let mut on_platforms = |item: &mut Value, info: &TitleInfo| {
-            if let Some(names) = streamed.remove(&(info.media_type, info.tmdb_id)) {
+            if let Some(found) = streamed.remove(&(info.media_type, info.tmdb_id)) {
+                let names: Vec<String> = found.iter().map(|on| on.label()).collect();
                 item["streaming"] = json!(names);
             }
         };
