@@ -21,6 +21,7 @@ pub mod profiles;
 pub mod proposals;
 pub mod reviews_index;
 pub mod secrets;
+pub mod server_key;
 pub mod settings;
 pub mod sharing;
 pub mod sources;

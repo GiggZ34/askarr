@@ -183,6 +183,7 @@ pub async fn jellyfin_session(
         profile,
         token,
         server: PairedServer {
+            identity_key: state.server_key.public_key().to_owned(),
             server_id: state.server_id.clone(),
             version: super::SERVER_VERSION.to_owned(),
         },

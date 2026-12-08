@@ -2349,14 +2349,35 @@
         "tags": [
           "pairing"
         ],
-        "description": "Identifies the server. No token needed: the app calls it to check an address.",
+        "description": "Identifies the server. No token needed: the app calls it to check an address. With `challenge`, the server signs it with the key of this installation: the app checks the signature with the key it kept at pairing before it sends its token.",
         "operationId": "server_info",
+        "parameters": [
+          {
+            "name": "challenge",
+            "in": "query",
+            "description": "Random base64url text, 16 to 128 characters, chosen by the phone: the server\nsigns it to prove who it is.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ServerInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`: a challenge that is not base64url of 16 to 128 characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -4868,9 +4889,14 @@
         "type": "object",
         "required": [
           "serverId",
-          "version"
+          "version",
+          "identityKey"
         ],
         "properties": {
+          "identityKey": {
+            "type": "string",
+            "description": "The public key the app keeps, to check the server's proofs later."
+          },
           "serverId": {
             "type": "string"
           },
@@ -5547,11 +5573,23 @@
         "required": [
           "serverId",
           "version",
-          "minAppVersion"
+          "minAppVersion",
+          "identityKey"
         ],
         "properties": {
+          "identityKey": {
+            "type": "string",
+            "description": "The public key of this installation, base64url (32 bytes, Ed25519)."
+          },
           "minAppVersion": {
             "type": "string"
+          },
+          "proof": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `challenge`: its signature, base64url (64 bytes), of\n`askarr server proof v1` + newline + serverId + newline + challenge."
           },
           "serverId": {
             "type": "string",

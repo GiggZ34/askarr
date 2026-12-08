@@ -69,10 +69,6 @@ export const en: Translations = {
     invalidAddress: 'This address is not valid.',
     incompleteCode: 'The code is eight characters long.',
     nameRequired: 'Give this phone a name.',
-    unencryptedTitle: 'Unencrypted link',
-    unencryptedBody:
-      'This address is public and uses HTTP: the pairing code and everything you exchange would travel in the clear over the Internet. Prefer Tailscale or an HTTPS address.',
-    unencryptedContinue: 'Pair anyway',
     jellyfin: 'Sign in with my Jellyfin account',
   },
   signIn: {
@@ -86,9 +82,6 @@ export const en: Translations = {
     usernameRequired: 'Enter your Jellyfin user name.',
     passwordRequired: 'Enter your Jellyfin password.',
     refused: 'Jellyfin refuses this name or this password.',
-    unencryptedBody:
-      'This address is public and in HTTP: your password and your exchanges would travel unencrypted over the Internet. Prefer Tailscale or an HTTPS address.',
-    unencryptedContinue: 'Sign in anyway',
   },
   profiles: {
     title: 'Profiles',
@@ -599,9 +592,6 @@ export const en: Translations = {
     hint: 'If the same server answers, the phone stays paired.',
     save: 'Save',
     otherServer: 'Another Askarr server answers at this address. To use it, pair this phone with a code.',
-    unencryptedBody:
-      'This address is public and uses HTTP: everything you exchange would travel in the clear over the Internet. Prefer Tailscale or an HTTPS address.',
-    unencryptedContinue: 'Save anyway',
   },
   serverChanged: {
     title: 'This is no longer the same server',
@@ -735,6 +725,8 @@ export const en: Translations = {
   errors: {
     unknown: 'Something went wrong ({{code}}).',
     unknown_failure: 'Something went wrong.',
+    https_required:
+      'A public address needs HTTPS: in plain HTTP, the token of this phone would travel in the clear. The local network and a VPN stay in HTTP.',
     season_not_known: 'Sonarr does not know this season yet. Try again later.',
     season_not_upcoming: 'Only a season still to come can be pre-ordered.',
     series_not_monitored: 'This series is paused in Sonarr.',

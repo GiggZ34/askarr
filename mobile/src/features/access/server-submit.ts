@@ -1,5 +1,4 @@
 import type { TFunction } from 'i18next';
-import { Alert } from 'react-native';
 
 import { ApiError, UNEXPECTED_RESPONSE, createApiClient, revokeOwnDevice } from '@/api/client';
 import { isUnencryptedPublicAddress } from '@/lib/server-address';
@@ -8,23 +7,11 @@ import { APP_VERSION, type Session } from '@/session/session';
 import { reachServer } from './reach';
 
 /**
- * Goes on at once, or after the person accepted the risk: over the Internet in plain
- * HTTP, what is sent and the token could be read on the way. `body` says what is at stake.
+ * Why nothing can be sent to this address: over the Internet in plain HTTP, the token
+ * could be read on the way. Null when the address is fine: private, or HTTPS.
  */
-export function afterUnencryptedWarning(
-  t: TFunction,
-  serverUrl: string,
-  texts: { body: string; continue: string },
-  go: () => void,
-): void {
-  if (!isUnencryptedPublicAddress(serverUrl)) {
-    go();
-    return;
-  }
-  Alert.alert(t('pair.unencryptedTitle'), texts.body, [
-    { text: t('common.cancel'), style: 'cancel' },
-    { text: texts.continue, style: 'destructive', onPress: go },
-  ]);
+export function unencryptedProblem(t: TFunction, serverUrl: string): string | null {
+  return isUnencryptedPublicAddress(serverUrl) ? t('errors.https_required') : null;
 }
 
 /** A client for the Askarr server at this address, once it answered as one. */

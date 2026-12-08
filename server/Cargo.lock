@@ -326,6 +326,7 @@ dependencies = [
  "qrcode",
  "rand 0.10.4",
  "reqwest",
+ "ring",
  "rustix",
  "schemars",
  "sea-orm",

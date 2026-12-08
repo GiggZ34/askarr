@@ -7,7 +7,7 @@ import { ApiError } from '@/api/client';
 import { SERVER_CHANGED } from '@/api/identity';
 import { Button, ButtonRow, Field, Notice, Screen, Section } from '@/components/ui';
 import { usePairAgain } from '@/features/access/pair-again';
-import { afterUnencryptedWarning } from '@/features/access/server-submit';
+import { unencryptedProblem } from '@/features/access/server-submit';
 import { errorText } from '@/i18n';
 import { normalizeServerAddress } from '@/lib/server-address';
 import { usePairedSession, useSession } from '@/session/session';
@@ -30,12 +30,9 @@ export default function AddressScreen() {
     setOtherServer(false);
     if (!serverUrl) return setProblem(t('pair.invalidAddress'));
     setProblem(null);
-    afterUnencryptedWarning(
-      t,
-      serverUrl,
-      { body: t('address.unencryptedBody'), continue: t('address.unencryptedContinue') },
-      () => void save(serverUrl),
-    );
+    const unsafe = unencryptedProblem(t, serverUrl);
+    if (unsafe) return setProblem(unsafe);
+    void save(serverUrl);
   };
 
   const save = async (serverUrl: string) => {

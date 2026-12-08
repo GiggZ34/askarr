@@ -6,7 +6,7 @@ import { Platform } from 'react-native';
 
 import { unwrap } from '@/api/client';
 import { Button, ButtonRow, Field, Notice, Screen, Section, Title } from '@/components/ui';
-import { afterUnencryptedWarning, askarrAt, keepOrRevoke } from '@/features/access/server-submit';
+import { askarrAt, keepOrRevoke, unencryptedProblem } from '@/features/access/server-submit';
 import { errorText } from '@/i18n';
 import {
   formatPairingCode,
@@ -43,12 +43,9 @@ export default function PairScreen() {
     if (name.trim() === '') return setProblem(t('pair.nameRequired'));
     setProblem(null);
 
-    afterUnencryptedWarning(
-      t,
-      serverUrl,
-      { body: t('pair.unencryptedBody'), continue: t('pair.unencryptedContinue') },
-      () => void pairWith(serverUrl),
-    );
+    const unsafe = unencryptedProblem(t, serverUrl);
+    if (unsafe) return setProblem(unsafe);
+    void pairWith(serverUrl);
   };
 
   const pairWith = async (serverUrl: string) => {
@@ -72,6 +69,7 @@ export default function PairScreen() {
         token: paired.token,
         deviceId: paired.device.id,
         role: 'owner' as const,
+        identityKey: paired.server.identityKey,
       };
       await keepOrRevoke(() => pair(session), session);
     } catch (error) {

@@ -667,7 +667,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Identifies the server. No token needed: the app calls it to check an address. */
+        /** @description Identifies the server. No token needed: the app calls it to check an address. With `challenge`, the server signs it with the key of this installation: the app checks the signature with the key it kept at pairing before it sends its token. */
         get: operations["server_info"];
         put?: never;
         post?: never;
@@ -1520,6 +1520,8 @@ export interface components {
             apiKey: components["schemas"]["SecretState"];
         };
         PairedServer: {
+            /** @description The public key the app keeps, to check the server's proofs later. */
+            identityKey: string;
             serverId: string;
             version: string;
         };
@@ -1772,7 +1774,14 @@ export interface components {
             isSet: boolean;
         };
         ServerInfo: {
+            /** @description The public key of this installation, base64url (32 bytes, Ed25519). */
+            identityKey: string;
             minAppVersion: string;
+            /**
+             * @description With `challenge`: its signature, base64url (64 bytes), of
+             *     `askarr server proof v1` + newline + serverId + newline + challenge.
+             */
+            proof?: string | null;
             /** @description Stable id of this installation. The app checks it before sending its token. */
             serverId: string;
             version: string;
@@ -4118,7 +4127,13 @@ export interface operations {
     };
     server_info: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Random base64url text, 16 to 128 characters, chosen by the phone: the server
+                 *     signs it to prove who it is.
+                 */
+                challenge?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4131,6 +4146,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ServerInfo"];
+                };
+            };
+            /** @description `validation_failed`: a challenge that is not base64url of 16 to 128 characters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

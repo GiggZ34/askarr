@@ -13,7 +13,12 @@ import { APP_VERSION, type Session, useSession } from '@/session/session';
  */
 async function forgetDevice(session: Session): Promise<void> {
   try {
-    await ensureSameServer({ baseUrl: session.serverUrl, serverId: session.serverId, appVersion: APP_VERSION });
+    await ensureSameServer({
+      baseUrl: session.serverUrl,
+      serverId: session.serverId,
+      appVersion: APP_VERSION,
+      identityKey: session.identityKey,
+    });
   } catch {
     return;
   }
