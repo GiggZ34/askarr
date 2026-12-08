@@ -11,7 +11,7 @@ use askarr::{
     devfakes,
 };
 use axum::http::{Method, StatusCode};
-use common::{APP_VERSION, Response, TestApp};
+use common::{APP_VERSION, Response, TestApp, answer};
 use serde_json::{Value, json};
 
 const CAMILLE: &str = "Camille";
@@ -69,22 +69,6 @@ async fn ready() -> (TestApp, String, String, String) {
 
 async fn save(app: &TestApp, token: &str, stated: Value) -> Response {
     app.call(Method::PUT, PATH, Some(token), Some(stated)).await
-}
-
-/// The text of the answer a turn streamed.
-fn answer(turn: &Response) -> String {
-    assert_eq!(turn.status, StatusCode::OK, "{}", turn.text);
-    turn.text
-        .split("\n\n")
-        .filter(|block| block.contains("event: text.delta"))
-        .filter_map(|block| block.lines().find_map(|line| line.strip_prefix("data: ")))
-        .map(|data| {
-            serde_json::from_str::<Value>(data).expect("event data")["text"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned()
-        })
-        .collect()
 }
 
 async fn conversation(app: &TestApp, token: &str) -> String {

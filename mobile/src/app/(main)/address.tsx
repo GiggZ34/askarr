@@ -2,14 +2,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert } from 'react-native';
 
 import { ApiError } from '@/api/client';
 import { SERVER_CHANGED } from '@/api/identity';
 import { Button, ButtonRow, Field, Notice, Screen, Section } from '@/components/ui';
 import { usePairAgain } from '@/features/access/pair-again';
+import { afterUnencryptedWarning } from '@/features/access/server-submit';
 import { errorText } from '@/i18n';
-import { isUnencryptedPublicAddress, normalizeServerAddress } from '@/lib/server-address';
+import { normalizeServerAddress } from '@/lib/server-address';
 import { usePairedSession, useSession } from '@/session/session';
 
 /** A new address for the paired server. The pairing is kept when the same server answers there. */
@@ -30,15 +30,12 @@ export default function AddressScreen() {
     setOtherServer(false);
     if (!serverUrl) return setProblem(t('pair.invalidAddress'));
     setProblem(null);
-    // Over the Internet in plain HTTP, the token could be read on the way.
-    if (isUnencryptedPublicAddress(serverUrl)) {
-      Alert.alert(t('pair.unencryptedTitle'), t('address.unencryptedBody'), [
-        { text: t('common.cancel'), style: 'cancel' },
-        { text: t('address.unencryptedContinue'), style: 'destructive', onPress: () => void save(serverUrl) },
-      ]);
-      return;
-    }
-    void save(serverUrl);
+    afterUnencryptedWarning(
+      t,
+      serverUrl,
+      { body: t('address.unencryptedBody'), continue: t('address.unencryptedContinue') },
+      () => void save(serverUrl),
+    );
   };
 
   const save = async (serverUrl: string) => {

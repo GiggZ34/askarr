@@ -1,13 +1,8 @@
+import { unaccented } from '@/lib/text';
+
 /** Someone of the household a message can mention. */
 export type Named = { id: string; name: string };
 
-/** The same letters whatever the case and the accents: "Élodie" answers to "elo". */
-function plain(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase();
-}
 
 /**
  * What is being typed after an `@` at the end of the text: `""` right after the sign,
@@ -20,8 +15,8 @@ export function mentionQuery(text: string): string | null {
 
 /** The people whose name starts with what is being typed. */
 export function matching<T extends Named>(people: T[], query: string): T[] {
-  const start = plain(query);
-  return people.filter((person) => person.name !== '' && plain(person.name).startsWith(start));
+  const start = unaccented(query);
+  return people.filter((person) => person.name !== '' && unaccented(person.name).startsWith(start));
 }
 
 /** The text with the mention being typed replaced by the whole name, ready for the next word. */
@@ -31,11 +26,11 @@ export function withMention(text: string, name: string): string {
 
 /** Where each `@Name` of these people stands in the text, the longest name first. */
 function spans(text: string, people: Named[]): { start: number; end: number; person: Named }[] {
-  const lower = plain(text);
+  const lower = unaccented(text);
   const found: { start: number; end: number; person: Named }[] = [];
   const byLength = [...people].filter((person) => person.name !== '').sort((a, b) => b.name.length - a.name.length);
   for (const person of byLength) {
-    const needle = `@${plain(person.name)}`;
+    const needle = `@${unaccented(person.name)}`;
     let from = 0;
     for (;;) {
       const start = lower.indexOf(needle, from);

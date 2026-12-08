@@ -89,6 +89,11 @@ pub fn json_list<T: serde::de::DeserializeOwned>(json: &str, what: &'static str)
     })
 }
 
+/// A list to keep as JSON text.
+pub fn json_text<T: serde::Serialize>(list: &[T]) -> String {
+    serde_json::to_string(list).unwrap_or_else(|_| "[]".to_owned())
+}
+
 pub fn now() -> NaiveDateTime {
     Utc::now().naive_utc()
 }

@@ -22,7 +22,7 @@ use crate::{
         prowlarr::{self, ProwlarrClient, Release, SearchKind},
         tmdb::MediaType,
     },
-    settings::{BYTES_PER_GB, ProwlarrSettings, RadarrSettings, SettingsError, SettingsStore, secret_names},
+    settings::{BYTES_PER_GB, Endpoint, ProwlarrSettings, RadarrSettings, SettingsError, SettingsStore},
 };
 
 /// What was found is shown as it is this long: a title looked at twice is searched once.
@@ -150,9 +150,7 @@ impl Sources {
     }
 
     async fn configured(&self) -> bool {
-        let url = self.settings.load::<ProwlarrSettings>().await.map(|s| s.url);
-        let key = self.settings.secret_is_set(secret_names::PROWLARR_API_KEY).await;
-        matches!((url, key), (Ok(Some(_)), Ok(true)))
+        matches!(self.settings.is_reachable::<ProwlarrSettings>().await, Ok(true))
     }
 
     /// Whether the indexers are known to have something to download for a title:
@@ -239,9 +237,8 @@ impl Sources {
     /// What the indexers have for a title. Without Prowlarr, or for a title that is not
     /// out yet, nothing is looked for.
     pub async fn report(&self, title: &SourceQuery) -> Result<SourcesReport, SourcesError> {
-        let url = self.settings.load::<ProwlarrSettings>().await?.url;
-        let key = self.settings.secret(secret_names::PROWLARR_API_KEY).await?;
-        let (Some(url), Some(key)) = (url, key) else {
+        let Some(Endpoint { url, secret: key, .. }) = self.settings.endpoint::<ProwlarrSettings>().await?
+        else {
             return Ok(SourcesReport::unchecked(SourcesStatus::NotConfigured));
         };
         if not_released(title, crate::catalog::today()) {
@@ -331,7 +328,11 @@ fn distinct(names: &[String]) -> Vec<String> {
     let mut kept: Vec<String> = Vec::new();
     for name in names {
         let name = name.trim();
-        if !name.is_empty() && !kept.iter().any(|known| words(known) == words(name)) {
+        if !name.is_empty()
+            && !kept
+                .iter()
+                .any(|known| crate::text::words(known) == crate::text::words(name))
+        {
             kept.push(name.to_owned());
         }
     }
@@ -346,27 +347,6 @@ fn not_released(title: &SourceQuery, today: NaiveDate) -> bool {
         (None, Some(year)) => year > today.year(),
         (None, None) => false,
     }
-}
-
-/// The words of a name, in lower case and without accents: `Spider-Man: No Way Home`
-/// and `Spider.Man.No.Way.Home` read the same.
-fn words(text: &str) -> Vec<String> {
-    let plain: String = text
-        .to_lowercase()
-        .chars()
-        .map(|c| match c {
-            'à' | 'â' | 'ä' | 'á' | 'ã' => 'a',
-            'é' | 'è' | 'ê' | 'ë' => 'e',
-            'î' | 'ï' | 'í' => 'i',
-            'ô' | 'ö' | 'ó' | 'õ' => 'o',
-            'ù' | 'û' | 'ü' | 'ú' => 'u',
-            'ç' => 'c',
-            'ñ' => 'n',
-            c if c.is_alphanumeric() => c,
-            _ => ' ',
-        })
-        .collect();
-    plain.split_whitespace().map(str::to_owned).collect()
 }
 
 /// What follows the name of a series in the name of a release: a season, an episode, a
@@ -418,9 +398,9 @@ fn leads(before: &[String]) -> bool {
 /// Whether the name of a release is the name of the title: followed by its year, give
 /// or take one, for a film; followed by a season, a year or a language for a series.
 fn names(title: &SourceQuery, release: &str) -> bool {
-    let release = words(release);
+    let release = crate::text::words(release);
     title.titles.iter().any(|name| {
-        let name = words(name);
+        let name = crate::text::words(name);
         if name.is_empty() || name.len() > release.len() {
             return false;
         }

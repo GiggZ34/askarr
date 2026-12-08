@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useStreaming, useWatchlist } from '@/api/hooks';
 import { Icon } from '@/components/icons';
+import { Chips } from '@/components/chips';
 import { Divider, LoadError, Paragraph } from '@/components/ui';
-import { platformLabel } from '@/features/streaming/choice';
+import { OnPlatformLine } from '@/features/streaming/on-platform';
 import { titleMeta } from '@/features/titles/media';
 import { Poster } from '@/features/titles/poster';
 import { fonts, spacing, useColors } from '@/theme';
@@ -33,28 +34,14 @@ export function WatchlistView({ onOpen }: { onOpen: (item: WatchlistItem) => voi
   return (
     <View style={styles.list}>
       {filters.length > 0 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.chips}>
-          {[{ key: null, label: t('watchlist.all') }, ...filters].map((filter) => {
-            const selected = filter.key === chosen;
-            return (
-              <Pressable
-                key={filter.key ?? 'all'}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                onPress={() => setPlatform(filter.key)}
-                style={({ pressed }) => [
-                  styles.chip,
-                  selected
-                    ? { backgroundColor: colors.accent, borderColor: colors.accent }
-                    : { backgroundColor: colors.surface, borderColor: colors.border },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={[styles.chipText, { color: selected ? colors.onAccent : colors.text }]}>{filter.label}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        <Chips
+          options={[
+            { value: null, key: 'all', label: t('watchlist.all') },
+            ...filters.map((filter) => ({ value: filter.key, key: filter.key, label: filter.label })),
+          ]}
+          selected={chosen}
+          onSelect={setPlatform}
+        />
       ) : null}
       <View>
         {shown.map((item, index) => {
@@ -73,14 +60,7 @@ export function WatchlistView({ onOpen }: { onOpen: (item: WatchlistItem) => voi
                     {item.title}
                   </Text>
                   <Text style={[styles.meta, { color: colors.muted }]}>{titleMeta(t, item)}</Text>
-                  {first ? (
-                    <View style={styles.on}>
-                      <Icon name="tv" color={colors.success} size={14} strokeWidth={2.2} />
-                      <Text style={[styles.onText, { color: colors.success }]}>
-                        {t('streaming.on', { platform: platformLabel(first, home) })}
-                      </Text>
-                    </View>
-                  ) : null}
+                  {first ? <OnPlatformLine on={first} home={home} /> : null}
                 </View>
                 <Icon name="chevronRight" color={colors.faint} size={16} strokeWidth={2.4} />
               </Pressable>
@@ -94,15 +74,9 @@ export function WatchlistView({ onOpen }: { onOpen: (item: WatchlistItem) => voi
 
 const styles = StyleSheet.create({
   list: { gap: spacing.m },
-  strip: { flexGrow: 0, marginHorizontal: -spacing.l },
-  chips: { paddingHorizontal: spacing.l, gap: spacing.s },
-  chip: { height: 36, borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, justifyContent: 'center' },
-  chipText: { fontFamily: fonts.regular, fontSize: 14 },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.m, paddingVertical: 10 },
   text: { flex: 1, gap: 3 },
   title: { fontFamily: fonts.semibold, fontSize: 16 },
   meta: { fontFamily: fonts.regular, fontSize: 13 },
-  on: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  onText: { fontFamily: fonts.semibold, fontSize: 13 },
   pressed: { opacity: 0.55 },
 });

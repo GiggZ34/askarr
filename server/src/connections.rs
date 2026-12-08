@@ -17,8 +17,8 @@ use crate::{
         tmdb::TmdbClient,
     },
     settings::{
-        BYTES_PER_GB, JellyfinSettings, ProwlarrSettings, QbittorrentSettings, RadarrSettings, SettingsError,
-        SettingsStore, SonarrSettings, secret_names,
+        BYTES_PER_GB, Endpoint, JellyfinSettings, ProwlarrSettings, QbittorrentSettings, RadarrSettings,
+        SettingsError, SettingsStore, SonarrSettings, secret_names,
     },
 };
 
@@ -277,10 +277,16 @@ impl Connections {
 
     /// A client for the stored qBittorrent, when its address, name and password are set.
     pub async fn qbittorrent(&self) -> Result<Option<QbittorrentClient>, ConnectionError> {
-        let stored = self.settings.load::<QbittorrentSettings>().await?;
-        let password = self.settings.secret(secret_names::QBITTORRENT_PASSWORD).await?;
-        Ok(match (stored.url, stored.username, password) {
-            (Some(url), Some(username), Some(password)) => Some(QbittorrentClient::new(
+        Ok(match self.settings.endpoint::<QbittorrentSettings>().await? {
+            Some(Endpoint {
+                settings:
+                    QbittorrentSettings {
+                        username: Some(username),
+                        ..
+                    },
+                url,
+                secret: password,
+            }) => Some(QbittorrentClient::new(
                 self.http.clone(),
                 &url,
                 &username,
@@ -471,9 +477,8 @@ impl Connections {
     }
 
     async fn prowlarr_status(&self) -> Result<ServiceStatus, ConnectionError> {
-        let url = self.settings.load::<ProwlarrSettings>().await?.url;
-        let key = self.settings.secret(secret_names::PROWLARR_API_KEY).await?;
-        let (Some(url), Some(key)) = (url, key) else {
+        let Some(Endpoint { url, secret: key, .. }) = self.settings.endpoint::<ProwlarrSettings>().await?
+        else {
             return Ok(ServiceStatus::default());
         };
         let client = ProwlarrClient::new(self.http.clone(), &url, &key);

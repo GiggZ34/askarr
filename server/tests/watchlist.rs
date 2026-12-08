@@ -11,7 +11,7 @@ use askarr::{
     devfakes,
 };
 use axum::http::{Method, StatusCode};
-use common::{Response, TestApp};
+use common::{TestApp, answer};
 use serde_json::{Value, json};
 
 const LIST: &str = "/api/v1/me/watchlist";
@@ -100,22 +100,6 @@ async fn a_profile_keeps_titles_to_watch() {
         app.call(Method::GET, LIST, None, None).await.status,
         StatusCode::UNAUTHORIZED
     );
-}
-
-/// The text of the answer a turn streamed.
-fn answer(turn: &Response) -> String {
-    assert_eq!(turn.status, StatusCode::OK, "{}", turn.text);
-    turn.text
-        .split("\n\n")
-        .filter(|block| block.contains("event: text.delta"))
-        .filter_map(|block| block.lines().find_map(|line| line.strip_prefix("data: ")))
-        .map(|data| {
-            serde_json::from_str::<Value>(data).expect("event data")["text"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned()
-        })
-        .collect()
 }
 
 #[tokio::test]

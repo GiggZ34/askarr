@@ -15,7 +15,7 @@ use askarr::{
     tools::{self, Turn},
 };
 use axum::http::{Method, StatusCode};
-use common::{APP_VERSION, Response, TestApp};
+use common::{APP_VERSION, Response, TestApp, answer};
 use serde_json::{Value, json};
 
 const MATRIX: i32 = 603;
@@ -63,22 +63,6 @@ impl Household {
         assert_eq!(listed.status, StatusCode::OK, "{}", listed.text);
         listed.body["items"].as_array().expect("items").clone()
     }
-}
-
-/// The text of the answer a turn streamed.
-fn answer(turn: &Response) -> String {
-    assert_eq!(turn.status, StatusCode::OK, "{}", turn.text);
-    turn.text
-        .split("\n\n")
-        .filter(|block| block.contains("event: text.delta"))
-        .filter_map(|block| block.lines().find_map(|line| line.strip_prefix("data: ")))
-        .map(|data| {
-            serde_json::from_str::<Value>(data).expect("event data")["text"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned()
-        })
-        .collect()
 }
 
 async fn sign_in(app: &TestApp, name: &str, client_ip: &str) -> (String, String) {

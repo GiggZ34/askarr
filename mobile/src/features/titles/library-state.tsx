@@ -96,7 +96,7 @@ function useDownloadFacts(progress: LibraryState['progress']): string | null {
     );
   }
   if (progress.sources != null) {
-    facts.push(t(progress.sources === 1 ? 'library.sourcesOne' : 'library.sourcesMany', { count: progress.sources }));
+    facts.push(t('library.sources', { count: progress.sources }));
   }
   return facts.length > 0 ? facts.join(' · ') : null;
 }
