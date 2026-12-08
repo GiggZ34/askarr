@@ -573,6 +573,16 @@ export const fr = {
     all: 'Tout',
     empty: "Rien à regarder pour l'instant. Gardez un titre depuis une proposition ou sa fiche.",
   },
+  upcoming: {
+    cinema: 'Au cinéma le {{day}}',
+    platform: 'Sur {{platform}} le {{day}}',
+    release: 'Sortie le {{day}}',
+    season: 'Saison {{season}} {{where}}',
+    preorder: 'Précommander',
+    preorderIn: 'Précommander dans {{service}}',
+    preordered: 'Précommandé',
+    shelf: 'Précommandés · {{count}}',
+  },
   pairAgain: {
     title: 'Appairer de nouveau ?',
     body: "Ce téléphone oubliera ce serveur. Il faudra un nouveau code d'appairage.",

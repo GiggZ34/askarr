@@ -274,6 +274,19 @@ regarder », pour le voir sur une plateforme.
   abonnement. Sans Radarr ni Sonarr, c'est elle qui s'ouvre d'abord.
 - 500 titres au plus. Chaque profil a la sienne.
 
+### 3.11 Sorties à venir
+
+Un titre qui n'est pas encore sorti se précommande : il est ajouté à Radarr ou Sonarr
+tout de suite, et récupéré à sa sortie.
+
+- Sa date est celle de sa première sortie : au cinéma dans le pays des réglages TMDB, ou
+  sur une plateforme (« Sur Netflix le 14 janv. »), ou la première saison d'une série.
+  Il n'y a pas de date numérique pour un film qui sort d'abord au cinéma.
+- L'agent cherche ce qui sort dans les neuf prochains mois (mode `upcoming`), avec les
+  mêmes critères qu'une découverte, et donne une raison pour chaque titre.
+- « Précommander » remplace « Ajouter » ; une fois ajouté, le titre est « Précommandé »
+  avec sa date, sur sa fiche et en haut de la collection.
+
 ## 4. Écrans
 
 Barre d'onglets : **Discussion**, **Recherche**, **Bibliothèque**, **Réglages**.

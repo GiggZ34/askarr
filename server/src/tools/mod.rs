@@ -189,6 +189,8 @@ enum SearchMode {
     Similar,
     /// Titles liked by those who liked `similar_to`.
     Recommendations,
+    /// Titles still to come, out in the coming months: the criteria of `discover`.
+    Upcoming,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, JsonSchema)]
@@ -310,8 +312,9 @@ pub fn definitions() -> Vec<ToolDefinition> {
             description: "Finds films and series on TMDB. Mode `search` looks for a title by text (`query`). \
                 Mode `discover` lists titles by criteria (genres, years, anime_only, max_runtime_minutes, sort) \
                 without text: use it for a request such as \"a sci-fi anime from the 90s\". Modes `similar` and \
-                `recommendations` start from one title (`similar_to`). Each result carries its state in the \
-                person's library and, when they watched or rated it, `watch` and `my_rating` (1 to 10).",
+                `recommendations` start from one title (`similar_to`). Mode `upcoming` lists titles still to \
+                come in the coming months, with the criteria of `discover`. Each result carries its state in the \
+                person's library, `upcoming` when it is still to come and, when they watched or rated it, `watch` and `my_rating` (1 to 10).",
             input_schema: schema::<SearchTitlesInput>(),
             read_only: true,
         },
@@ -412,6 +415,20 @@ fn watch_word(status: WatchStatus) -> &'static str {
     }
 }
 
+/// When and where a title still to come comes out, for the model: `in cinemas on
+/// 2026-12-16`, `on Netflix on 2027-01-14`, `season 3 on Apple TV+ on 2027-01-09`.
+fn upcoming_words(upcoming: &catalog::Upcoming) -> String {
+    let place = match (upcoming.kind, upcoming.platform.as_deref()) {
+        (catalog::ReleaseKind::Cinema, _) => "in cinemas".to_owned(),
+        (_, Some(platform)) => format!("on {platform}"),
+        (_, None) => "out".to_owned(),
+    };
+    match upcoming.season {
+        Some(season) => format!("season {season} {place} on {}", upcoming.date),
+        None => format!("{place} on {}", upcoming.date),
+    }
+}
+
 /// A title in a list, with what the model needs to choose.
 fn listed(info: &TitleInfo, state: &LibraryState, fiche: Option<&FicheSummary>) -> Value {
     let mut item = json!({
@@ -431,6 +448,9 @@ fn listed(info: &TitleInfo, state: &LibraryState, fiche: Option<&FicheSummary>) 
         .filter(|original| **original != info.title)
     {
         item["original_title"] = json!(original);
+    }
+    if let Some(upcoming) = &info.upcoming {
+        item["upcoming"] = json!(upcoming_words(upcoming));
     }
     if state.status == LibraryStatus::Downloading
         && let Some(percent) = state.progress.as_ref().and_then(|progress| progress.percent)
@@ -714,13 +734,15 @@ impl ToolBox {
                     .collect();
                 (kept, found.total_pages)
             }
-            SearchMode::Discover => {
+            SearchMode::Discover | SearchMode::Upcoming => {
+                let upcoming = input.mode == SearchMode::Upcoming;
                 let criteria = Criteria {
                     genres: input.genres.clone(),
                     year_from: input.year_from,
                     year_to: input.year_to,
                     anime_only: input.anime_only,
                     max_runtime_minutes: input.max_runtime_minutes,
+                    upcoming,
                     sort: match input.sort {
                         SortBy::Popularity => Sort::Popularity,
                         SortBy::Rating => Sort::Rating,
@@ -758,6 +780,7 @@ impl ToolBox {
             }
         };
         titles.truncate(MAX_RESULTS);
+        self.complete_upcoming(&mut titles).await;
 
         let references: Vec<TitleRef> = titles.iter().map(reference).collect();
         let states = self.library.states(&references).await;
@@ -773,6 +796,25 @@ impl ToolBox {
             summary: counted(turn.language, results.len(), "titre", "title"),
             text: json!({ "results": results, "page": page, "total_pages": total_pages }).to_string(),
         })
+    }
+
+    /// A list only gives the first release of a title still to come: its detail says
+    /// whether it comes to the cinemas of the country or to a platform, or that it is
+    /// already out there.
+    async fn complete_upcoming(&self, titles: &mut [TitleInfo]) {
+        let mut lookups = tokio::task::JoinSet::new();
+        for (position, info) in titles.iter().enumerate() {
+            if info.upcoming.is_some() {
+                let catalog = self.catalog.clone();
+                let (media_type, tmdb_id) = (info.media_type, info.tmdb_id);
+                lookups.spawn(async move { (position, catalog.details(media_type, tmdb_id).await) });
+            }
+        }
+        while let Some(done) = lookups.join_next().await {
+            if let Ok((position, Ok(details))) = done {
+                titles[position].upcoming = details.info.upcoming;
+            }
+        }
     }
 
     async fn get_title(&self, turn: &Turn, input: Value) -> Result<Done, String> {

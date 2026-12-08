@@ -1086,7 +1086,7 @@ async fn add(State(fake): State<ArrFake>, headers: HeaderMap, Json(mut body): Js
     };
     let media_type = state.media_type;
     let title = body.get(id_field).and_then(Value::as_i64).and_then(|id| {
-        CATALOGUE.iter().find(|t| {
+        CATALOGUE.iter().chain(titles::UPCOMING).find(|t| {
             t.media_type == media_type
                 && i64::from(match media_type {
                     MediaType::Movie => t.tmdb_id,

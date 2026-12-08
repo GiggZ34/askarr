@@ -191,6 +191,7 @@ mod tests {
                 tmdb_rating: None,
                 poster_url: None,
                 overview: None,
+                upcoming: None,
             },
             rating,
             review: review.map(str::to_owned),

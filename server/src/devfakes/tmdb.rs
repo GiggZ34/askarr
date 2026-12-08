@@ -172,12 +172,18 @@ async fn discover(
     let to = year_param(&params, &format!("{date}.lte"));
     let country = params.get("with_origin_country");
     let max_runtime: Option<i32> = params.get("with_runtime.lte").and_then(|m| m.parse().ok());
-    let mut found: Vec<&titles::FakeTitle> = CATALOGUE
+    // A day other than the first of January: what comes out soon.
+    let soon = params
+        .get(&format!("{date}.gte"))
+        .is_some_and(|day| !day.ends_with("-01-01"));
+    let pool = if soon { titles::UPCOMING } else { CATALOGUE };
+    let mut found: Vec<&titles::FakeTitle> = pool
         .iter()
         .filter(|title| title.media_type == media_type)
         .filter(|title| genres.iter().all(|id| title.genre_ids.contains(id)))
+        // The titles to come are all in the window asked for, whatever the day.
         .filter(|title| {
-            from.is_none_or(|year| title.year >= year) && to.is_none_or(|year| title.year <= year)
+            soon || (from.is_none_or(|year| title.year >= year) && to.is_none_or(|year| title.year <= year))
         })
         .filter(|title| country.is_none_or(|c| c == title.origin_country))
         .filter(|title| max_runtime.is_none_or(|minutes| title.runtime <= minutes))

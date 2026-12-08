@@ -5356,6 +5356,15 @@
           }
         }
       },
+      "ReleaseKind": {
+        "type": "string",
+        "description": "Where a title still to come comes out first.",
+        "enum": [
+          "cinema",
+          "platform",
+          "release"
+        ]
+      },
       "RenameBody": {
         "type": "object",
         "required": [
@@ -6459,6 +6468,17 @@
             "format": "double",
             "description": "Out of 10. Absent when nobody voted."
           },
+          "upcoming": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Upcoming",
+                "description": "A title still to come: when, and where, it comes out. Absent once it is out."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "year": {
             "type": [
               "integer",
@@ -6524,6 +6544,37 @@
           "url": {
             "type": "string",
             "description": "Page of the video."
+          }
+        }
+      },
+      "Upcoming": {
+        "type": "object",
+        "description": "When a title still to come comes out, as the app says it: \"In cinemas on 16 December\",\n\"On Netflix on 14 January\", \"Season 3 on Apple TV+ on 9 January\".",
+        "required": [
+          "date",
+          "kind"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReleaseKind"
+          },
+          "platform": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Series: the season that starts then. Absent for a series that starts."
           }
         }
       },
