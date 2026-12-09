@@ -37,6 +37,8 @@ use crate::{
 };
 
 /// The state of the sign-in is asked to the program at most this often.
+/// Tools Codex may call in one round of the model: it calls several at once.
+const CALLS_PER_ROUND: u32 = 4;
 const STATUS_TTL: Duration = Duration::from_secs(30);
 const STATUS_TIMEOUT: Duration = Duration::from_secs(15);
 /// The list of models is asked to the program at most this often.
@@ -574,7 +576,10 @@ impl CodexBackend {
         let _ = events.send(AgentEvent::Session {
             backend_session_id: thread_id.to_owned(),
         });
-        converse(&mut server, thread_id, message, input.max_tool_rounds, events)
+        // Codex reports each call, and calls several tools at once: the limit is in
+        // rounds of the model, as for the other programs.
+        let max_tool_calls = input.max_tool_rounds.saturating_mul(CALLS_PER_ROUND);
+        converse(&mut server, thread_id, message, max_tool_calls, events)
             .await
             .map_err(failed)
     }
