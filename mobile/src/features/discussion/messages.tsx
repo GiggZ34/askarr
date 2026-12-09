@@ -5,6 +5,7 @@ import { Icon } from '@/components/icons';
 import { fonts, useColors } from '@/theme';
 
 import { type Named, splitMentions } from './mentions';
+import { toolLines } from './tool-lines';
 import type { ToolActivity } from './use-turn';
 
 /** The first letter of a name in a disc: who someone is, at a glance. */
@@ -94,32 +95,36 @@ const KNOWN_TOOLS = [
   'check_library',
   'get_taste_profile',
   'get_watch_history',
+  'get_followed_reviews',
+  'search_reviews',
   'propose_titles',
 ];
 
-/** What the agent is doing, one line per tool it used so far. */
+/** What the agent is doing: one line per tool it used so far, with how many times. */
 export function Activity({ tools }: { tools: ToolActivity[] }) {
   const { t } = useTranslation();
   const colors = useColors();
   if (tools.length === 0) return null;
   return (
     <View accessibilityLiveRegion="polite" style={styles.activity}>
-      {tools.map((tool) => {
-        const label = t(`discussion.tools.${KNOWN_TOOLS.includes(tool.name) ? tool.name : 'other'}`);
+      {toolLines(tools).map((line) => {
+        const name = t(`discussion.tools.${KNOWN_TOOLS.includes(line.name) ? line.name : 'other'}`);
+        const label = line.count > 1 ? t('discussion.toolCount', { name, count: line.count }) : name;
+        const running = line.state === 'running';
         return (
-          <View key={tool.callId} style={styles.activityLine}>
-            {tool.done ? (
+          <View key={line.key} style={styles.activityLine}>
+            {running ? (
+              <ActivityIndicator size="small" color={colors.accentText} style={styles.spinner} />
+            ) : (
               <Icon
-                name={tool.ok ? 'tick' : 'cross'}
-                color={tool.ok ? colors.success : colors.muted}
+                name={line.state === 'done' ? 'tick' : 'cross'}
+                color={line.state === 'done' ? colors.success : colors.muted}
                 size={18}
                 strokeWidth={2.4}
               />
-            ) : (
-              <ActivityIndicator size="small" color={colors.accentText} style={styles.spinner} />
             )}
-            <Text style={[tool.done ? styles.activityDone : styles.activityRunning, { color: tool.done ? colors.muted : colors.text }]}>
-              {tool.done ? label : `${label}…`}
+            <Text style={[running ? styles.activityRunning : styles.activityDone, { color: running ? colors.text : colors.muted }]}>
+              {running ? `${label}…` : label}
             </Text>
           </View>
         );
