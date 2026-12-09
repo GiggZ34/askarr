@@ -152,8 +152,20 @@ async fn the_cinephiles_followed_are_read_and_given_with_a_film() {
         told.text
     );
 
-    // And lists the films they reviewed, the best rated first, the unrated last.
+    // And lists the films they reviewed, the best rated first, the unrated last, with
+    // what the person made of them: no film needs its detail.
+    let rated = app
+        .call(
+            Method::PUT,
+            "/api/v1/titles/movie/27205/fiche",
+            Some(&owner),
+            Some(json!({ "rating": 8 })),
+        )
+        .await;
+    assert_eq!(rated.status, StatusCode::OK, "{}", rated.text);
     let films = tool(&app, &owner, GET_FOLLOWED_REVIEWS, json!({})).await;
+    assert_eq!(films["films"][0]["my_rating"], 8, "{films}");
+    assert!(films["films"][0]["watch"].is_string(), "{films}");
     let by: Vec<&str> = films["films"]
         .as_array()
         .expect("films")
