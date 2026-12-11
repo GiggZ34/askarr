@@ -1,15 +1,17 @@
 # Askarr
 
 Ask for something to watch in your own words. Askarr proposes a few titles and, once you
-confirm, adds them to your Radarr or Sonarr.
+confirm, adds them to your Radarr or Sonarr, or tells you which of your streaming
+subscriptions already has them.
 
 > "A short sci-fi anime, in the spirit of Cowboy Bebop."
 
 Askarr is a small server you run at home and an app on your phone. It does not download
 or play anything: that stays with the stack you already have.
 
-**Status: pre-release (0.1).** It works end to end. The server is published as a Docker
-image; the app is not in the stores yet, so you build it from this repository.
+**Status: pre-release (0.5).** It works end to end. The server is published as a Docker
+image; the Android app is in the releases, and the iOS app is not in the store yet, so
+you build it from this repository.
 
 ## Where it sits
 
@@ -39,6 +41,7 @@ flowchart LR
 
     askarr -- "searches titles" --> tmdb["TMDB"]
     askarr -- "your request" --> model["Claude, OpenAI<br/>or OpenRouter"]
+    askarr -. "reads public reviews" .-> letterboxd["Letterboxd<br/>(RSS)"]
 ```
 
 Askarr talks to Radarr, Sonarr and Jellyfin. Prowlarr and your download client keep
@@ -49,7 +52,8 @@ qBittorrent, it shows what your server shares.
 ## What you need
 
 - Docker on the machine that already runs your stack.
-- Radarr and/or Sonarr, each with a quality profile and a root folder.
+- Radarr and/or Sonarr, each with a quality profile and a root folder. Without them,
+  Askarr still proposes titles and keeps them in a list to watch.
 - A TMDB API key (free, from your TMDB account settings).
 - A Claude or ChatGPT subscription, an API key from Anthropic or OpenAI, or an
   OpenRouter account.
@@ -128,13 +132,22 @@ npx expo run:android    # needs the Android SDK
 
 - **Nothing is added without your tap.** The agent can only propose, five titles at
   most.
-- **Reaching it from outside.** The app talks to the server over plain HTTP, which
-  suits a home network. Away from home, use a private network such as Tailscale. Do not
-  open port 5056 to the internet.
+- **Reaching it from outside.** The app accepts plain HTTP only on a private address:
+  your home network, `.local`, `.lan`, or Tailscale (`.ts.net` and `100.x` addresses).
+  A public address needs HTTPS, behind a reverse proxy. Away from home, a private network
+  such as Tailscale is the simplest. Do not open port 5056 to the internet.
+- **The server proves who it is.** At pairing, the app keeps the server's key and checks
+  it each time it connects. If another server answers at that address, the app stops and
+  says so.
 - **Pair another phone.** Settings → Devices in a paired app, or on the server:
-  `docker compose exec askarr askarr pair`.
+  `docker compose exec askarr askarr pair`. The server address can be changed there
+  too.
 - **Remove a phone.** `docker compose exec askarr askarr devices list`, then
   `docker compose exec askarr askarr devices revoke <id>` (or `--all`).
+- **Sign out, delete an account.** In Settings, anyone can sign out; their data stays
+  on the server. A member of the household can also delete their account, which erases
+  their ratings, reviews, conversations, list to watch and subscriptions. The owner can
+  only sign out.
 - **Update.** `docker compose pull && docker compose up -d`, then `install-claude`
   again if you use Claude.
 - **Backup.** Stop the container and copy `./data`. It holds the database and the
@@ -148,14 +161,30 @@ npx expo run:android    # needs the Android SDK
   talk to the agent through OpenRouter or an API key, on your account. If you keep a
   second profile for yourself, mark it as yours in Settings → Profiles and it runs on
   your subscriptions too; do not mark someone else's.
-- **Choosing together.** Mention someone in a message ("tonight with @Camille") and the
-  agent looks for what suits you both. They find the conversation in their history and
-  can write in it. It keeps the provider you opened it with: on a subscription, the
+- **Choosing together.** Mention someone in a message ("tonight with @Camille"). They
+  get an invitation; once they accept it, the agent looks for what suits you both, and
+  they can write in the conversation. It keeps the provider you opened it with: on a subscription, the
   person you invite then writes on your subscription. The providers reserve a
   subscription to its holder, so this is yours to decide; with an API key or
   OpenRouter, nothing of the kind applies.
-- **Daily limit.** 50 messages a day by default, to protect your plan. Change it in
-  Settings → General.
+- **Your taste.** In Settings → My profile → My taste, say what you like and what you
+  avoid. The agent reads it with each message.
+- **Streaming subscriptions.** In Settings → My profile → My subscriptions, list the
+  platforms you pay for, each in its country. A title says where it streams, and when
+  one of your subscriptions has it, Askarr offers "To watch" first and keeps adding it
+  to Radarr or Sonarr as a second choice. The list to watch is in the Library.
+- **Titles still to come.** Askarr shows the release date of a film or season not out
+  yet, in cinemas or on a platform, and lets you pre-order it in Radarr or Sonarr.
+- **Cinephiles you follow** (optional). In Settings → My profile → Letterboxd, name up to
+  50 public Letterboxd accounts. Askarr reads their RSS feed every 6 hours and keeps
+  their reviews, so they add up beyond the 50 the feed shows. The agent uses them, and
+  you can ask for the films one of them liked. It only reads; nothing is posted to
+  Letterboxd.
+- **What the agent reads about a title.** Its TMDB details and keywords, a few viewers'
+  reviews from TMDB, the reviews of the cinephiles you follow, and your own ratings,
+  reviews and watch history.
+- **Daily limit.** 50 messages a day for each profile by default, to protect your plan.
+  Change it in Settings → General.
 - **Size limits.** In Settings → Connections, set the largest size of a film (Radarr)
   and the largest size per hour of episode (Sonarr). Askarr writes them into Radarr and
   Sonarr, so they apply to everything those download, not only to what Askarr adds.
@@ -177,6 +206,7 @@ npx expo run:android    # needs the Android SDK
 |---|---|
 | Anthropic, OpenAI or OpenRouter | Your messages and what the agent reads: titles, ratings, parts of your reviews, your watch history |
 | TMDB | The search terms. The app loads posters from TMDB directly |
+| Letterboxd, if you follow accounts | The names of the accounts whose public feed it reads |
 | Voyage AI or Mistral, if the review search is on | The text of your reviews and of the searches in them |
 | Radarr, Sonarr, Jellyfin | Nothing that leaves your network |
 
@@ -195,7 +225,7 @@ Askarr sends nothing to its authors. There is no telemetry.
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 Askarr is an independent project, not affiliated with Anthropic, OpenAI, OpenRouter,
-TMDB, Radarr, Sonarr, Prowlarr, qBittorrent or Jellyfin.
+TMDB, Letterboxd, Radarr, Sonarr, Prowlarr, qBittorrent or Jellyfin.
 
 ## License
 
