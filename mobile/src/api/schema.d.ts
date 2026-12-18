@@ -3540,7 +3540,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `jellyfin_account_taken` */
+            /** @description `jellyfin_account_taken`, or `jellyfin_already_linked`: this profile has another account */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4299,6 +4299,15 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `profile_name_taken`: someone took the name meanwhile */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

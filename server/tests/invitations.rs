@@ -235,3 +235,74 @@ async fn a_jellyfin_sign_in_never_takes_a_name_already_used() {
     assert_eq!(signed_in.body["profile"]["name"], format!("{MEMBER} 2"));
     assert_eq!(signed_in.body["profile"]["jellyfin"], MEMBER);
 }
+
+#[tokio::test]
+async fn names_differ_by_more_than_case_and_accents() {
+    let app = TestApp::new().await;
+    let owner = app.pair("Pixel").await;
+    assert_eq!(invite(&app, &owner, "Élodie").await.status, StatusCode::OK);
+    let same = invite(&app, &owner, "elodie").await;
+    assert_eq!(same.status, StatusCode::CONFLICT, "{}", same.text);
+
+    // A removed profile whose name was taken meanwhile is not restored over it.
+    let bob = invite(&app, &owner, "Bob").await;
+    let bob_id = bob.body["profile"]["id"].as_str().expect("id").to_owned();
+    let removed = app
+        .call(
+            Method::DELETE,
+            &format!("/api/v1/profiles/{bob_id}"),
+            Some(&owner),
+            None,
+        )
+        .await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.text);
+    assert_eq!(invite(&app, &owner, "BOB").await.status, StatusCode::OK);
+    let restored = app
+        .post(&format!("/api/v1/profiles/{bob_id}/restore"), &owner, json!({}))
+        .await;
+    assert_eq!(restored.status, StatusCode::CONFLICT, "{}", restored.text);
+    assert_eq!(restored.body["error"]["code"], "profile_name_taken");
+}
+
+#[tokio::test]
+async fn a_long_name_with_a_number_stays_within_the_limit() {
+    let app = TestApp::new().await;
+    let owner = app.pair("Pixel").await;
+    jellyfin(&app, &owner).await;
+    let long = "a".repeat(askarr::profiles::MAX_NAME_CHARS);
+    assert_eq!(invite(&app, &owner, &long).await.status, StatusCode::OK);
+    app.fakes.jellyfin.add_member(&long, PASSWORD);
+
+    let signed_in = sign_in(&app, &long).await;
+    assert_eq!(signed_in.status, StatusCode::OK, "{}", signed_in.text);
+    let name = signed_in.body["profile"]["name"].as_str().expect("name");
+    assert!(name.ends_with(" 2"), "{name}");
+    assert_eq!(name.chars().count(), askarr::profiles::MAX_NAME_CHARS);
+}
+
+#[tokio::test]
+async fn a_linked_profile_keeps_its_account() {
+    let app = TestApp::new().await;
+    let owner = app.pair("Pixel").await;
+    jellyfin(&app, &owner).await;
+    app.fakes.jellyfin.add_member("Sam", PASSWORD);
+    let (_, token) = join(&app, &owner, "Léo").await;
+    let link = |username: &'static str| {
+        let app = &app;
+        let token = token.clone();
+        async move {
+            app.post(
+                "/api/v1/me/jellyfin",
+                &token,
+                json!({ "username": username, "password": PASSWORD }),
+            )
+            .await
+        }
+    };
+    assert_eq!(link(MEMBER).await.status, StatusCode::OK);
+    // The same account again is fine; another one is refused.
+    assert_eq!(link(MEMBER).await.status, StatusCode::OK);
+    let other = link("Sam").await;
+    assert_eq!(other.status, StatusCode::CONFLICT, "{}", other.text);
+    assert_eq!(other.body["error"]["code"], "jellyfin_already_linked");
+}

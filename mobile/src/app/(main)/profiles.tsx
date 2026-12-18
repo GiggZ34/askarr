@@ -23,9 +23,12 @@ import { errorText } from '@/i18n';
 
 type Profile = Schemas['ProfileEntry'];
 
-/** A member who has no phone yet: they were given a code and have not used it. */
+/**
+ * A member who has no phone and no Jellyfin account: they were given a code and have
+ * not used it yet.
+ */
 function invited(profile: Profile): boolean {
-  return profile.role === 'member' && !profile.removed && profile.devices === 0;
+  return profile.role === 'member' && !profile.removed && profile.devices === 0 && !profile.jellyfin;
 }
 
 /** What a profile's line says under its name. */
@@ -63,13 +66,7 @@ export default function ProfilesScreen() {
               label={profileName(t, profile)}
               detail={detail(t, profile)}
               status={profile.removed ? 'warning' : undefined}
-              onPress={
-                invited(profile)
-                  ? () => router.push({ pathname: '/invite', params: { profile: profile.id, name: profile.name } })
-                  : profile.role === 'member'
-                    ? () => setSelected(profile.id === selected ? null : profile.id)
-                    : undefined
-              }
+              onPress={profile.role === 'member' ? () => setSelected(profile.id === selected ? null : profile.id) : undefined}
             />
           </Fragment>
         ))}

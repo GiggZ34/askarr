@@ -23,6 +23,7 @@ use crate::store::{
         profile, profile_preference, profile_streaming, proposal, watchlist_entry,
     },
 };
+use crate::text::unaccented;
 
 const ROLE_OWNER: &str = "owner";
 const ROLE_MEMBER: &str = "member";
@@ -118,6 +119,8 @@ pub enum ProfileError {
     NameTaken,
     #[error("this Jellyfin account is already linked to another profile")]
     JellyfinTaken,
+    #[error("this profile is already linked to a Jellyfin account")]
+    AlreadyLinked,
     #[error(transparent)]
     Db(#[from] DbErr),
 }
@@ -243,7 +246,13 @@ impl Profiles {
         if row.role == ROLE_OWNER {
             return Err(ProfileError::Owner);
         }
+        match row.jellyfin_user_id.as_deref() {
+            Some(linked) if linked != jellyfin_user_id => return Err(ProfileError::AlreadyLinked),
+            _ => {}
+        }
         let mut row: profile::ActiveModel = row.into();
+        // What the account watched is imported from the start.
+        row.jellyfin_synced_at = Set(None);
         row.jellyfin_user_id = Set(Some(jellyfin_user_id.to_owned()));
         row.jellyfin_user_name = Set(Some(account.trim().chars().take(MAX_NAME_CHARS).collect()));
         Ok(row.update(&self.db).await?.into())
@@ -281,25 +290,31 @@ impl Profiles {
     }
 
     /// Whether a profile that is not removed, other than `except`, has this name,
-    /// whatever its case.
+    /// whatever its case and accents: a mention reads names that way.
     async fn name_taken(&self, name: &str, except: Option<&str>) -> Result<bool, DbErr> {
-        let lower = name.trim().to_lowercase();
+        let wanted = unaccented(name.trim());
         Ok(profile::Entity::find()
             .filter(profile::Column::RemovedAt.is_null())
             .all(&self.db)
             .await?
             .iter()
-            .any(|row| Some(row.id.as_str()) != except && row.name.trim().to_lowercase() == lower))
+            .any(|row| Some(row.id.as_str()) != except && unaccented(row.name.trim()) == wanted))
     }
 
-    /// `wanted`, or `wanted 2`, `wanted 3`… the first that no profile has.
+    /// `wanted`, or `wanted 2`, `wanted 3`… the first that no profile has, within the
+    /// length of a name.
     async fn free_name(&self, wanted: &str) -> Result<String, DbErr> {
         if !self.name_taken(wanted, None).await? {
             return Ok(wanted.to_owned());
         }
         let mut n = 2;
         loop {
-            let candidate = format!("{wanted} {n}");
+            let suffix = format!(" {n}");
+            let stem: String = wanted
+                .chars()
+                .take(MAX_NAME_CHARS - suffix.chars().count())
+                .collect();
+            let candidate = format!("{}{suffix}", stem.trim_end());
             if !self.name_taken(&candidate, None).await? {
                 return Ok(candidate);
             }
@@ -323,9 +338,16 @@ impl Profiles {
     }
 
     /// Names the owner's profile after the Jellyfin account they link, unless they
-    /// already chose a name.
+    /// already chose a name. A name a member already has gets a number.
     pub async fn name_owner_if_unnamed(&self, name: &str) -> Result<(), DbErr> {
+        let owner = profile::Entity::find_by_id(OWNER_PROFILE_ID)
+            .one(&self.db)
+            .await?;
+        if owner.is_none_or(|owner| !owner.name.is_empty()) {
+            return Ok(());
+        }
         let name: String = name.trim().chars().take(MAX_NAME_CHARS).collect();
+        let name = self.free_name(&name).await?;
         profile::Entity::update_many()
             .col_expr(profile::Column::Name, Expr::value(name))
             .filter(profile::Column::Id.eq(OWNER_PROFILE_ID))
@@ -443,8 +465,15 @@ impl Profiles {
         Ok(())
     }
 
-    /// Lets a removed member sign in again. Its devices stay revoked.
+    /// Lets a removed member sign in again. Its devices stay revoked. Refused when
+    /// someone took its name meanwhile: renaming that person comes first.
     pub async fn restore(&self, id: &str) -> Result<(), ProfileError> {
+        let Some(row) = profile::Entity::find_by_id(id).one(&self.db).await? else {
+            return Err(ProfileError::NotFound);
+        };
+        if row.removed_at.is_some() && self.name_taken(&row.name, Some(id)).await? {
+            return Err(ProfileError::NameTaken);
+        }
         let restored = profile::Entity::update_many()
             .col_expr(
                 profile::Column::RemovedAt,

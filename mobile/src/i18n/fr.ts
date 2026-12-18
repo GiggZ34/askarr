@@ -800,6 +800,7 @@ export const fr = {
     profile_name_taken: 'Un autre profil porte déjà ce nom.',
     jellyfin_account_taken: 'Ce compte Jellyfin est déjà lié à un autre profil.',
     jellyfin_account_is_owners: 'Ce compte Jellyfin est celui du propriétaire.',
+    jellyfin_already_linked: 'Ce profil est déjà lié à un autre compte Jellyfin.',
     letterboxd_unreachable: 'Letterboxd ne répond pas. Réessayez plus tard.',
     invitation_pending: "Acceptez l'invitation à cette discussion pour y écrire.",
     https_required:

@@ -1416,7 +1416,7 @@
             }
           },
           "409": {
-            "description": "`jellyfin_account_taken`",
+            "description": "`jellyfin_account_taken`, or `jellyfin_already_linked`: this profile has another account",
             "content": {
               "application/json": {
                 "schema": {
@@ -2304,6 +2304,16 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`profile_name_taken`: someone took the name meanwhile",
             "content": {
               "application/json": {
                 "schema": {

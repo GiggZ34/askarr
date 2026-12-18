@@ -162,6 +162,11 @@ pub async fn erase_me(
         return Err(ProfileError::Owner.into());
     }
     state.profiles.erase(&profile.id).await?;
+    // The session of their Jellyfin account goes with them.
+    state
+        .settings
+        .delete_secret(&profiles::jellyfin_token_secret(&profile.id))
+        .await?;
     tracing::info!(profile_id = %profile.id, "profile erased at its own request");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -335,6 +340,7 @@ pub async fn change_profile(
         (status = 204),
         (status = 403, body = ErrorBody, description = "`owner_only`"),
         (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "`profile_name_taken`: someone took the name meanwhile"),
     )
 )]
 pub async fn restore_profile(State(state): State<AppState>, Path(id): Path<String>) -> ApiResult<StatusCode> {
@@ -409,7 +415,7 @@ pub async fn new_invitation(
         (status = 400, body = ErrorBody, description = "`validation_failed`: an empty name, or the owner's profile"),
         (status = 401, body = ErrorBody),
         (status = 403, body = ErrorBody, description = "`jellyfin_account_is_owners`"),
-        (status = 409, body = ErrorBody, description = "`jellyfin_account_taken`"),
+        (status = 409, body = ErrorBody, description = "`jellyfin_account_taken`, or `jellyfin_already_linked`: this profile has another account"),
         (status = 422, body = ErrorBody, description = "`setting_missing`: the owner has not connected Jellyfin"),
         (status = 429, body = ErrorBody, description = "`too_many_attempts`"),
         (status = 502, body = ErrorBody, description = "`jellyfin_unauthorized` (wrong name or password), `jellyfin_unreachable`, …"),

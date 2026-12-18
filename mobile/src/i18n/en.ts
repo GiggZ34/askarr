@@ -800,6 +800,7 @@ export const en: Translations = {
     profile_name_taken: 'Another profile already has this name.',
     jellyfin_account_taken: 'This Jellyfin account is already linked to another profile.',
     jellyfin_account_is_owners: "This Jellyfin account is the owner's.",
+    jellyfin_already_linked: 'This profile is already linked to another Jellyfin account.',
     letterboxd_unreachable: 'Letterboxd does not answer. Try again later.',
     unknown: 'Something went wrong ({{code}}).',
     unknown_failure: 'Something went wrong.',
