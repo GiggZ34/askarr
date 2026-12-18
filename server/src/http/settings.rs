@@ -433,9 +433,10 @@ pub async fn jellyfin_connect(
         .connections
         .jellyfin_connect(&body.url, body.username.trim(), &body.password)
         .await?;
-    // The owner's profile takes the name of the account they linked.
+    // The owner's profile takes the name of the account they linked, unless they
+    // already chose one.
     if let Some(name) = &section.user_name {
-        state.profiles.name_owner(name).await?;
+        state.profiles.name_owner_if_unnamed(name).await?;
     }
     state.invalidate_status().await;
     // The watch history is imported right away, in the background.

@@ -48,6 +48,7 @@ export default function MainLayout() {
       <Stack.Screen name="general" options={{ title: t('settings.general') }} />
       <Stack.Screen name="devices" options={{ title: t('settings.devices') }} />
       <Stack.Screen name="profiles" options={{ title: t('profiles.title') }} />
+      <Stack.Screen name="name" options={{ title: t('profiles.nameTitle') }} />
       <Stack.Screen name="preferences" options={{ title: t('preferences.title') }} />
       <Stack.Screen name="subscriptions" options={{ title: t('streaming.title') }} />
       <Stack.Screen name="letterboxd" options={{ title: t('letterboxd.title') }} />

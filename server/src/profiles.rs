@@ -42,7 +42,8 @@ pub enum Role {
 #[serde(rename_all = "camelCase")]
 pub struct Profile {
     pub id: String,
-    /// The name of the Jellyfin account. Empty: an owner who linked none.
+    /// The name the person goes by: the one they chose, else their Jellyfin account's.
+    /// Empty: an owner who has given none.
     pub name: String,
     pub role: Role,
     /// Removed by the owner: it cannot sign in until restored.
@@ -109,6 +110,8 @@ pub enum ProfileError {
     Removed,
     #[error("the owner's profile cannot be changed this way")]
     Owner,
+    #[error("another profile already has this name")]
+    NameTaken,
     #[error(transparent)]
     Db(#[from] DbErr),
 }
@@ -210,20 +213,31 @@ impl Profiles {
         Ok(row.into())
     }
 
-    /// The owner's profile takes the name of the Jellyfin account they linked; it keeps
-    /// it when they unlink.
-    pub async fn name_owner(&self, name: &str) -> Result<(), DbErr> {
+    /// Gives a profile the name the person chose. Two profiles that are not removed
+    /// never share a name, whatever its case: a mention names one person.
+    pub async fn rename(&self, id: &str, name: &str) -> Result<Profile, ProfileError> {
         let name: String = name.trim().chars().take(MAX_NAME_CHARS).collect();
-        profile::Entity::update_many()
-            .col_expr(profile::Column::Name, Expr::value(name))
-            .filter(profile::Column::Id.eq(OWNER_PROFILE_ID))
-            .exec(&self.db)
+        let lower = name.to_lowercase();
+        let rows = profile::Entity::find()
+            .filter(profile::Column::RemovedAt.is_null())
+            .all(&self.db)
             .await?;
-        Ok(())
+        if rows
+            .iter()
+            .any(|row| row.id != id && row.name.trim().to_lowercase() == lower)
+        {
+            return Err(ProfileError::NameTaken);
+        }
+        let Some(row) = rows.into_iter().find(|row| row.id == id) else {
+            return Err(ProfileError::NotFound);
+        };
+        let mut row: profile::ActiveModel = row.into();
+        row.name = Set(name);
+        Ok(row.update(&self.db).await?.into())
     }
 
-    /// Names the owner's profile if it has no name yet: an installation whose Jellyfin
-    /// account was linked before profiles existed.
+    /// Names the owner's profile after the Jellyfin account they link, unless they
+    /// already chose a name.
     pub async fn name_owner_if_unnamed(&self, name: &str) -> Result<(), DbErr> {
         let name: String = name.trim().chars().take(MAX_NAME_CHARS).collect();
         profile::Entity::update_many()

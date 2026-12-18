@@ -72,6 +72,13 @@ pub struct PeopleList {
 
 #[derive(Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeChange {
+    /// The name the others see, and mention.
+    pub name: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProfileChange {
     /// The owner declares this profile as another one of theirs: it may then run on
     /// their subscriptions.
@@ -89,6 +96,30 @@ pub async fn me(CurrentDevice(device): CurrentDevice, CurrentProfile(profile): C
         device: Device::from_model(device, Some(&current), &profile.name),
         profile,
     })
+}
+
+#[utoipa::path(
+    patch, path = "/api/v1/me", tag = "pairing",
+    description = "Renames the profile of the request. Two profiles never share a name, whatever its case.",
+    request_body = MeChange,
+    responses(
+        (status = 200, body = Profile),
+        (status = 400, body = ErrorBody, description = "`validation_failed`: an empty name"),
+        (status = 401, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "`profile_name_taken`"),
+    )
+)]
+pub async fn change_me(
+    State(state): State<AppState>,
+    CurrentProfile(profile): CurrentProfile,
+    ApiJson(body): ApiJson<MeChange>,
+) -> ApiResult<Json<Profile>> {
+    if body.name.trim().is_empty() {
+        return Err(ApiError::validation("name", "required"));
+    }
+    let renamed = state.profiles.rename(&profile.id, &body.name).await?;
+    tracing::info!(profile_id = %profile.id, "profile renamed");
+    Ok(Json(renamed))
 }
 
 #[utoipa::path(

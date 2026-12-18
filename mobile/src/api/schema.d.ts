@@ -346,7 +346,8 @@ export interface paths {
         delete: operations["erase_me"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** @description Renames the profile of the request. Two profiles never share a name, whatever its case. */
+        patch: operations["change_me"];
         trace?: never;
     };
     "/api/v1/me/invitations": {
@@ -1495,6 +1496,10 @@ export interface components {
             device: components["schemas"]["Device"];
             profile: components["schemas"]["Profile"];
         };
+        MeChange: {
+            /** @description The name the others see, and mention. */
+            name: string;
+        };
         /**
          * @description TMDB's two kinds of titles. A film goes to Radarr, a series to Sonarr.
          * @enum {string}
@@ -1712,7 +1717,10 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             id: string;
-            /** @description The name of the Jellyfin account. Empty: an owner who linked none. */
+            /**
+             * @description The name the person goes by: the one they chose, else their Jellyfin account's.
+             *     Empty: an owner who has given none.
+             */
             name: string;
             /**
              * @description Declared by the owner as another profile of theirs: it may run on their
@@ -3351,6 +3359,55 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    change_me: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeChange"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
+                };
+            };
+            /** @description `validation_failed`: an empty name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `profile_name_taken` */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

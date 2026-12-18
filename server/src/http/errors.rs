@@ -56,6 +56,11 @@ impl From<ProfileError> for ApiError {
             ProfileError::Owner => {
                 ApiError::validation("id", "the owner's profile cannot be changed this way")
             }
+            ProfileError::NameTaken => ApiError::new(
+                StatusCode::CONFLICT,
+                "profile_name_taken",
+                "Another profile already has this name.",
+            ),
             ProfileError::Db(e) => e.into(),
         }
     }

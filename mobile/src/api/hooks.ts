@@ -27,7 +27,10 @@ export type ProviderId = Schemas['ProviderId'];
 /** What a search looks at: films, series, or both. */
 export type SearchScope = 'all' | Schemas['MediaType'];
 
+/** The services the assistant goes through, in its order. */
 export const SERVICES: readonly Service[] = ['tmdb', 'radarr', 'sonarr', 'jellyfin'];
+/** Of those, the ones Askarr cannot work without: TMDB finds the titles. */
+export const REQUIRED_SERVICES: readonly Service[] = ['tmdb'];
 /** In the order the server tries them when no default is set. */
 export const PROVIDERS: readonly ProviderId[] = ['claude', 'openai', 'openrouter'];
 
@@ -559,6 +562,20 @@ export function useRevokeDevice() {
 }
 
 /** Erases the profile of this phone and all that is theirs, on the server. Members only. */
+/** Renames the profile of this phone. */
+export function useRenameMe() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => call((api) => api.PATCH('/api/v1/me', { body: { name } })),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.me });
+      void queryClient.invalidateQueries({ queryKey: keys.profiles });
+      void queryClient.invalidateQueries({ queryKey: keys.people });
+    },
+  });
+}
+
 export function useEraseAccount() {
   const call = useApiCall();
   return useMutation({ mutationFn: () => call((api) => api.DELETE('/api/v1/me')) });

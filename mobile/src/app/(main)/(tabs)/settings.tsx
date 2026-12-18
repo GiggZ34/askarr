@@ -7,6 +7,7 @@ import type { Schemas } from '@/api/client';
 import {
   type AnyService,
   OPTIONAL_SERVICES,
+  REQUIRED_SERVICES,
   SERVICES,
   useDevices,
   useLetterboxd,
@@ -47,6 +48,7 @@ export default function SettingsScreen() {
         icon="person"
         label={me.data ? profileName(t, me.data.profile) : t('status.checking')}
         detail={t(owner ? 'profiles.ownerDetail' : 'profiles.memberDetail')}
+        onPress={() => router.push('/name')}
       />
       <Divider />
       <Row
@@ -97,7 +99,9 @@ export default function SettingsScreen() {
     );
   }
 
-  const unfinished = SERVICES.some((service) => !isConfigured(settings.data, service));
+  // Only what Askarr cannot work without is missing; the rest is a choice.
+  const unfinished = REQUIRED_SERVICES.some((service) => !isConfigured(settings.data, service));
+  const optionalServices = SERVICES.filter((service) => !REQUIRED_SERVICES.includes(service));
   const refresh = () => {
     void settings.refetch();
     void status.refetch();
@@ -122,7 +126,7 @@ export default function SettingsScreen() {
         </View>
       ) : null}
       <Section title={t('settings.accountConnections')} rows>
-        {SERVICES.map((service, index) => (
+        {REQUIRED_SERVICES.map((service, index) => (
           <Fragment key={service}>
             {index > 0 ? <Divider /> : null}
             <ServiceRow
@@ -133,7 +137,21 @@ export default function SettingsScreen() {
             />
           </Fragment>
         ))}
-        {/* What the server works without. A server older than the app does not know them. */}
+      </Section>
+      <Section title={t('settings.accountOptional')} rows>
+        {optionalServices.map((service, index) => (
+          <Fragment key={service}>
+            {index > 0 ? <Divider /> : null}
+            <ServiceRow
+              service={service}
+              optional
+              configured={isConfigured(settings.data, service)}
+              status={status.data?.services[service]}
+              onPress={() => router.push({ pathname: '/connection/[service]', params: { service } })}
+            />
+          </Fragment>
+        ))}
+        {/* A server older than the app does not know them. */}
         {OPTIONAL_SERVICES.filter((service) => settings.data[service] !== undefined).map((service) => (
           <Fragment key={service}>
             <Divider />
