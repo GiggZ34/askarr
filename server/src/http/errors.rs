@@ -61,6 +61,16 @@ impl From<ProfileError> for ApiError {
                 "profile_name_taken",
                 "Another profile already has this name.",
             ),
+            ProfileError::JellyfinTaken => ApiError::new(
+                StatusCode::CONFLICT,
+                "jellyfin_account_taken",
+                "This Jellyfin account is already linked to another profile.",
+            ),
+            ProfileError::AlreadyLinked => ApiError::new(
+                StatusCode::CONFLICT,
+                "jellyfin_already_linked",
+                "This profile is already linked to a Jellyfin account.",
+            ),
             ProfileError::Db(e) => e.into(),
         }
     }

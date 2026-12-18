@@ -367,6 +367,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/jellyfin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Links the member's profile to their account of the installation's Jellyfin. Their ratings, reviews and conversations stay; what the account watched is imported next. The password is only sent on to Jellyfin. Not for the owner: their account is the one of the Jellyfin connection. */
+        post: operations["link_jellyfin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/letterboxd": {
         parameters: {
             query?: never;
@@ -482,7 +499,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Exchanges a one-time pairing code for a device token. The device is one of the owner's. */
+        /** @description Exchanges a one-time code for a device token: a device of the owner, or of the member an invitation code leads to. */
         post: operations["pair"];
         delete?: never;
         options?: never;
@@ -534,7 +551,8 @@ export interface paths {
         /** @description The people of the installation, the owner first. Removed profiles are included. Owner only. */
         get: operations["list_profiles"];
         put?: never;
-        post?: never;
+        /** @description Creates a member's profile for someone who joins without Jellyfin, and a code that leads to it: valid 10 minutes, once. Owner only. */
+        post: operations["invite_profile"];
         delete?: never;
         options?: never;
         head?: never;
@@ -557,6 +575,23 @@ export interface paths {
         head?: never;
         /** @description Declares a member as another profile of the owner, or takes that back. Such a profile keeps its own records and conversations, and may use the providers that run on the owner's subscriptions: a subscription is its holder's alone, so this is for the owner's own profiles only. Owner only. */
         patch: operations["change_profile"];
+        trace?: never;
+    };
+    "/api/v1/profiles/{id}/invitation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A new code that leads to a member's profile, to add one of their phones. Their earlier codes stop working. Owner only. */
+        post: operations["new_invitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/profiles/{id}/restore": {
@@ -1337,6 +1372,12 @@ export interface components {
             url: string;
             username: string;
         };
+        JellyfinLinkBody: {
+            /** @description Sent on to Jellyfin and forgotten. */
+            password: string;
+            /** @description Name of the person's account in the Jellyfin of the installation. */
+            username: string;
+        };
         JellyfinSessionBody: {
             /** @example 1.0.0 */
             appVersion: string;
@@ -1560,6 +1601,10 @@ export interface components {
             mentions?: string[];
             text: string;
         };
+        NewProfile: {
+            /** @description The name the person goes by. Free among the profiles. */
+            name: string;
+        };
         NextSeason: {
             /** @description Sonarr takes its episodes as they air: it is pre-ordered. */
             monitored: boolean;
@@ -1664,6 +1709,8 @@ export interface components {
         };
         PairingResponse: {
             device: components["schemas"]["Device"];
+            /** @description The owner's profile, or the member's an invitation code led to. */
+            profile: components["schemas"]["Profile"];
             server: components["schemas"]["PairedServer"];
             /** @description Device token. Returned once; store it in the system keychain. */
             token: string;
@@ -1718,6 +1765,11 @@ export interface components {
             createdAt: string;
             id: string;
             /**
+             * @description The name of the Jellyfin account linked to this profile. Empty for the owner,
+             *     whose account is the one of the Jellyfin connection.
+             */
+            jellyfin?: string | null;
+            /**
              * @description The name the person goes by: the one they chose, else their Jellyfin account's.
              *     Empty: an owner who has given none.
              */
@@ -1741,6 +1793,11 @@ export interface components {
         /** @description A profile and how many of its devices still work. */
         ProfileEntry: components["schemas"]["Profile"] & {
             devices: number;
+        };
+        /** @description A profile the owner just created, and the code its person joins with. */
+        ProfileInvitation: {
+            code: components["schemas"]["PairingCode"];
+            profile: components["schemas"]["Profile"];
         };
         ProfileList: {
             items: components["schemas"]["ProfileEntry"][];
@@ -3436,6 +3493,91 @@ export interface operations {
             };
         };
     };
+    link_jellyfin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JellyfinLinkBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
+                };
+            };
+            /** @description `validation_failed`: an empty name, or the owner's profile */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `jellyfin_account_is_owners` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `jellyfin_account_taken`, or `jellyfin_already_linked`: this profile has another account */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `setting_missing`: the owner has not connected Jellyfin */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_attempts` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `jellyfin_unauthorized` (wrong name or password), `jellyfin_unreachable`, … */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     followed: {
         parameters: {
             query?: never;
@@ -3938,6 +4080,56 @@ export interface operations {
             };
         };
     };
+    invite_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewProfile"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileInvitation"];
+                };
+            };
+            /** @description `validation_failed`: an empty name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `owner_only` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `profile_name_taken` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     remove_profile: {
         parameters: {
             query?: never;
@@ -4032,6 +4224,54 @@ export interface operations {
             };
         };
     };
+    new_invitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingCode"];
+                };
+            };
+            /** @description `validation_failed`: the owner's profile */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `owner_only` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unknown or removed profile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     restore_profile: {
         parameters: {
             query?: never;
@@ -4059,6 +4299,15 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `profile_name_taken`: someone took the name meanwhile */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

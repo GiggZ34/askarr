@@ -34,6 +34,8 @@ pub mod pairing_code {
         pub expires_at: DateTime,
         pub used_at: Option<DateTime>,
         pub created_at: DateTime,
+        /// The profile the code leads to. Empty: a device of the owner.
+        pub profile_id: Option<String>,
     }
 
     #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
@@ -52,7 +54,7 @@ pub mod profile {
     pub struct Model {
         #[sea_orm(primary_key, auto_increment = false)]
         pub id: String,
-        /// The name of the Jellyfin account. Empty: an owner who linked none.
+        /// The name the person goes by. Empty: an owner who has given none.
         pub name: String,
         /// `owner` or `member`.
         pub role: String,
@@ -66,6 +68,8 @@ pub mod profile {
         pub created_at: DateTime,
         /// Declared by the owner as another profile of theirs.
         pub owners_own: bool,
+        /// The name of the Jellyfin account linked to this profile.
+        pub jellyfin_user_name: Option<String>,
     }
 
     #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
