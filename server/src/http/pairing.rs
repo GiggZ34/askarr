@@ -12,8 +12,9 @@ use utoipa::{IntoParams, ToSchema};
 use super::extract::{ApiJson, ClientIp, CurrentDevice, CurrentProfile};
 use crate::{
     app::AppState,
-    auth::PairingRequest,
+    auth::{NewPairingCode, PairingRequest},
     error::{ApiError, ApiResult, ErrorBody},
+    profiles::Profile,
     server_key::is_challenge,
     store::entities::device,
 };
@@ -120,6 +121,8 @@ pub struct PairedServer {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PairingResponse {
+    /// The owner's profile, or the member's an invitation code led to.
+    pub profile: Profile,
     pub device: Device,
     /// Device token. Returned once; store it in the system keychain.
     pub token: String,
@@ -209,7 +212,7 @@ pub async fn health(State(state): State<AppState>) -> (StatusCode, Json<Health>)
 
 #[utoipa::path(
     post, path = "/api/v1/pairing", tag = "pairing",
-    description = "Exchanges a one-time pairing code for a device token. The device is one of the owner's.",
+    description = "Exchanges a one-time code for a device token: a device of the owner, or of the member an invitation code leads to.",
     security(()),
     request_body = PairingBody,
     responses(
@@ -237,9 +240,12 @@ pub async fn pair(
         )
         .await?;
     tracing::info!(device_id = %device.id, platform, "device paired");
-    let owner = state.profiles.active(&device.profile_id).await?;
+    let Some(profile) = state.profiles.active(&device.profile_id).await? else {
+        return Err(ApiError::not_found("Profile"));
+    };
     Ok(Json(PairingResponse {
-        device: Device::from_model(device, None, owner.as_ref().map_or("", |owner| &owner.name)),
+        device: Device::from_model(device, None, &profile.name),
+        profile,
         token,
         server: PairedServer {
             identity_key: state.server_key.public_key().to_owned(),
@@ -265,6 +271,11 @@ pub async fn create_code(
 ) -> ApiResult<Json<PairingCode>> {
     let code = state.auth.create_code(&current.id).await?;
     tracing::info!(device_id = %current.id, "pairing code created by a device");
+    Ok(Json(code_view(&state, &headers, code)))
+}
+
+/// A code as the app shows it, with the QR content that carries the server's address.
+pub(super) fn code_view(state: &AppState, headers: &HeaderMap, code: NewPairingCode) -> PairingCode {
     // The address the phone itself uses, unless the server knows its public address.
     let address = state.config.public_url.clone().unwrap_or_else(|| {
         let host = headers
@@ -273,11 +284,11 @@ pub async fn create_code(
             .unwrap_or("localhost");
         format!("http://{host}")
     });
-    Ok(Json(PairingCode {
+    PairingCode {
         qr_content: super::pairing_link(&address, &code.code),
         code: code.code,
         expires_at: code.expires_at.and_utc(),
-    }))
+    }
 }
 
 #[utoipa::path(

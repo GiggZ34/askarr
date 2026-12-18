@@ -19,8 +19,8 @@ pub use migration::OWNER_PROFILE_ID;
 use crate::store::{
     self, Db,
     entities::{
-        conversation, conversation_participant, device, fiche, letterboxd_follow, message, profile,
-        profile_preference, profile_streaming, proposal, watchlist_entry,
+        conversation, conversation_participant, device, fiche, letterboxd_follow, message, pairing_code,
+        profile, profile_preference, profile_streaming, proposal, watchlist_entry,
     },
 };
 
@@ -51,6 +51,9 @@ pub struct Profile {
     /// Declared by the owner as another profile of theirs: it may run on their
     /// subscriptions. Always false for the owner's profile.
     pub owners_own: bool,
+    /// The name of the Jellyfin account linked to this profile. Empty for the owner,
+    /// whose account is the one of the Jellyfin connection.
+    pub jellyfin: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -78,6 +81,7 @@ impl From<profile::Model> for Profile {
             // The owner's profile needs no declaration.
             owners_own: row.owners_own && row.role != ROLE_OWNER,
             created_at: row.created_at.and_utc(),
+            jellyfin: row.jellyfin_user_name.filter(|_| row.jellyfin_user_id.is_some()),
             id: row.id,
             name: row.name,
         }
@@ -112,6 +116,8 @@ pub enum ProfileError {
     Owner,
     #[error("another profile already has this name")]
     NameTaken,
+    #[error("this Jellyfin account is already linked to another profile")]
+    JellyfinTaken,
     #[error(transparent)]
     Db(#[from] DbErr),
 }
@@ -179,56 +185,136 @@ impl Profiles {
             .collect())
     }
 
-    /// The profile of a Jellyfin account, created the first time it signs in. Its name
-    /// follows the account's.
+    /// The profile of a Jellyfin account, created the first time it signs in under the
+    /// account's name (made unique). A profile keeps the name it has: only the account's
+    /// name follows Jellyfin.
     pub async fn member_for(&self, jellyfin_user_id: &str, name: &str) -> Result<Profile, ProfileError> {
-        let name: String = name.trim().chars().take(MAX_NAME_CHARS).collect();
+        let account: String = name.trim().chars().take(MAX_NAME_CHARS).collect();
         let existing = profile::Entity::find()
             .filter(profile::Column::JellyfinUserId.eq(jellyfin_user_id))
             .one(&self.db)
             .await?;
         let row = match existing {
             Some(row) if row.removed_at.is_some() => return Err(ProfileError::Removed),
-            Some(row) if row.name == name => row,
+            Some(row) if row.jellyfin_user_name.as_deref() == Some(account.as_str()) => row,
             Some(row) => {
                 let mut renamed: profile::ActiveModel = row.into();
-                renamed.name = Set(name);
+                renamed.jellyfin_user_name = Set(Some(account));
                 renamed.update(&self.db).await?
             }
             None => {
-                profile::ActiveModel {
-                    id: Set(store::new_id()),
-                    name: Set(name),
-                    role: Set(ROLE_MEMBER.to_owned()),
-                    jellyfin_user_id: Set(Some(jellyfin_user_id.to_owned())),
-                    jellyfin_synced_at: Set(None),
-                    removed_at: Set(None),
-                    created_at: Set(store::now()),
-                    owners_own: Set(false),
-                }
-                .insert(&self.db)
-                .await?
+                let name = self.free_name(&account).await?;
+                self.insert_member(name, Some((jellyfin_user_id, account)))
+                    .await?
             }
         };
         Ok(row.into())
+    }
+
+    /// A profile the owner creates for someone who joins with a code. The name must be
+    /// free.
+    pub async fn invite(&self, name: &str) -> Result<Profile, ProfileError> {
+        let name: String = name.trim().chars().take(MAX_NAME_CHARS).collect();
+        if self.name_taken(&name, None).await? {
+            return Err(ProfileError::NameTaken);
+        }
+        Ok(self.insert_member(name, None).await?.into())
+    }
+
+    /// Links a member's profile to their Jellyfin account. What the profile holds stays;
+    /// what the account watched is added by the next import.
+    pub async fn link_jellyfin(
+        &self,
+        id: &str,
+        jellyfin_user_id: &str,
+        account: &str,
+    ) -> Result<Profile, ProfileError> {
+        let taken = profile::Entity::find()
+            .filter(profile::Column::JellyfinUserId.eq(jellyfin_user_id))
+            .filter(profile::Column::Id.ne(id))
+            .one(&self.db)
+            .await?;
+        if taken.is_some() {
+            return Err(ProfileError::JellyfinTaken);
+        }
+        let Some(row) = self.row(id).await? else {
+            return Err(ProfileError::NotFound);
+        };
+        if row.role == ROLE_OWNER {
+            return Err(ProfileError::Owner);
+        }
+        let mut row: profile::ActiveModel = row.into();
+        row.jellyfin_user_id = Set(Some(jellyfin_user_id.to_owned()));
+        row.jellyfin_user_name = Set(Some(account.trim().chars().take(MAX_NAME_CHARS).collect()));
+        Ok(row.update(&self.db).await?.into())
+    }
+
+    async fn row(&self, id: &str) -> Result<Option<profile::Model>, DbErr> {
+        profile::Entity::find_by_id(id)
+            .filter(profile::Column::RemovedAt.is_null())
+            .one(&self.db)
+            .await
+    }
+
+    async fn insert_member(
+        &self,
+        name: String,
+        jellyfin: Option<(&str, String)>,
+    ) -> Result<profile::Model, DbErr> {
+        let (jellyfin_user_id, jellyfin_user_name) = match jellyfin {
+            Some((id, account)) => (Some(id.to_owned()), Some(account)),
+            None => (None, None),
+        };
+        profile::ActiveModel {
+            id: Set(store::new_id()),
+            name: Set(name),
+            role: Set(ROLE_MEMBER.to_owned()),
+            jellyfin_user_id: Set(jellyfin_user_id),
+            jellyfin_user_name: Set(jellyfin_user_name),
+            jellyfin_synced_at: Set(None),
+            removed_at: Set(None),
+            created_at: Set(store::now()),
+            owners_own: Set(false),
+        }
+        .insert(&self.db)
+        .await
+    }
+
+    /// Whether a profile that is not removed, other than `except`, has this name,
+    /// whatever its case.
+    async fn name_taken(&self, name: &str, except: Option<&str>) -> Result<bool, DbErr> {
+        let lower = name.trim().to_lowercase();
+        Ok(profile::Entity::find()
+            .filter(profile::Column::RemovedAt.is_null())
+            .all(&self.db)
+            .await?
+            .iter()
+            .any(|row| Some(row.id.as_str()) != except && row.name.trim().to_lowercase() == lower))
+    }
+
+    /// `wanted`, or `wanted 2`, `wanted 3`… the first that no profile has.
+    async fn free_name(&self, wanted: &str) -> Result<String, DbErr> {
+        if !self.name_taken(wanted, None).await? {
+            return Ok(wanted.to_owned());
+        }
+        let mut n = 2;
+        loop {
+            let candidate = format!("{wanted} {n}");
+            if !self.name_taken(&candidate, None).await? {
+                return Ok(candidate);
+            }
+            n += 1;
+        }
     }
 
     /// Gives a profile the name the person chose. Two profiles that are not removed
     /// never share a name, whatever its case: a mention names one person.
     pub async fn rename(&self, id: &str, name: &str) -> Result<Profile, ProfileError> {
         let name: String = name.trim().chars().take(MAX_NAME_CHARS).collect();
-        let lower = name.to_lowercase();
-        let rows = profile::Entity::find()
-            .filter(profile::Column::RemovedAt.is_null())
-            .all(&self.db)
-            .await?;
-        if rows
-            .iter()
-            .any(|row| row.id != id && row.name.trim().to_lowercase() == lower)
-        {
+        if self.name_taken(&name, Some(id)).await? {
             return Err(ProfileError::NameTaken);
         }
-        let Some(row) = rows.into_iter().find(|row| row.id == id) else {
+        let Some(row) = self.row(id).await? else {
             return Err(ProfileError::NotFound);
         };
         let mut row: profile::ActiveModel = row.into();
@@ -340,6 +426,10 @@ impl Profiles {
             .filter(device::Column::ProfileId.eq(id))
             .exec(&txn)
             .await?;
+        pairing_code::Entity::delete_many()
+            .filter(pairing_code::Column::ProfileId.eq(id))
+            .exec(&txn)
+            .await?;
         letterboxd_follow::Entity::delete_many()
             .filter(letterboxd_follow::Column::ProfileId.eq(id))
             .exec(&txn)
@@ -383,7 +473,7 @@ impl Profiles {
                     jellyfin_user_id: row.jellyfin_user_id?,
                     synced_at: row.jellyfin_synced_at.map(|at| at.and_utc()),
                     profile_id: row.id,
-                    name: row.name,
+                    name: row.jellyfin_user_name.unwrap_or(row.name),
                 })
             })
             .collect())

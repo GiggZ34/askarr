@@ -64,6 +64,17 @@ export default function SettingsScreen() {
         detail={t('streaming.rowDetail')}
         onPress={() => router.push('/subscriptions')}
       />
+      {owner ? null : (
+        <>
+          <Divider />
+          <Row
+            icon="tv"
+            label={t('linkJellyfin.title')}
+            value={me.data?.profile.jellyfin ?? t('linkJellyfin.notLinked')}
+            onPress={() => router.push('/link-jellyfin')}
+          />
+        </>
+      )}
       <Divider />
       <Row
         icon="people"

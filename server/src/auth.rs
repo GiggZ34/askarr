@@ -26,7 +26,7 @@ use crate::{
     profiles::OWNER_PROFILE_ID,
     store::{
         self, Db,
-        entities::{device, pairing_code},
+        entities::{device, pairing_code, profile},
     },
 };
 
@@ -123,9 +123,32 @@ impl Auth {
         }
     }
 
-    /// Creates a one-time code valid for 10 minutes. `created_by` is `startup`, `cli`,
-    /// or the id of the device that asked for it.
+    /// Creates a one-time code valid for 10 minutes, for a device of the owner.
+    /// `created_by` is `startup`, `cli`, or the id of the device that asked for it.
     pub async fn create_code(&self, created_by: &str) -> Result<NewPairingCode, AuthError> {
+        self.new_code(created_by, None).await
+    }
+
+    /// Creates a one-time code valid for 10 minutes that leads to a member's profile: the
+    /// person joins with it, without Jellyfin. Their earlier codes stop working.
+    pub async fn create_invitation(
+        &self,
+        created_by: &str,
+        profile_id: &str,
+    ) -> Result<NewPairingCode, AuthError> {
+        pairing_code::Entity::delete_many()
+            .filter(pairing_code::Column::ProfileId.eq(profile_id))
+            .filter(pairing_code::Column::UsedAt.is_null())
+            .exec(&self.db)
+            .await?;
+        self.new_code(created_by, Some(profile_id)).await
+    }
+
+    async fn new_code(
+        &self,
+        created_by: &str,
+        profile_id: Option<&str>,
+    ) -> Result<NewPairingCode, AuthError> {
         let code = generate_code();
         let now = store::now();
         let expires_at = now + CODE_TTL;
@@ -137,6 +160,7 @@ impl Auth {
             expires_at: Set(expires_at),
             used_at: Set(None),
             created_at: Set(now),
+            profile_id: Set(profile_id.map(str::to_owned)),
         }
         .insert(&self.db)
         .await?;
@@ -146,8 +170,9 @@ impl Auth {
         })
     }
 
-    /// Exchanges a pairing code for a new device of the owner and its token. The token is
-    /// returned here and never again.
+    /// Exchanges a pairing code for a new device and its token: a device of the owner, or
+    /// of the member an invitation code leads to. The token is returned here and never
+    /// again.
     pub async fn pair(
         &self,
         request: PairingRequest,
@@ -185,7 +210,22 @@ impl Auth {
             self.record_failure().await?;
             return Err(AuthError::InvalidCode);
         };
-        self.insert_device(&name, platform, &app_version, OWNER_PROFILE_ID, Some(found.id))
+        let profile_id = match found.profile_id.clone() {
+            None => OWNER_PROFILE_ID.to_owned(),
+            Some(profile_id) => {
+                // A member removed since: their code leads nowhere.
+                let active = profile::Entity::find_by_id(&profile_id)
+                    .filter(profile::Column::RemovedAt.is_null())
+                    .one(&self.db)
+                    .await?;
+                if active.is_none() {
+                    self.record_failure().await?;
+                    return Err(AuthError::InvalidCode);
+                }
+                profile_id
+            }
+        };
+        self.insert_device(&name, platform, &app_version, &profile_id, Some(found.id))
             .await
     }
 
