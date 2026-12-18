@@ -576,6 +576,38 @@ export function useRenameMe() {
   });
 }
 
+/** Creates the profile of someone who joins with a code, and that code. Owner only. */
+export function useInviteProfile() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => call((api) => api.POST('/api/v1/profiles', { body: { name } })),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: keys.profiles }),
+  });
+}
+
+/** A new code that leads to a member's profile. Owner only. */
+export function useNewInvitation() {
+  const call = useApiCall();
+  return useMutation({
+    mutationFn: (id: string) =>
+      call((api) => api.POST('/api/v1/profiles/{id}/invitation', { params: { path: { id } } })),
+  });
+}
+
+/** Links the profile of this phone to a Jellyfin account; what it holds stays. */
+export function useLinkJellyfin() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Schemas['JellyfinLinkBody']) => call((api) => api.POST('/api/v1/me/jellyfin', { body })),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.me });
+      void queryClient.invalidateQueries({ queryKey: ['titles'] });
+    },
+  });
+}
+
 export function useEraseAccount() {
   const call = useApiCall();
   return useMutation({ mutationFn: () => call((api) => api.DELETE('/api/v1/me')) });

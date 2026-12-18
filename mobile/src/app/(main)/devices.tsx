@@ -1,17 +1,15 @@
 import { useRouter } from 'expo-router';
 import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, StyleSheet, Text, View } from 'react-native';
-import QRCode from 'react-native-qrcode-svg';
+import { Alert } from 'react-native';
 
 import type { Schemas } from '@/api/client';
 import { useCreatePairingCode, useDevices, useRenameDevice, useRevokeDevice } from '@/api/hooks';
 import { Button, ButtonRow, Divider, Field, LoadError, Loading, Notice, Paragraph, Row, Screen, Section } from '@/components/ui';
 import { currentLanguage, errorText } from '@/i18n';
-import { pairingLink } from '@/lib/server-address';
+import { CodeCard } from '@/features/access/code-card';
 import { profileName } from '@/features/profiles/name';
 import { useIsOwner, usePairedSession, useSession } from '@/session/session';
-import { fonts, spacing, useColors } from '@/theme';
 
 type Device = Schemas['Device'];
 
@@ -113,28 +111,13 @@ function DeviceActions({ device, onDone }: { device: Device; onDone: () => void 
 /** Creates a one-time code for another phone, shown as text and as a QR code. */
 function AddDevice({ serverUrl }: { serverUrl: string }) {
   const { t } = useTranslation();
-  const colors = useColors();
   const create = useCreatePairingCode();
   const created = create.data;
 
   return (
     <Section title={t('devices.addTitle')}>
       {created ? (
-        <View style={styles.created}>
-          <Paragraph center>{t('devices.addIntro')}</Paragraph>
-          {/* A QR code is read against a light background, whatever the theme. */}
-          <View style={styles.qrFrame}>
-            <QRCode value={pairingLink(serverUrl, created.code)} size={200} />
-          </View>
-          <Text selectable style={[styles.code, { color: colors.text }]}>
-            {created.code}
-          </Text>
-          <Paragraph center>
-            {t('devices.expires', {
-              time: new Date(created.expiresAt).toLocaleTimeString(currentLanguage(), { hour: '2-digit', minute: '2-digit' }),
-            })}
-          </Paragraph>
-        </View>
+        <CodeCard serverUrl={serverUrl} code={created.code} expiresAt={created.expiresAt} intro={t('devices.addIntro')} />
       ) : null}
       <ButtonRow>
         <Button
@@ -149,8 +132,3 @@ function AddDevice({ serverUrl }: { serverUrl: string }) {
   );
 }
 
-const styles = StyleSheet.create({
-  created: { alignItems: 'center', gap: spacing.l, paddingTop: spacing.xs },
-  qrFrame: { backgroundColor: '#FFFFFF', padding: spacing.m, borderRadius: 12 },
-  code: { fontFamily: fonts.monoMedium, fontSize: 28, letterSpacing: 3 },
-});

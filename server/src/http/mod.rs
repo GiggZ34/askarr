@@ -100,7 +100,11 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/providers/{provider}/logout", post(providers::logout))
         .route("/rag/reindex", post(reviews::reindex))
-        .route("/profiles", get(profiles::list_profiles))
+        .route(
+            "/profiles",
+            get(profiles::list_profiles).post(profiles::invite_profile),
+        )
+        .route("/profiles/{id}/invitation", post(profiles::new_invitation))
         .route(
             "/profiles/{id}",
             patch(profiles::change_profile).delete(profiles::remove_profile),
@@ -116,6 +120,7 @@ pub fn router(state: AppState) -> Router {
                 .delete(profiles::erase_me),
         )
         .route("/people", get(profiles::people))
+        .route("/me/jellyfin", post(profiles::link_jellyfin))
         .route(
             "/me/preferences",
             get(preferences::get_preferences).put(preferences::put_preferences),

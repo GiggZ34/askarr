@@ -1359,6 +1359,105 @@
         }
       }
     },
+    "/api/v1/me/jellyfin": {
+      "post": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "Links the member's profile to their account of the installation's Jellyfin. Their ratings, reviews and conversations stay; what the account watched is imported next. The password is only sent on to Jellyfin. Not for the owner: their account is the one of the Jellyfin connection.",
+        "operationId": "link_jellyfin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JellyfinLinkBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`: an empty name, or the owner's profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`jellyfin_account_is_owners`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`jellyfin_account_taken`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`setting_missing`: the owner has not connected Jellyfin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_attempts`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`jellyfin_unauthorized` (wrong name or password), `jellyfin_unreachable`, …",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/letterboxd": {
       "get": {
         "tags": [
@@ -1801,7 +1900,7 @@
         "tags": [
           "pairing"
         ],
-        "description": "Exchanges a one-time pairing code for a device token. The device is one of the owner's.",
+        "description": "Exchanges a one-time code for a device token: a device of the owner, or of the member an invitation code leads to.",
         "operationId": "pair",
         "requestBody": {
           "content": {
@@ -1945,6 +2044,64 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "Creates a member's profile for someone who joins without Jellyfin, and a code that leads to it: valid 10 minutes, once. Owner only.",
+        "operationId": "invite_profile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProfile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileInvitation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`: an empty name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`owner_only`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`profile_name_taken`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/profiles/{id}": {
@@ -2046,6 +2203,66 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/profiles/{id}/invitation": {
+      "post": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "A new code that leads to a member's profile, to add one of their phones. Their earlier codes stop working. Owner only.",
+        "operationId": "new_invitation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingCode"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`: the owner's profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`owner_only`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or removed profile",
             "content": {
               "application/json": {
                 "schema": {
@@ -4549,6 +4766,24 @@
         },
         "additionalProperties": false
       },
+      "JellyfinLinkBody": {
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "Sent on to Jellyfin and forgotten."
+          },
+          "username": {
+            "type": "string",
+            "description": "Name of the person's account in the Jellyfin of the installation."
+          }
+        },
+        "additionalProperties": false
+      },
       "JellyfinSessionBody": {
         "type": "object",
         "required": [
@@ -5136,6 +5371,19 @@
         },
         "additionalProperties": false
       },
+      "NewProfile": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name the person goes by. Free among the profiles."
+          }
+        },
+        "additionalProperties": false
+      },
       "NextSeason": {
         "type": "object",
         "required": [
@@ -5379,6 +5627,7 @@
       "PairingResponse": {
         "type": "object",
         "required": [
+          "profile",
           "device",
           "token",
           "server"
@@ -5386,6 +5635,10 @@
         "properties": {
           "device": {
             "$ref": "#/components/schemas/Device"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/Profile",
+            "description": "The owner's profile, or the member's an invitation code led to."
           },
           "server": {
             "$ref": "#/components/schemas/PairedServer"
@@ -5529,6 +5782,13 @@
           "id": {
             "type": "string"
           },
+          "jellyfin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the Jellyfin account linked to this profile. Empty for the owner,\nwhose account is the one of the Jellyfin connection."
+          },
           "name": {
             "type": "string",
             "description": "The name the person goes by: the one they chose, else their Jellyfin account's.\nEmpty: an owner who has given none."
@@ -5578,6 +5838,22 @@
           }
         ],
         "description": "A profile and how many of its devices still work."
+      },
+      "ProfileInvitation": {
+        "type": "object",
+        "description": "A profile the owner just created, and the code its person joins with.",
+        "required": [
+          "profile",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/PairingCode"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/Profile"
+          }
+        }
       },
       "ProfileList": {
         "type": "object",
