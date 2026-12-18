@@ -1,4 +1,6 @@
+import { useRouter } from 'expo-router';
 import { Fragment, useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Alert } from 'react-native';
 
@@ -21,9 +23,28 @@ import { errorText } from '@/i18n';
 
 type Profile = Schemas['ProfileEntry'];
 
-/** The people of the installation, for the owner: who signed in, and who may no longer. */
+/** A member who has no phone yet: they were given a code and have not used it. */
+function invited(profile: Profile): boolean {
+  return profile.role === 'member' && !profile.removed && profile.devices === 0;
+}
+
+/** What a profile's line says under its name. */
+function detail(t: TFunction, profile: Profile): string {
+  if (profile.removed) return t('profiles.removed');
+  if (profile.role === 'owner') return t('profiles.owner');
+  if (invited(profile)) return t('profiles.pending');
+  const parts = [
+    ...(profile.ownersOwn ? [t('profiles.yours')] : []),
+    t('profiles.devices', { count: profile.devices }),
+    ...(profile.jellyfin ? [t('profiles.jellyfin', { name: profile.jellyfin })] : []),
+  ];
+  return parts.join(' · ');
+}
+
+/** The people of the installation, for the owner: who joined, who is invited, who may no longer. */
 export default function ProfilesScreen() {
   const { t } = useTranslation();
+  const router = useRouter();
   const profiles = useProfiles();
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -40,20 +61,21 @@ export default function ProfilesScreen() {
             <Row
               icon="person"
               label={profileName(t, profile)}
-              detail={
-                profile.removed
-                  ? t('profiles.removed')
-                  : profile.role === 'owner'
-                    ? t('profiles.owner')
-                    : profile.ownersOwn
-                      ? `${t('profiles.yours')} · ${t('profiles.devices', { count: profile.devices })}`
-                      : t('profiles.devices', { count: profile.devices })
-              }
+              detail={detail(t, profile)}
               status={profile.removed ? 'warning' : undefined}
-              onPress={profile.role === 'member' ? () => setSelected(profile.id === selected ? null : profile.id) : undefined}
+              onPress={
+                invited(profile)
+                  ? () => router.push({ pathname: '/invite', params: { profile: profile.id, name: profile.name } })
+                  : profile.role === 'member'
+                    ? () => setSelected(profile.id === selected ? null : profile.id)
+                    : undefined
+              }
             />
           </Fragment>
         ))}
+      </Section>
+      <Section rows footer={t('profiles.addNote')}>
+        <Row icon="add" label={t('profiles.add')} tone="accent" onPress={() => router.push('/invite')} />
       </Section>
       {chosen ? <ProfileActions key={chosen.id} profile={chosen} onDone={() => setSelected(null)} /> : null}
     </Screen>
@@ -62,6 +84,7 @@ export default function ProfilesScreen() {
 
 function ProfileActions({ profile, onDone }: { profile: Profile; onDone: () => void }) {
   const { t } = useTranslation();
+  const router = useRouter();
   const change = useSetProfileRemoved();
   const declare = useSetProfileOwnersOwn();
   const status = useServerStatus();
@@ -112,7 +135,14 @@ function ProfileActions({ profile, onDone }: { profile: Profile; onDone: () => v
             onPress={() => change.mutate({ id: profile.id, removed: false }, { onSuccess: onDone })}
           />
         ) : (
-          <Button title={t('profiles.remove')} variant="danger" loading={change.isPending} onPress={remove} />
+          <>
+            <Button
+              title={t('profiles.newCode')}
+              variant="secondary"
+              onPress={() => router.push({ pathname: '/invite', params: { profile: profile.id, name: profile.name } })}
+            />
+            <Button title={t('profiles.remove')} variant="danger" loading={change.isPending} onPress={remove} />
+          </>
         )}
       </ButtonRow>
       {change.isError ? <Notice tone="error">{errorText(t, change.error)}</Notice> : null}

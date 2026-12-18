@@ -63,15 +63,17 @@ export default function PairScreen() {
           },
         }),
       );
+      // An invitation code leads to a member's profile: the connection assistant is the owner's.
+      const role = paired.profile.role;
       const session = {
         serverUrl,
         serverId: paired.server.serverId,
         token: paired.token,
         deviceId: paired.device.id,
-        role: 'owner' as const,
+        role,
         identityKey: paired.server.identityKey,
       };
-      await keepOrRevoke(() => pair(session), session);
+      await keepOrRevoke(() => pair(session, { fresh: role === 'owner' }), session);
     } catch (error) {
       setProblem(errorText(t, error));
       setBusy(false);

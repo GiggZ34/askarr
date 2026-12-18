@@ -49,6 +49,8 @@ export default function MainLayout() {
       <Stack.Screen name="devices" options={{ title: t('settings.devices') }} />
       <Stack.Screen name="profiles" options={{ title: t('profiles.title') }} />
       <Stack.Screen name="name" options={{ title: t('profiles.nameTitle') }} />
+      <Stack.Screen name="invite" options={{ title: t('profiles.add') }} />
+      <Stack.Screen name="link-jellyfin" options={{ title: t('linkJellyfin.title') }} />
       <Stack.Screen name="preferences" options={{ title: t('preferences.title') }} />
       <Stack.Screen name="subscriptions" options={{ title: t('streaming.title') }} />
       <Stack.Screen name="letterboxd" options={{ title: t('letterboxd.title') }} />
