@@ -125,7 +125,9 @@ async fn a_phone_paired_with_a_code_is_the_owners() {
 async fn an_owner_linked_before_profiles_takes_the_name_at_start() {
     let (app, owner) = ready().await;
     // As the migration leaves it: Jellyfin linked, the owner's profile without a name.
-    app.state.profiles.name_owner("").await.expect("unnamed");
+    let me = app.get("/api/v1/me", &owner).await;
+    let owner_id = me.body["profile"]["id"].as_str().expect("id").to_owned();
+    app.state.profiles.rename(&owner_id, "").await.expect("unnamed");
     let me = app.get("/api/v1/me", &owner).await;
     assert_eq!(me.body["profile"]["name"], "");
 
@@ -137,7 +139,7 @@ async fn an_owner_linked_before_profiles_takes_the_name_at_start() {
     assert_eq!(me.body["profile"]["name"], devfakes::JELLYFIN_USER);
 
     // A name already there is kept.
-    again.profiles.name_owner("Alex").await.expect("named");
+    again.profiles.rename(&owner_id, "Alex").await.expect("named");
     askarr::app::AppState::build(app.state.config.clone(), app.fakes.tmdb_base_url.clone())
         .await
         .expect("third start");
@@ -554,4 +556,47 @@ async fn the_owner_removes_and_restores_a_profile() {
         .call(Method::DELETE, "/api/v1/profiles/nobody", Some(&owner), None)
         .await;
     assert_eq!(unknown.status, StatusCode::NOT_FOUND, "{}", unknown.text);
+}
+
+#[tokio::test]
+async fn a_name_is_chosen_kept_and_never_shared() {
+    let app = TestApp::new().await;
+    let owner = app.pair("Pixel").await;
+
+    // The first step of the assistant: the owner gives their name.
+    let named = app
+        .patch("/api/v1/me", &owner, json!({ "name": "  Alex " }))
+        .await;
+    assert_eq!(named.status, StatusCode::OK, "{}", named.text);
+    assert_eq!(named.body["name"], "Alex");
+    let empty = app.patch("/api/v1/me", &owner, json!({ "name": "  " })).await;
+    assert_eq!(empty.status, StatusCode::BAD_REQUEST, "{}", empty.text);
+
+    // Linking Jellyfin afterwards keeps the name they chose.
+    devfakes::configure(&app.state.settings, &app.fakes)
+        .await
+        .expect("settings");
+    let connected = app
+        .post(
+            "/api/v1/connections/jellyfin/connect",
+            &owner,
+            json!({
+                "url": app.fakes.jellyfin_url,
+                "username": devfakes::JELLYFIN_USER,
+                "password": devfakes::JELLYFIN_PASSWORD,
+            }),
+        )
+        .await;
+    assert_eq!(connected.status, StatusCode::OK, "{}", connected.text);
+    let me = app.get("/api/v1/me", &owner).await;
+    assert_eq!(me.body["profile"]["name"], "Alex");
+
+    // A member cannot take a name already used, whatever its case.
+    app.fakes.jellyfin.add_member(MEMBER, PASSWORD);
+    let camille = member(&app).await;
+    let taken = app.patch("/api/v1/me", &camille, json!({ "name": "alex" })).await;
+    assert_eq!(taken.status, StatusCode::CONFLICT, "{}", taken.text);
+    assert_eq!(taken.body["error"]["code"], "profile_name_taken");
+    let renamed = app.patch("/api/v1/me", &camille, json!({ "name": "Cam" })).await;
+    assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.text);
 }

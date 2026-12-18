@@ -1277,6 +1277,63 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "pairing"
+        ],
+        "description": "Renames the profile of the request. Two profiles never share a name, whatever its case.",
+        "operationId": "change_me",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`: an empty name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`profile_name_taken`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/me/invitations": {
@@ -4883,6 +4940,19 @@
           }
         }
       },
+      "MeChange": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name the others see, and mention."
+          }
+        },
+        "additionalProperties": false
+      },
       "MediaType": {
         "type": "string",
         "description": "TMDB's two kinds of titles. A film goes to Radarr, a series to Sonarr.",
@@ -5461,7 +5531,7 @@
           },
           "name": {
             "type": "string",
-            "description": "The name of the Jellyfin account. Empty: an owner who linked none."
+            "description": "The name the person goes by: the one they chose, else their Jellyfin account's.\nEmpty: an owner who has given none."
           },
           "ownersOwn": {
             "type": "boolean",

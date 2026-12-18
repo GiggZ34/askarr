@@ -109,7 +109,12 @@ pub fn router(state: AppState) -> Router {
         .route_layer(from_fn(extract::require_owner));
 
     let protected = Router::new()
-        .route("/me", get(profiles::me).delete(profiles::erase_me))
+        .route(
+            "/me",
+            get(profiles::me)
+                .patch(profiles::change_me)
+                .delete(profiles::erase_me),
+        )
         .route("/people", get(profiles::people))
         .route(
             "/me/preferences",
