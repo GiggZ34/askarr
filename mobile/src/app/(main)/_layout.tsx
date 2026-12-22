@@ -33,6 +33,8 @@ export default function MainLayout() {
       <Stack.Screen name="title/[mediaType]/[tmdbId]" options={{ headerShown: false }} />
       {/* The review interview draws its own bar, like the discussion. */}
       <Stack.Screen name="review-interview" options={{ headerShown: false }} />
+      <Stack.Screen name="season" options={{ title: '' }} />
+      <Stack.Screen name="episode" options={{ title: '' }} />
       <Stack.Screen name="library/[type]" options={{ title: '' }} />
       <Stack.Screen name="shelf/[shelf]" options={{ title: '' }} />
       <Stack.Screen name="journal" options={{ title: t('journal.title') }} />

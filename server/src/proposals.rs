@@ -86,8 +86,19 @@ pub struct Proposal {
     pub reason: String,
     pub status: ProposalStatus,
     pub title: Title,
+    /// One episode of the series, when the agent found the one the person described.
+    pub episode: Option<ProposedEpisode>,
     pub created_at: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
+}
+
+/// The episode a proposal names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProposedEpisode {
+    pub season: i32,
+    pub number: i32,
+    pub name: Option<String>,
 }
 
 /// A title the agent proposes, already checked by the tool.
@@ -95,6 +106,7 @@ pub struct NewProposal {
     pub details: TitleDetails,
     pub reason: String,
     pub library: LibraryState,
+    pub episode: Option<ProposedEpisode>,
 }
 
 #[derive(Debug, Error)]
@@ -156,6 +168,9 @@ impl Proposals {
                 reason: Set(item.reason),
                 library_status: Set(item.library.status.as_str().to_owned()),
                 status: Set(PROPOSED.to_owned()),
+                season: Set(item.episode.as_ref().map(|episode| episode.season)),
+                episode: Set(item.episode.as_ref().map(|episode| episode.number)),
+                episode_name: Set(item.episode.and_then(|episode| episode.name)),
                 expires_at: Set(now + Duration::days(i64::from(ttl_days))),
                 created_at: Set(now),
             }
@@ -338,6 +353,14 @@ fn view(row: proposal::Model, title: Title) -> Proposal {
         reason: row.reason,
         status,
         title,
+        episode: row
+            .season
+            .zip(row.episode)
+            .map(|(season, number)| ProposedEpisode {
+                season,
+                number,
+                name: row.episode_name,
+            }),
         created_at: row.created_at.and_utc(),
         expires_at: row.expires_at.and_utc(),
     }

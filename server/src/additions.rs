@@ -13,7 +13,7 @@ use crate::{
     catalog::{Catalog, CatalogError, TitleDetails},
     connectors::{Service, tmdb::MediaType},
     http::UserAction,
-    library::{self, AddError, AddRequest, Added, Library, TitleRef},
+    library::{self, AddError, AddRequest, Added, EpisodeRequest, Library, TitleRef},
     proposals::{self, Claim, Proposals},
     sources::{SourceQuery, Sources},
     store::{
@@ -375,6 +375,62 @@ impl AddFlow<'_> {
             .additions
             .record(profile_id, &title_id, None, Service::Sonarr, Ok(series_id))
             .await?)
+    }
+
+    /// Asks Sonarr for one episode of a series, or for a whole season when `episode` is
+    /// none, and writes it in the journal. A series Sonarr does not hold is given to it.
+    pub async fn take_episodes(
+        &self,
+        proof: UserAction,
+        profile_id: &str,
+        tmdb_id: i32,
+        season: i32,
+        episode: Option<i32>,
+    ) -> Result<addition::Model, AdditionError> {
+        let details = self.catalog.details(MediaType::Tv, tmdb_id).await?;
+        // Before Sonarr is given anything: TMDB must know what is asked for.
+        if !details.season_list.iter().any(|known| known.number == season) {
+            return Err(AddError::SeasonUnknown.into());
+        }
+        if let Some(number) = episode
+            && !self
+                .catalog
+                .season(tmdb_id, season)
+                .await?
+                .iter()
+                .any(|known| known.number == number)
+        {
+            return Err(AddError::EpisodeUnknown.into());
+        }
+        let request = EpisodeRequest {
+            title: TitleRef {
+                media_type: MediaType::Tv,
+                tmdb_id,
+                tvdb_id: details.tvdb_id,
+            },
+            is_anime: details.info.is_anime,
+            season,
+            episode,
+        };
+        match self.library.take_episodes(proof, request).await {
+            Ok(series_id) => {
+                let title_id = self.title_id(JournalTitle::Details(&details)).await?;
+                tracing::info!(tmdb_id, season, episode, "episodes asked for");
+                Ok(self
+                    .additions
+                    .record(profile_id, &title_id, None, Service::Sonarr, Ok(series_id))
+                    .await?)
+            }
+            // Sonarr was asked and failed: the attempt is kept in the journal.
+            Err(AddError::Connector(error)) => {
+                let title_id = self.title_id(JournalTitle::Details(&details)).await?;
+                self.additions
+                    .record(profile_id, &title_id, None, Service::Sonarr, Err(&error.code()))
+                    .await?;
+                Err(AddError::Connector(error).into())
+            }
+            Err(refusal) => Err(refusal.into()),
+        }
     }
 
     async fn title_id(&self, title: JournalTitle<'_>) -> Result<String, CatalogError> {

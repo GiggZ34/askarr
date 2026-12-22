@@ -314,6 +314,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/episodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Asks Sonarr for one episode of a series, or for a whole season, and to look for it now. A series Sonarr does not hold is given to it with nothing else monitored. Written in the journal, with the free space checked as for an addition. Called on a tap of the user, never by the agent. */
+        post: operations["take_episodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/library/seasons": {
         parameters: {
             query?: never;
@@ -934,6 +951,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/titles/tv/{tmdbId}/seasons/{season}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The episodes of one season of a series, each with what Sonarr holds of it. */
+        get: operations["season"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/titles/{mediaType}/{tmdbId}": {
         parameters: {
             query?: never;
@@ -1197,6 +1231,43 @@ export interface components {
         };
         DeviceList: {
             items: components["schemas"]["Device"][];
+        };
+        Episode: {
+            /** Format: date */
+            airDate?: string | null;
+            name?: string | null;
+            /** Format: int32 */
+            number: number;
+            overview?: string | null;
+            /**
+             * Format: int32
+             * @description Percent received, while it downloads.
+             */
+            percent?: number | null;
+            /** Format: int32 */
+            runtimeMinutes?: number | null;
+            status: components["schemas"]["EpisodeStatus"];
+            /** @description Wide picture of the episode. */
+            stillUrl?: string | null;
+        };
+        /**
+         * @description Where one episode of a series is.
+         * @enum {string}
+         */
+        EpisodeStatus: "available" | "downloading" | "requested" | "absent" | "upcoming";
+        EpisodesRequest: {
+            /**
+             * Format: int32
+             * @description One episode. Absent: the whole season.
+             */
+            episode?: number | null;
+            /** Format: int32 */
+            season: number;
+            /**
+             * Format: int32
+             * @description A series, in Sonarr or not.
+             */
+            tmdbId: number;
         };
         /** @description Body of every error response. */
         ErrorBody: {
@@ -1806,6 +1877,7 @@ export interface components {
         Proposal: {
             /** Format: date-time */
             createdAt: string;
+            episode?: components["schemas"]["ProposedEpisode"] | null;
             /** Format: date-time */
             expiresAt: string;
             id: string;
@@ -1832,6 +1904,14 @@ export interface components {
             count: number;
             /** @description The first titles proposed. */
             titles: string[];
+        };
+        /** @description The episode a proposal names. */
+        ProposedEpisode: {
+            name?: string | null;
+            /** Format: int32 */
+            number: number;
+            /** Format: int32 */
+            season: number;
         };
         /** @enum {string} */
         ProviderId: "claude" | "openai" | "openrouter";
@@ -1946,6 +2026,18 @@ export interface components {
             /** Format: int32 */
             totalPages: number;
         };
+        Season: {
+            episodes: components["schemas"]["Episode"][];
+            /**
+             * @description Sonarr takes the episodes of this season as they come: the whole season was
+             *     asked for.
+             */
+            monitored: boolean;
+            /** Format: int32 */
+            number: number;
+            /** @description Name of the series, in the language of the TMDB settings. */
+            title: string;
+        };
         SeasonRequest: {
             /** Format: int32 */
             season: number;
@@ -1954,6 +2046,21 @@ export interface components {
              * @description A series Sonarr holds.
              */
             tmdbId: number;
+        };
+        /** @description One season of a series, on its detail. */
+        SeasonSummary: {
+            /**
+             * Format: int32
+             * @description How many of them have a file in Sonarr.
+             */
+            available: number;
+            /**
+             * Format: int32
+             * @description How many episodes it has.
+             */
+            episodes: number;
+            /** Format: int32 */
+            number: number;
         };
         /** @description A secret is never returned; only whether it is set. */
         SecretState: {
@@ -2320,6 +2427,8 @@ export interface components {
              * @description Films only.
              */
             runtimeMinutes?: number | null;
+            /** @description Series: their seasons in order, without the specials. Empty for a film. */
+            seasonList: components["schemas"]["SeasonSummary"][];
             tagline?: string | null;
             /**
              * Format: int32
@@ -3298,6 +3407,71 @@ export interface operations {
                 };
             };
             /** @description `radarr_unreachable`, `sonarr_unauthorized`, … */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    take_episodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EpisodesRequest"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `validation_failed` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description TMDB has no such series */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `already_in_library`: the episode, or every episode of the season, has its file; `season_not_known`, `episode_not_known`: Sonarr does not know it; `series_not_monitored`: the series is paused in Sonarr */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_enough_disk_space`, `setting_missing` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -5200,6 +5374,55 @@ export interface operations {
                 };
             };
             /** @description `tmdb_unreachable`, `tmdb_unauthorized`, … */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    season: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description TMDB id of the series */
+                tmdbId: number;
+                /** @description Number of the season */
+                season: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Season"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `setting_missing`: no TMDB key */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             502: {
                 headers: {
                     [name: string]: unknown;

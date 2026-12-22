@@ -43,6 +43,10 @@ const ACTIVE_TTL: Duration = Duration::from_secs(15);
 const UNKNOWN_ETA: i64 = 8_640_000;
 /// A service that did not answer is asked again after this long.
 const FAILURE_TTL: Duration = Duration::from_secs(10);
+/// Sonarr reads the episodes of a series it was just given in the background: they are
+/// asked for this many times, this far apart.
+const NEW_SERIES_TRIES: u32 = 15;
+const NEW_SERIES_WAIT: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -226,12 +230,57 @@ impl Owned {
 pub trait LibraryReader: Send + Sync {
     /// State of each title, in the same order.
     async fn states(&self, titles: &[TitleRef]) -> Vec<LibraryState>;
+    /// The episodes of one season as Sonarr holds them. None when it does not hold the
+    /// series, or cannot be read.
+    async fn season_held(&self, title: TitleRef, season: i32) -> Option<Vec<EpisodeHeld>>;
 }
 
 #[async_trait]
 impl LibraryReader for Library {
     async fn states(&self, titles: &[TitleRef]) -> Vec<LibraryState> {
         Library::states(self, titles).await
+    }
+
+    async fn season_held(&self, title: TitleRef, season: i32) -> Option<Vec<EpisodeHeld>> {
+        Library::season_held(self, title, season).await
+    }
+}
+
+/// Where one episode of a series is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum EpisodeStatus {
+    /// Its file is there.
+    Available,
+    Downloading,
+    /// Asked for: Sonarr takes it when a release comes.
+    Requested,
+    /// Aired, and nothing asked.
+    Absent,
+    /// Not aired yet.
+    Upcoming,
+}
+
+impl EpisodeStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            EpisodeStatus::Available => "available",
+            EpisodeStatus::Downloading => "downloading",
+            EpisodeStatus::Requested => "requested",
+            EpisodeStatus::Absent => "absent",
+            EpisodeStatus::Upcoming => "upcoming",
+        }
+    }
+
+    /// From what Sonarr holds of the episode, if anything, and whether it aired.
+    pub fn of(held: Option<&EpisodeHeld>, aired: bool) -> Self {
+        match held {
+            Some(held) if held.has_file => EpisodeStatus::Available,
+            Some(held) if held.percent.is_some() => EpisodeStatus::Downloading,
+            _ if !aired => EpisodeStatus::Upcoming,
+            Some(held) if held.monitored => EpisodeStatus::Requested,
+            _ => EpisodeStatus::Absent,
+        }
     }
 }
 
@@ -251,6 +300,27 @@ pub struct AddRequest {
     /// The person asked for the title all the same: the service looks for the download
     /// by itself, even for a film that has a namesake.
     pub forced: bool,
+}
+
+/// What a tap asks Sonarr to take of a series: one episode, or a whole season.
+#[derive(Debug, Clone, Copy)]
+pub struct EpisodeRequest {
+    pub title: TitleRef,
+    pub is_anime: bool,
+    pub season: i32,
+    /// None: every episode of the season.
+    pub episode: Option<i32>,
+}
+
+/// One episode of a season, as Sonarr holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EpisodeHeld {
+    pub number: i32,
+    pub has_file: bool,
+    /// Sonarr takes it when a release comes.
+    pub monitored: bool,
+    /// Percent received of its download, when one is under way.
+    pub percent: Option<u8>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -278,6 +348,9 @@ pub enum AddError {
     /// The series is paused in Sonarr: its seasons are left alone.
     #[error("the series is not monitored in Sonarr")]
     SeriesPaused,
+    /// Sonarr knows the season, not this episode of it.
+    #[error("Sonarr does not know this episode")]
+    EpisodeUnknown,
     #[error(transparent)]
     Connector(#[from] ConnectorError),
     #[error(transparent)]
@@ -291,6 +364,15 @@ enum ReadError {
     Connector(#[from] ConnectorError),
     #[error(transparent)]
     Settings(#[from] SettingsError),
+}
+
+/// What Sonarr monitors of a series it is given.
+#[derive(Debug, Clone, Copy)]
+enum Monitor {
+    /// The first season, searched for at once: an addition.
+    FirstSeason,
+    /// Nothing yet: the episodes asked for are monitored one by one after it.
+    Nothing,
 }
 
 /// The service a kind of title is added to. An anime film goes to Radarr like any film.
@@ -807,6 +889,152 @@ impl Library {
         }
     }
 
+    /// The episodes with a file in each season of a series Sonarr holds, by the number
+    /// of the season. None when it does not hold the series, or cannot be read.
+    pub async fn seasons_held(&self, title: TitleRef) -> Option<HashMap<i32, i32>> {
+        let snapshot = self.snapshot(ArrKind::Sonarr).await?;
+        let series = snapshot.series_of(title.tmdb_id, title.tvdb_id)?;
+        Some(
+            series
+                .seasons
+                .iter()
+                .map(|season| (season.season_number, season.statistics.episode_file_count))
+                .collect(),
+        )
+    }
+
+    /// The episodes of one season as Sonarr holds them. None when it does not hold the
+    /// series, or cannot be read.
+    pub async fn season_held(&self, title: TitleRef, season: i32) -> Option<Vec<EpisodeHeld>> {
+        let series_id = self
+            .snapshot(ArrKind::Sonarr)
+            .await?
+            .series_of(title.tmdb_id, title.tvdb_id)?
+            .id;
+        let client = self.client(ArrKind::Sonarr).await.ok().flatten()?;
+        let (episodes, queue) = tokio::join!(client.episodes(series_id, season), client.queue());
+        let episodes = episodes
+            .inspect_err(|error| tracing::warn!(%error, "could not read the episodes of a season"))
+            .ok()?;
+        // Without the queue, the episodes are still known: only their progress is not.
+        let queue = queue.unwrap_or_default();
+        Some(
+            episodes
+                .into_iter()
+                .map(|episode| EpisodeHeld {
+                    number: episode.episode_number,
+                    has_file: episode.has_file,
+                    monitored: episode.monitored,
+                    percent: queue
+                        .iter()
+                        .find(|record| record.episode_id == Some(episode.id))
+                        .map(|record| {
+                            if record.size <= 0.0 {
+                                0
+                            } else {
+                                ((record.size - record.sizeleft) / record.size * 100.0).clamp(0.0, 100.0)
+                                    as u8
+                            }
+                        })
+                        .filter(|_| !episode.has_file),
+                })
+                .collect(),
+        )
+    }
+
+    /// Asks Sonarr for one episode of a series, or for a whole season, and to look for
+    /// it now. A series Sonarr does not hold is given to it first, with nothing else
+    /// monitored. Returns the id of the series in Sonarr.
+    pub async fn take_episodes(&self, _proof: UserAction, request: EpisodeRequest) -> Result<i32, AddError> {
+        // One at a time: the second of two taps finds the series already there.
+        let _one_at_a_time = self.adding.lock().await;
+        let result = self.take(request).await;
+        // Also after a failure: a call that timed out may have gone through.
+        self.forget().await;
+        result
+    }
+
+    async fn take(&self, request: EpisodeRequest) -> Result<i32, AddError> {
+        let client = self
+            .client(ArrKind::Sonarr)
+            .await?
+            .ok_or_else(|| missing("Sonarr"))?;
+        let held = self.snapshot(ArrKind::Sonarr).await.and_then(|snapshot| {
+            snapshot
+                .series_of(request.title.tmdb_id, request.title.tvdb_id)
+                .map(|series| (series.id, series.monitored))
+        });
+        let (series_id, tries) = match held {
+            // Paused by the owner in Sonarr: not for a tap in the app to undo.
+            Some((_, false)) => return Err(AddError::SeriesPaused),
+            Some((id, true)) => {
+                let settings = self.settings.load::<SonarrSettings>().await?;
+                let folder = if request.is_anime {
+                    settings.anime_root_folder_path.or(settings.root_folder_path)
+                } else {
+                    settings.root_folder_path
+                }
+                .ok_or_else(|| missing("Sonarr root folder"))?;
+                check_free_space(&client, ArrKind::Sonarr, &folder, settings.min_free_space_gb).await?;
+                (id, 1)
+            }
+            None => {
+                let added = self
+                    .add_series(
+                        AddRequest {
+                            title: request.title,
+                            is_anime: request.is_anime,
+                            forced: false,
+                        },
+                        Monitor::Nothing,
+                    )
+                    .await?;
+                // Sonarr reads the episodes of a new series in the background.
+                (added.service_id, NEW_SERIES_TRIES)
+            }
+        };
+        let mut episodes = Vec::new();
+        for attempt in 0..tries {
+            if attempt > 0 {
+                tokio::time::sleep(NEW_SERIES_WAIT).await;
+            }
+            episodes = client.episodes(series_id, request.season).await?;
+            if !episodes.is_empty() {
+                break;
+            }
+        }
+        if episodes.is_empty() {
+            return Err(AddError::SeasonUnknown);
+        }
+        match request.episode {
+            Some(number) => {
+                let episode = episodes
+                    .iter()
+                    .find(|episode| episode.episode_number == number)
+                    .ok_or(AddError::EpisodeUnknown)?;
+                if episode.has_file {
+                    return Err(AddError::AlreadyInLibrary);
+                }
+                client.monitor_episodes(&[episode.id]).await?;
+                client.search_episodes(&[episode.id]).await?;
+            }
+            None => {
+                if episodes.iter().all(|episode| episode.has_file) {
+                    return Err(AddError::AlreadyInLibrary);
+                }
+                if !client.monitor_season(series_id, request.season).await? {
+                    return Err(AddError::SeasonUnknown);
+                }
+                // Also the episodes one by one: a season already monitored may hold
+                // episodes that are not. Those to come are taken as they air.
+                let ids: Vec<i32> = episodes.iter().map(|episode| episode.id).collect();
+                client.monitor_episodes(&ids).await?;
+                client.search_season(series_id, request.season).await?;
+            }
+        }
+        Ok(series_id)
+    }
+
     pub async fn forget(&self) {
         *self.radarr.lock().await = None;
         *self.sonarr.lock().await = None;
@@ -1075,7 +1303,7 @@ impl Library {
         let _one_at_a_time = self.adding.lock().await;
         let result = match request.title.media_type {
             MediaType::Movie => self.add_movie(request).await,
-            MediaType::Tv => self.add_series(request).await,
+            MediaType::Tv => self.add_series(request, Monitor::FirstSeason).await,
         };
         // Also after a failure: a call that timed out may have gone through.
         self.forget().await;
@@ -1132,7 +1360,7 @@ impl Library {
         })
     }
 
-    async fn add_series(&self, request: AddRequest) -> Result<Added, AddError> {
+    async fn add_series(&self, request: AddRequest, monitor: Monitor) -> Result<Added, AddError> {
         let settings = self.settings.load::<SonarrSettings>().await?;
         let client = self
             .client(ArrKind::Sonarr)
@@ -1186,7 +1414,10 @@ impl Library {
                 "seriesType": if request.is_anime { "anime" } else { "standard" },
                 // Without this, Sonarr would monitor every season announced later.
                 "monitorNewItems": "none",
-                "addOptions": { "monitor": "firstSeason", "searchForMissingEpisodes": true },
+                "addOptions": match monitor {
+                    Monitor::FirstSeason => json!({ "monitor": "firstSeason", "searchForMissingEpisodes": true }),
+                    Monitor::Nothing => json!({ "monitor": "none", "searchForMissingEpisodes": false }),
+                },
             }),
         )?;
         let service_id = client.add(&body).await.map_err(|e| refused(e, Service::Sonarr))?;

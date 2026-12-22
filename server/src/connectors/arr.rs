@@ -136,12 +136,28 @@ pub struct LibrarySeries {
     pub seasons: Vec<SeriesSeason>,
 }
 
+/// One episode of a series, as Sonarr knows it.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeriesEpisode {
+    pub id: i32,
+    #[serde(default)]
+    pub episode_number: i32,
+    #[serde(default)]
+    pub has_file: bool,
+    /// Sonarr takes it when a release comes.
+    #[serde(default)]
+    pub monitored: bool,
+}
+
 /// One download in progress. `size` and `sizeleft` are bytes.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueueRecord {
     pub movie_id: Option<i32>,
     pub series_id: Option<i32>,
+    /// Sonarr: the episode the download is for. A season pack is listed once per episode.
+    pub episode_id: Option<i32>,
     #[serde(default)]
     pub size: f64,
     #[serde(default)]
@@ -648,6 +664,34 @@ impl ArrClient {
         self.write(Method::PUT, &format!("/series/{series_id}"), Some(&series))
             .await?;
         Ok(true)
+    }
+
+    /// The episodes of one season of a series Sonarr holds. Empty while Sonarr is still
+    /// reading the series it was just given.
+    pub async fn episodes(&self, series_id: i32, season: i32) -> Result<Vec<SeriesEpisode>, ConnectorError> {
+        self.get(&format!("/episode?seriesId={series_id}&seasonNumber={season}"))
+            .await
+    }
+
+    /// Monitors episodes, so that Sonarr takes them when a release comes.
+    pub async fn monitor_episodes(&self, episode_ids: &[i32]) -> Result<(), ConnectorError> {
+        let body = json!({ "episodeIds": episode_ids, "monitored": true });
+        self.write(Method::PUT, "/episode/monitor", Some(&body)).await?;
+        Ok(())
+    }
+
+    /// Asks Sonarr to look for these episodes at the indexers now.
+    pub async fn search_episodes(&self, episode_ids: &[i32]) -> Result<(), ConnectorError> {
+        let body = json!({ "name": "EpisodeSearch", "episodeIds": episode_ids });
+        self.write(Method::POST, "/command", Some(&body)).await?;
+        Ok(())
+    }
+
+    /// Asks Sonarr to look for a whole season at the indexers now.
+    pub async fn search_season(&self, series_id: i32, season: i32) -> Result<(), ConnectorError> {
+        let body = json!({ "name": "SeasonSearch", "seriesId": series_id, "seasonNumber": season });
+        self.write(Method::POST, "/command", Some(&body)).await?;
+        Ok(())
     }
 
     /// Every series of the Sonarr library.

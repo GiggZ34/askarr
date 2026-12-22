@@ -646,12 +646,42 @@ impl FakeTitle {
                     details["next_episode_to_air"] =
                         json!({ "air_date": "2030-01-09", "season_number": season, "episode_number": 1 });
                 }
+                details["seasons"] = (1..=self.seasons)
+                    .map(|season| {
+                        json!({
+                            "season_number": season,
+                            "episode_count": self.first_season_episodes(),
+                            "air_date": format!("{}-01-01", self.year + season - 1),
+                        })
+                    })
+                    .collect();
                 details["number_of_seasons"] = json!(self.seasons);
                 details["number_of_episodes"] = json!(self.episodes);
                 details["external_ids"] = json!({ "imdb_id": self.imdb_id(), "tvdb_id": self.tvdb_id });
             }
         }
         details
+    }
+
+    /// One season as TMDB details it: every season has as many episodes as the first,
+    /// one aired a day from the first of January.
+    pub fn season(&self, season: i32) -> Option<Value> {
+        if self.media_type != MediaType::Tv || !(1..=self.seasons).contains(&season) {
+            return None;
+        }
+        let episodes: Vec<Value> = (1..=self.first_season_episodes())
+            .map(|episode| {
+                json!({
+                    "episode_number": episode,
+                    "name": format!("Chapitre {episode}"),
+                    "overview": format!("Épisode {episode} de la saison {season} de {}.", self.title),
+                    "air_date": format!("{}-01-{:02}", self.year + season - 1, episode.min(28)),
+                    "runtime": 45,
+                    "still_path": self.backdrop,
+                })
+            })
+            .collect();
+        Some(json!({ "season_number": season, "episodes": episodes }))
     }
 
     /// As Radarr's or Sonarr's own record of the title, the base of an addition.

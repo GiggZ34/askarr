@@ -263,6 +263,27 @@ pub struct TitleDetails {
     /// Themes and moods from TMDB, in English.
     #[serde(default)]
     pub keywords: Vec<String>,
+    /// Series: their seasons in order, without the specials.
+    #[serde(default)]
+    pub season_list: Vec<SeasonInfo>,
+}
+
+/// One season of a series, as its detail lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeasonInfo {
+    pub number: i32,
+    pub episodes: i32,
+}
+
+/// One episode of a season, in the language of the TMDB settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EpisodeInfo {
+    pub number: i32,
+    pub name: Option<String>,
+    pub overview: Option<String>,
+    pub air_date: Option<NaiveDate>,
+    pub runtime_minutes: Option<i32>,
+    pub still_url: Option<String>,
 }
 
 /// What a viewer wrote of a title on TMDB.
@@ -478,7 +499,8 @@ impl Catalog {
         // `v3`: the details kept before the dates of the titles still to come are not
         // read again.
         // `v4`: with the keywords.
-        let key = format!("details|v4|{}|{tmdb_id}|{language}|{region}", media_type.as_str());
+        // `v5`: with the seasons of a series.
+        let key = format!("details|v5|{}|{tmdb_id}|{language}|{region}", media_type.as_str());
         let today = today();
         let mut details = self
             .cached(&key, Duration::hours(DETAILS_TTL_HOURS), || async {
@@ -492,6 +514,34 @@ impl Catalog {
             .upcoming
             .filter(|upcoming| still_to_come(upcoming.date, today));
         Ok(details)
+    }
+
+    /// The episodes of one season of a series, in order.
+    pub async fn season(&self, tmdb_id: i32, season: i32) -> Result<Vec<EpisodeInfo>, CatalogError> {
+        let (client, language) = self.client().await?;
+        let key = format!("season|{tmdb_id}|{season}|{language}");
+        self.cached(&key, Duration::hours(DETAILS_TTL_HOURS), || async {
+            let mut episodes: Vec<EpisodeInfo> = client
+                .season(tmdb_id, season, &language)
+                .await?
+                .episodes
+                .into_iter()
+                .map(|episode| EpisodeInfo {
+                    number: episode.episode_number,
+                    name: non_empty(episode.name),
+                    overview: non_empty(episode.overview),
+                    air_date: episode
+                        .air_date
+                        .as_deref()
+                        .and_then(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()),
+                    runtime_minutes: episode.runtime.filter(|minutes| *minutes > 0),
+                    still_url: image_url(STILL_BASE_URL, episode.still_path.as_deref()),
+                })
+                .collect();
+            episodes.sort_by_key(|episode| episode.number);
+            Ok(episodes)
+        })
+        .await
     }
 
     /// The reviews viewers wrote of a title on TMDB, the first page, without the empty ones.
@@ -1033,6 +1083,19 @@ fn title_details(
             .into_iter()
             .map(|keyword| keyword.name)
             .collect(),
+        season_list: {
+            let mut seasons: Vec<SeasonInfo> = details
+                .seasons
+                .into_iter()
+                .filter(|season| season.season_number > 0 && media_type == MediaType::Tv)
+                .map(|season| SeasonInfo {
+                    number: season.season_number,
+                    episodes: season.episode_count,
+                })
+                .collect();
+            seasons.sort_by_key(|season| season.number);
+            seasons
+        },
     })
 }
 

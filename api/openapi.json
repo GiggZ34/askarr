@@ -1160,6 +1160,77 @@
         }
       }
     },
+    "/api/v1/library/episodes": {
+      "post": {
+        "tags": [
+          "titles"
+        ],
+        "description": "Asks Sonarr for one episode of a series, or for a whole season, and to look for it now. A series Sonarr does not hold is given to it with nothing else monitored. Written in the journal, with the free space checked as for an addition. Called on a tap of the user, never by the agent.",
+        "operationId": "take_episodes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EpisodesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "400": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "TMDB has no such series",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`already_in_library`: the episode, or every episode of the season, has its file; `season_not_known`, `episode_not_known`: Sonarr does not know it; `series_not_monitored`: the series is paused in Sonarr",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`not_enough_disk_space`, `setting_missing`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/library/seasons": {
       "post": {
         "tags": [
@@ -3459,6 +3530,76 @@
         }
       }
     },
+    "/api/v1/titles/tv/{tmdbId}/seasons/{season}": {
+      "get": {
+        "tags": [
+          "titles"
+        ],
+        "description": "The episodes of one season of a series, each with what Sonarr holds of it.",
+        "operationId": "season",
+        "parameters": [
+          {
+            "name": "tmdbId",
+            "in": "path",
+            "description": "TMDB id of the series",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "season",
+            "in": "path",
+            "description": "Number of the season",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Season"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`setting_missing`: no TMDB key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/titles/{mediaType}/{tmdbId}": {
       "get": {
         "tags": [
@@ -4350,6 +4491,102 @@
             }
           }
         }
+      },
+      "Episode": {
+        "type": "object",
+        "required": [
+          "number",
+          "status"
+        ],
+        "properties": {
+          "airDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "overview": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "percent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Percent received, while it downloads.",
+            "minimum": 0
+          },
+          "runtimeMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EpisodeStatus"
+          },
+          "stillUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Wide picture of the episode."
+          }
+        }
+      },
+      "EpisodeStatus": {
+        "type": "string",
+        "description": "Where one episode of a series is.",
+        "enum": [
+          "available",
+          "downloading",
+          "requested",
+          "absent",
+          "upcoming"
+        ]
+      },
+      "EpisodesRequest": {
+        "type": "object",
+        "required": [
+          "tmdbId",
+          "season"
+        ],
+        "properties": {
+          "episode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "One episode. Absent: the whole season."
+          },
+          "season": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tmdbId": {
+            "type": "integer",
+            "format": "int32",
+            "description": "A series, in Sonarr or not."
+          }
+        },
+        "additionalProperties": false
       },
       "ErrorBody": {
         "type": "object",
@@ -5896,6 +6133,17 @@
             "type": "string",
             "format": "date-time"
           },
+          "episode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProposedEpisode",
+                "description": "One episode of the series, when the agent found the one the person described."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "expiresAt": {
             "type": "string",
             "format": "date-time"
@@ -5958,6 +6206,30 @@
               "type": "string"
             },
             "description": "The first titles proposed."
+          }
+        }
+      },
+      "ProposedEpisode": {
+        "type": "object",
+        "description": "The episode a proposal names.",
+        "required": [
+          "season",
+          "number"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "season": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -6270,6 +6542,35 @@
           }
         }
       },
+      "Season": {
+        "type": "object",
+        "required": [
+          "title",
+          "number",
+          "monitored",
+          "episodes"
+        ],
+        "properties": {
+          "episodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Episode"
+            }
+          },
+          "monitored": {
+            "type": "boolean",
+            "description": "Sonarr takes the episodes of this season as they come: the whole season was\nasked for."
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title": {
+            "type": "string",
+            "description": "Name of the series, in the language of the TMDB settings."
+          }
+        }
+      },
       "SeasonRequest": {
         "type": "object",
         "required": [
@@ -6288,6 +6589,31 @@
           }
         },
         "additionalProperties": false
+      },
+      "SeasonSummary": {
+        "type": "object",
+        "description": "One season of a series, on its detail.",
+        "required": [
+          "number",
+          "episodes",
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of them have a file in Sonarr."
+          },
+          "episodes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many episodes it has."
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
       },
       "SecretState": {
         "type": "object",
@@ -7167,7 +7493,8 @@
               "images",
               "cast",
               "directors",
-              "indexers"
+              "indexers",
+              "seasonList"
             ],
             "properties": {
               "backdropUrl": {
@@ -7245,6 +7572,13 @@
                 ],
                 "format": "int32",
                 "description": "Films only."
+              },
+              "seasonList": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SeasonSummary"
+                },
+                "description": "Series: their seasons in order, without the specials. Empty for a film."
               },
               "tagline": {
                 "type": [

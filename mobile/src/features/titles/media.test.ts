@@ -19,6 +19,7 @@ const title = (changes: Partial<Schemas['TitleDetail']> = {}): Schemas['TitleDet
   directors: [],
   images: [],
   indexers: [],
+  seasonList: [],
   ...changes,
 });
 

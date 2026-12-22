@@ -32,6 +32,8 @@ const TORRENT_SECONDS_LEFT: i64 = 480;
 const TORRENT_SOURCES: i64 = 24;
 /// Added to the TMDB id of a film to make the id of its namesake.
 const NAMESAKE_OFFSET: i32 = 1_000_000;
+/// The id of an episode: that of its series times this, then its season and its number.
+const EPISODE_IDS: i32 = 10_000;
 /// Size given to every download of the queue.
 const DOWNLOAD_BYTES: f64 = 4_000_000_000.0;
 /// Simulated downloads: a title added waits this long, then downloads this long. Askarr
@@ -64,6 +66,8 @@ struct Item {
     episodes_monitored: i32,
     /// Series: the seasons Sonarr takes the episodes of.
     monitored_seasons: Vec<i32>,
+    /// Series: the episodes asked for one by one, as (season, episode).
+    taken: Vec<(i32, i32)>,
     /// The service is asking the indexers for it.
     searching: bool,
     /// Series: the episode of the first season the search is at.
@@ -127,6 +131,37 @@ impl Item {
         }))
     }
 
+    /// Series: how many of its episodes have a file, counted from the first.
+    fn files(&self) -> i32 {
+        match self.stage() {
+            Stage::Wanted => 0,
+            Stage::Downloading(percent) => self.episodes_monitored * i32::from(percent) / 100,
+            Stage::Available => self.episodes_monitored,
+        }
+    }
+
+    /// Series: the episodes of one season as `GET /episode` lists them. Every season
+    /// has as many as the first.
+    fn episodes(&self, season: i32) -> Vec<Value> {
+        if !(1..=self.title.seasons).contains(&season) {
+            return Vec::new();
+        }
+        let each = self.title.first_season_episodes();
+        (1..=each)
+            .map(|episode| {
+                json!({
+                    "id": self.id * EPISODE_IDS + season * 100 + episode,
+                    "seriesId": self.id,
+                    "seasonNumber": season,
+                    "episodeNumber": episode,
+                    "hasFile": (season - 1) * each + episode <= self.files(),
+                    "monitored": self.monitored_seasons.contains(&season)
+                        || self.taken.contains(&(season, episode)),
+                })
+            })
+            .collect()
+    }
+
     fn stage(&self) -> Stage {
         if !self.simulated {
             return self.stage;
@@ -157,11 +192,7 @@ impl Item {
                 "status": "released",
             }),
             MediaType::Tv => {
-                let files = match stage {
-                    Stage::Wanted => 0,
-                    Stage::Downloading(percent) => self.episodes_monitored * i32::from(percent) / 100,
-                    Stage::Available => self.episodes_monitored,
-                };
+                let files = self.files();
                 json!({
                     "id": self.id,
                     "title": self.title.original_title,
@@ -178,16 +209,20 @@ impl Item {
                         "totalEpisodeCount": self.title.episodes,
                     },
                     // The first season alone is monitored after an addition; one still
-                    // to come is known, not monitored.
-                    "seasons": std::iter::once(json!({
-                        "seasonNumber": 1,
-                        "monitored": self.monitored_seasons.contains(&1),
-                        "statistics": {
-                            "episodeFileCount": files.min(self.title.first_season_episodes()),
-                            "episodeCount": self.title.first_season_episodes(),
-                            "totalEpisodeCount": self.title.first_season_episodes(),
-                        },
-                    }))
+                    // to come is known, not monitored. Files fill the seasons in order.
+                    "seasons": (1..=self.title.seasons.max(1))
+                        .map(|season| {
+                            let each = self.title.first_season_episodes();
+                            json!({
+                                "seasonNumber": season,
+                                "monitored": self.monitored_seasons.contains(&season),
+                                "statistics": {
+                                    "episodeFileCount": (files - (season - 1) * each).clamp(0, each),
+                                    "episodeCount": each,
+                                    "totalEpisodeCount": each,
+                                },
+                            })
+                        })
                     .chain(self.title.next_season().map(|season| json!({
                         "seasonNumber": season,
                         "monitored": self.monitored_seasons.contains(&season),
@@ -216,6 +251,8 @@ struct ArrState {
     items: Vec<Item>,
     /// Bodies of the additions accepted, as received.
     posted: Vec<Value>,
+    /// Bodies of the commands asked for, as received.
+    commands: Vec<Value>,
     /// Quality profiles, each with the score it gives to the custom formats.
     profiles: Vec<Value>,
     /// Radarr: custom formats, as received.
@@ -269,6 +306,7 @@ impl ArrState {
                 title.first_season_episodes()
             },
             monitored_seasons: vec![1],
+            taken: Vec::new(),
             searching: false,
             searching_at: 3,
             queued_as: ("downloading".into(), "downloading".into(), "ok".into()),
@@ -309,6 +347,7 @@ impl ArrFake {
             next_id: 1,
             items: Vec::new(),
             posted: Vec::new(),
+            commands: Vec::new(),
             profiles: [
                 (1, "Any"),
                 (2, "SD"),
@@ -487,6 +526,31 @@ impl ArrFake {
         self.state().posted.clone()
     }
 
+    /// Bodies of the commands asked for so far, oldest first.
+    pub fn commands_asked(&self) -> Vec<Value> {
+        self.state().commands.clone()
+    }
+
+    /// Sonarr: the episodes of a series asked for one by one, as (season, episode).
+    pub fn episodes_taken(&self, tmdb_id: i32) -> Vec<(i32, i32)> {
+        self.state()
+            .items
+            .iter()
+            .find(|item| item.title.tmdb_id == tmdb_id)
+            .map(|item| item.taken.clone())
+            .unwrap_or_default()
+    }
+
+    /// Sonarr: the seasons of a series it takes the episodes of.
+    pub fn seasons_monitored(&self, tmdb_id: i32) -> Vec<i32> {
+        self.state()
+            .items
+            .iter()
+            .find(|item| item.title.tmdb_id == tmdb_id)
+            .map(|item| item.monitored_seasons.clone())
+            .unwrap_or_default()
+    }
+
     /// Radarr: from now on another film has the name and the year of this one.
     pub fn with_namesake(&self, tmdb_id: i32) {
         self.state().namesakes.push(tmdb_id);
@@ -515,7 +579,7 @@ pub(super) fn router(fake: ArrFake) -> Router {
         .route("/api/v3/qualityprofile", get(quality_profiles))
         .route("/api/v3/rootfolder", get(root_folders))
         .route("/api/v3/queue", get(queue))
-        .route("/api/v3/command", get(commands))
+        .route("/api/v3/command", get(commands).post(ask_command))
         .route("/api/v3/history", get(history))
         .route("/api/v3/history/movie", get(history_of))
         .route("/api/v3/history/series", get(history_of));
@@ -540,6 +604,8 @@ pub(super) fn router(fake: ArrFake) -> Router {
             .route("/api/v3/series", get(list).post(add))
             .route("/api/v3/series/lookup", get(lookup_series))
             .route("/api/v3/series/{id}", get(one_series).put(replace_series))
+            .route("/api/v3/episode", get(episodes))
+            .route("/api/v3/episode/monitor", put(monitor_episodes))
             .route("/api/v3/qualitydefinition", get(definitions))
             .route("/api/v3/qualitydefinition/{id}", put(replace_definition)),
     };
@@ -902,6 +968,68 @@ async fn commands(State(fake): State<ArrFake>, headers: HeaderMap) -> Response {
     Json(commands).into_response()
 }
 
+/// `POST /command`: kept as received.
+async fn ask_command(State(fake): State<ArrFake>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    let mut state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    let name = body["name"].clone();
+    state.commands.push(body);
+    let id = 500 + state.commands.len();
+    (
+        StatusCode::CREATED,
+        Json(json!({ "id": id, "name": name, "status": "queued" })),
+    )
+        .into_response()
+}
+
+/// `GET /episode?seriesId=&seasonNumber=`.
+async fn episodes(
+    State(fake): State<ArrFake>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    let number = |name: &str| params.get(name).and_then(|raw| raw.parse::<i32>().ok());
+    let (Some(series_id), Some(season)) = (number("seriesId"), number("seasonNumber")) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    match state.items.iter().find(|item| item.id == series_id) {
+        Some(item) => Json(item.episodes(season)).into_response(),
+        None => Json(json!([])).into_response(),
+    }
+}
+
+/// `PUT /episode/monitor`: the episodes named are asked for one by one.
+async fn monitor_episodes(
+    State(fake): State<ArrFake>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    let mut state = fake.state();
+    if let Some(refusal) = state.refusal(&headers) {
+        return refusal;
+    }
+    let ids = body["episodeIds"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|id| id.as_i64().and_then(|id| i32::try_from(id).ok()));
+    for id in ids {
+        let place = (id % EPISODE_IDS / 100, id % 100);
+        if let Some(item) = state.items.iter_mut().find(|item| item.id == id / EPISODE_IDS)
+            && !item.taken.contains(&place)
+        {
+            item.taken.push(place);
+        }
+    }
+    (StatusCode::ACCEPTED, Json(json!([]))).into_response()
+}
+
 /// `GET /movie` and `GET /series`, whole or narrowed by `tmdbId` or `tvdbId`.
 async fn list(
     State(fake): State<ArrFake>,
@@ -1166,6 +1294,14 @@ async fn add(State(fake): State<ArrFake>, headers: HeaderMap, Json(mut body): Js
     // Told not to search, the service downloads nothing by itself.
     let simulated = state.simulate_downloads && body["addOptions"]["searchForMovie"] != false;
     let id = state.insert(title, Stage::Wanted, simulated, &series_type);
+    // Given with nothing to monitor: no season, no episode, no download.
+    if body["addOptions"]["monitor"] == "none"
+        && let Some(item) = state.items.iter_mut().find(|item| item.id == id)
+    {
+        item.monitored_seasons.clear();
+        item.episodes_monitored = 0;
+        item.simulated = false;
+    }
     state.posted.push(body.clone());
     body["id"] = json!(id);
     (StatusCode::CREATED, Json(body)).into_response()

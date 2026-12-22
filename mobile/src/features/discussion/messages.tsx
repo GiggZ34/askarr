@@ -92,6 +92,7 @@ export function AssistantText({ text }: { text: string }) {
 const KNOWN_TOOLS = [
   'search_titles',
   'get_title',
+  'get_season',
   'check_library',
   'get_taste_profile',
   'get_watch_history',

@@ -370,6 +370,7 @@ async fn the_model_is_offered_the_search_and_can_use_it() {
         [
             "search_titles",
             "get_title",
+            "get_season",
             "check_library",
             "get_taste_profile",
             "get_watch_history",

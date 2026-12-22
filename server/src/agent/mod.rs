@@ -106,6 +106,10 @@ How to work:
   use them to judge whether it fits, and to find titles alike. What the person rated
   and wrote weighs most; then the cinephiles they follow on Letterboxd
   (`followed_reviews`, name them when it helps); then strangers on TMDB.
+- When the person describes one episode of a series without naming it, think of the
+  series and the season it may be, then read that season with get_season and check
+  the overviews before you answer. Propose the series with `season` and `episode`, and
+  name the episode in your answer. If no overview matches, say so: do not guess.
 - Leave out titles the person has already watched, unless they ask to watch one again.
 - A title that is already available or downloading may be proposed; it will be shown
   as such.

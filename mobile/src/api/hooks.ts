@@ -90,6 +90,7 @@ const keys = {
   shelves: ['titles', 'shelf'] as const,
   shelf: (shelf: string, type: string | undefined) => ['titles', 'shelf', shelf, type ?? 'all'] as const,
   title: (mediaType: Schemas['MediaType'], tmdbId: number) => ['titles', 'detail', mediaType, tmdbId] as const,
+  season: (tmdbId: number, season: number) => ['titles', 'season', tmdbId, season] as const,
   additions: ['additions'] as const,
   fiches: ['fiches'] as const,
   fiche: (id: string) => ['fiches', 'one', id] as const,
@@ -434,6 +435,33 @@ export function usePreorderSeason() {
     mutationFn: ({ tmdbId, season }: { tmdbId: number; season: number }) =>
       call((api) => api.POST('/api/v1/library/seasons', { body: { tmdbId, season } })),
     onSuccess: (_, { tmdbId }) => queryClient.invalidateQueries({ queryKey: keys.title('tv', tmdbId) }),
+  });
+}
+
+/** The episodes of one season of a series, each with what Sonarr holds of it. */
+export function useSeason(tmdbId: number, season: number) {
+  const call = useApiCall();
+  return useQuery({
+    queryKey: keys.season(tmdbId, season),
+    queryFn: () =>
+      call((api) => api.GET('/api/v1/titles/tv/{tmdbId}/seasons/{season}', { params: { path: { tmdbId, season } } })),
+    // A download moves by the minute.
+    refetchInterval: (current) =>
+      current.state.data?.episodes.some((episode) => episode.status === 'downloading') ? MOVING_REFRESH_MS : false,
+  });
+}
+
+/** Asks Sonarr for one episode of a series, or for a whole season without `episode`. */
+export function useTakeEpisodes() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Schemas['EpisodesRequest']) => call((api) => api.POST('/api/v1/library/episodes', { body })),
+    // A refusal changes what is shown too: an episode refused as already there has a state to read again.
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.titles });
+      void queryClient.invalidateQueries({ queryKey: keys.additions });
+    },
   });
 }
 

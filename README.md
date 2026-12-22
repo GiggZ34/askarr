@@ -175,6 +175,10 @@ npx expo run:android    # needs the Android SDK
   to Radarr or Sonarr as a second choice. The list to watch is in the Library.
 - **Titles still to come.** Askarr shows the release date of a film or season not out
   yet, in cinemas or on a platform, and lets you pre-order it in Radarr or Sonarr.
+- **Seasons and episodes.** The page of a series lists its seasons, and a season its
+  episodes with what the library holds of each. Ask for one episode or a whole season:
+  Sonarr monitors just that. Describe an episode to the agent and it reads the season
+  to find which one it is.
 - **Cinephiles you follow** (optional). In Settings → My profile → Letterboxd, name up to
   50 public Letterboxd accounts. Askarr reads their RSS feed every 6 hours and keeps
   their reviews, so they add up beyond the 50 the feed shows. The agent uses them, and

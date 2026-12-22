@@ -83,7 +83,7 @@ Un seul binaire. Les modules sont des modules Rust d'un même programme.
 3. `agent` lance le programme du fournisseur réglé pour la discussion, avec les consignes
    d'Askarr et l'adresse de son serveur d'outils. Le modèle appelle les outils, qui
    s'exécutent dans le serveur d'Askarr :
-   `search_titles`, `get_title`, `check_library`, `get_taste_profile`,
+   `search_titles`, `get_title`, `get_season`, `check_library`, `get_taste_profile`,
    `get_watch_history`, `search_reviews` (si RAG), puis `propose_titles`.
 4. Chaque titre renvoyé par un outil est noté dans les **titres vus** de la discussion.
 5. `propose_titles` contrôle la liste (5 au plus, titres vus uniquement), relit l'état

@@ -264,11 +264,12 @@ et bornés, pour ne pas remplir le contexte du modèle.
 |---|---|---|
 | `search_titles` | `mode` (`search`, `discover`, `similar`, `recommendations`), `query`, `media_type` (`movie`, `tv`, `any`), `genres`, `year_from`, `year_to`, `anime_only`, `max_runtime_minutes`, `similar_to` (`media_type` + `tmdb_id`), `sort`, `page` | Au plus 20 titres : `tmdb_id`, `media_type`, titre, année, genres, note TMDB, résumé coupé à 300 caractères, `is_anime`, **état en bibliothèque** et, pour un titre qui a une fiche, `watch` (`watched` ou `in_progress`) et `my_rating` |
 | `get_title` | `media_type`, `tmdb_id` | Durée ou nombre de saisons et d'épisodes, statut, réalisation ou création, 5 premiers rôles, mots-clés, résumé complet, état, fiche si elle existe |
+| `get_season` | `tmdb_id` (une série), `season` | Les épisodes de la saison : numéro, nom, résumé coupé à 400 caractères, date de diffusion et état (`available`, `downloading`, `requested`, `absent`, `upcoming`). Sert à retrouver un épisode qu'une personne décrit : le modèle pense à la série et à la saison, puis lit la saison pour vérifier. La série devient un titre vu |
 | `check_library` | liste de `media_type` + `tmdb_id` (20 au plus) | Pour chacun : `absent`, `available`, `downloading` (avec pourcentage), `wanted` |
 | `get_taste_profile` | — | Résumé calculé : nombre de fiches et de notes, moyenne, 6 genres les mieux notés (moyenne de 7 ou plus) et 6 les moins bien notés (4 ou moins), parmi ceux qui ont au moins deux titres notés ; 15 titres les mieux notés (7 ou plus) et 10 les moins bien notés (4 ou moins), avec le début de l'avis (140 caractères) |
 | `get_watch_history` | `limit` (1 à 50, 20 par défaut), `since` (`AAAA-MM-JJ`), `media_type` | Titres vus, du plus récent au plus ancien, avec le jour, `watch`, la note et le nombre d'épisodes vus. Sans date de visionnage, le jour du dernier changement de la fiche sert de date |
 | `search_reviews` | `query`, `limit` (10 au plus) | Avis les plus proches du sens de la requête. **Déclaré seulement si le RAG est activé** |
-| `propose_titles` | `proposals` : 1 à 5 éléments `{ media_type, tmdb_id, reason }` | Accusé de réception, ou erreur expliquée |
+| `propose_titles` | `proposals` : 1 à 5 éléments `{ media_type, tmdb_id, reason }`, avec `season` et `episode` ensemble pour l'épisode d'une série que la personne cherche (relu sur TMDB ; la carte mène alors à cet épisode) | Accusé de réception, ou erreur expliquée |
 
 Pourquoi `search_titles` renvoie déjà l'état et la note : le modèle écarte ainsi les
 titres vus ou présents sans tour d'outil supplémentaire.
