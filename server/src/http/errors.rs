@@ -139,6 +139,16 @@ impl From<AddError> for ApiError {
                 "season_not_known",
                 "Sonarr does not know this season of the series yet.",
             ),
+            AddError::EpisodeUnknown => ApiError::new(
+                StatusCode::CONFLICT,
+                "episode_not_known",
+                "Sonarr does not know this episode of the series.",
+            ),
+            AddError::EpisodeNumberedOtherwise => ApiError::new(
+                StatusCode::CONFLICT,
+                "episode_numbered_otherwise",
+                "Sonarr numbers the episodes of this series otherwise: this one cannot be asked for by its number.",
+            ),
             AddError::SeriesPaused => ApiError::new(
                 StatusCode::CONFLICT,
                 "series_not_monitored",

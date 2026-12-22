@@ -27,9 +27,9 @@ use crate::{
     catalog::{self, Catalog, CatalogError, Criteria, TitleDetails, TitleInfo},
     connectors::tmdb::{MediaType, Relation, Sort},
     fiches::{FicheSummary, Fiches, Viewed, WatchStatus},
-    library::{LibraryReader, LibraryState, LibraryStatus, TitleRef},
+    library::{EpisodeStatus, LibraryReader, LibraryState, LibraryStatus, TitleRef},
     profiles::Person,
-    proposals::{self, NewProposal, Proposal, ProposalError, Proposals},
+    proposals::{self, NewProposal, Proposal, ProposalError, Proposals, ProposedEpisode},
     reviews_index::ReviewsIndex,
     settings::Language,
     sources::{SourceQuery, Sources},
@@ -43,6 +43,7 @@ use crate::{
 
 pub const SEARCH_TITLES: &str = "search_titles";
 pub const GET_TITLE: &str = "get_title";
+pub const GET_SEASON: &str = "get_season";
 pub const CHECK_LIBRARY: &str = "check_library";
 pub const GET_TASTE_PROFILE: &str = "get_taste_profile";
 pub const GET_WATCH_HISTORY: &str = "get_watch_history";
@@ -68,6 +69,8 @@ const MAX_FOLLOWED_FILMS: u64 = 50;
 const FOLLOWED_LIST_REVIEW_CHARS: usize = 300;
 const VIEWER_REVIEW_CHARS: usize = 700;
 const MAX_REASON_CHARS: usize = 600;
+/// What is given of the overview of each episode of a season.
+const EPISODE_OVERVIEW_CHARS: usize = 400;
 const MAX_SUMMARY_CHARS: usize = 200;
 const MAX_HISTORY: usize = 50;
 const DEFAULT_HISTORY: usize = 20;
@@ -295,6 +298,15 @@ struct CheckLibraryInput {
     titles: Vec<TitleKey>,
 }
 
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SeasonKey {
+    /// A series.
+    tmdb_id: i32,
+    /// From 1.
+    season: i32,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ProposedTitle {
@@ -302,6 +314,12 @@ struct ProposedTitle {
     tmdb_id: i32,
     /// One or two sentences tied to the request.
     reason: String,
+    /// A series only, with `episode`: the season of the one episode the person looks for.
+    #[serde(default)]
+    season: Option<i32>,
+    /// A series only, with `season`: the number of that episode, as get_season gave it.
+    #[serde(default)]
+    episode: Option<i32>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -353,6 +371,17 @@ pub fn definitions() -> Vec<ToolDefinition> {
             read_only: true,
         },
         ToolDefinition {
+            name: GET_SEASON,
+            description: "The episodes of one season of a series: for each its `episode` number, `name`, \
+                `overview`, `air_date` and where it is in the library (`available`, `downloading`, \
+                `requested`, `absent`, `upcoming` when it has not aired, or `unknown` when the service does \
+                not answer). Use it to find the episode \
+                a person describes: think of the series and the season it may be, then read that season \
+                to check.",
+            input_schema: schema::<SeasonKey>(),
+            read_only: true,
+        },
+        ToolDefinition {
             name: CHECK_LIBRARY,
             description: "State in the library of up to 20 titles: absent, available, downloading, wanted, or \
                 unknown when the service does not answer.",
@@ -389,7 +418,9 @@ pub fn definitions() -> Vec<ToolDefinition> {
             name: PROPOSE_TITLES,
             description: "Records the titles to show to the person, with a reason for each: 1 to 5 titles that \
                 a tool returned in this conversation. Call it once per answer; a second call replaces the \
-                first. It adds nothing to the library: the person confirms each proposal with a button.",
+                first. It adds nothing to the library: the person confirms each proposal with a button. \
+                For the one episode of a series the person looks for, give `season` and `episode` with the \
+                series: the card then shows that episode.",
             input_schema: schema::<ProposeTitlesInput>(),
             read_only: false,
         },
@@ -712,6 +743,7 @@ impl ToolBox {
         let result = match name {
             SEARCH_TITLES => self.search_titles(&turn, input).await,
             GET_TITLE => self.get_title(&turn, input).await,
+            GET_SEASON => self.get_season(&turn, input).await,
             CHECK_LIBRARY => self.check_library(&turn, input).await,
             GET_TASTE_PROFILE => self.get_taste_profile(&turn, input).await,
             GET_WATCH_HISTORY => self.get_watch_history(&turn, input).await,
@@ -952,6 +984,80 @@ impl ToolBox {
         Ok(Done {
             summary: shorten(&info.title, MAX_SUMMARY_CHARS),
             text: title.to_string(),
+        })
+    }
+
+    async fn get_season(&self, turn: &Turn, input: Value) -> Result<Done, String> {
+        let key: SeasonKey = parse(input)?;
+        if key.season < 1 {
+            return Err("season: from 1.".into());
+        }
+        let details = self
+            .catalog
+            .details(MediaType::Tv, key.tmdb_id)
+            .await
+            .map_err(catalog_failure)?;
+        let episodes = self
+            .catalog
+            .season(key.tmdb_id, key.season)
+            .await
+            .map_err(|error| match error {
+                CatalogError::NotFound => format!(
+                    "{} has no season {}: it has {}.",
+                    details.info.title,
+                    key.season,
+                    details.season_list.len()
+                ),
+                other => catalog_failure(other),
+            })?;
+        let reference = TitleRef {
+            tvdb_id: details.tvdb_id,
+            ..reference(&details.info)
+        };
+        let held = self.library.season_held(reference, key.season).await;
+        // Nothing held of a series Sonarr does not have is known; nothing read is not.
+        let known = held.is_some()
+            || self
+                .library
+                .states(&[reference])
+                .await
+                .first()
+                .is_some_and(|state| state.status == LibraryStatus::Absent);
+        let held = held.unwrap_or_default();
+        // The series may be proposed from here, with one of these episodes.
+        self.remember_seen(turn, &[reference]).await?;
+
+        let today = catalog::today();
+        let listed: Vec<Value> = episodes
+            .iter()
+            .map(|episode| {
+                let aired = episode
+                    .air_date
+                    .is_some_and(|date| !catalog::still_to_come(date, today));
+                let held = held.iter().find(|held| held.number == episode.number);
+                json!({
+                    "episode": episode.number,
+                    "name": episode.name,
+                    "overview": episode.overview.as_deref().map(|text| shorten(text, EPISODE_OVERVIEW_CHARS)),
+                    "air_date": episode.air_date,
+                    "library": if known { EpisodeStatus::of(held, aired).as_str() } else { "unknown" },
+                })
+            })
+            .collect();
+        let summary = match turn.language {
+            Language::Fr => format!("{} · saison {}", details.info.title, key.season),
+            Language::En => format!("{} · season {}", details.info.title, key.season),
+        };
+        Ok(Done {
+            summary: shorten(&summary, MAX_SUMMARY_CHARS),
+            text: json!({
+                "tmdb_id": key.tmdb_id,
+                "title": details.info.title,
+                "season": key.season,
+                "seasons": details.season_list.len(),
+                "episodes": listed,
+            })
+            .to_string(),
         })
     }
 
@@ -1252,6 +1358,7 @@ impl ToolBox {
         check_proposed(&input.proposals, &seen)?;
 
         let details = self.details_of(&input.proposals).await?;
+        let episodes = self.episodes_of(&input.proposals, &details).await?;
         let references: Vec<TitleRef> = details
             .iter()
             .map(|details| TitleRef {
@@ -1270,7 +1377,8 @@ impl ToolBox {
             ));
         }
 
-        self.record(turn, &input.proposals, details, states).await?;
+        self.record(turn, &input.proposals, details, states, episodes)
+            .await?;
         Ok(Done {
             summary: counted(turn.language, count, "proposition", "proposal"),
             text: json!({ "recorded": count }).to_string(),
@@ -1289,6 +1397,49 @@ impl ToolBox {
             );
         }
         Ok(details)
+    }
+
+    /// The episode each proposal names, if any, read again from TMDB.
+    async fn episodes_of(
+        &self,
+        proposed: &[ProposedTitle],
+        details: &[TitleDetails],
+    ) -> Result<Vec<Option<ProposedEpisode>>, String> {
+        let mut episodes = Vec::with_capacity(proposed.len());
+        for (proposed, details) in proposed.iter().zip(details) {
+            episodes.push(match (proposed.season, proposed.episode) {
+                (None, None) => None,
+                (Some(season), Some(number)) if proposed.media_type == MediaType::Tv => {
+                    let listed = match self.catalog.season(proposed.tmdb_id, season).await {
+                        Ok(episodes) => episodes,
+                        Err(CatalogError::NotFound) => Vec::new(),
+                        Err(error) => return Err(catalog_failure(error)),
+                    };
+                    let known = listed
+                        .into_iter()
+                        .find(|episode| episode.number == number)
+                        .ok_or_else(|| {
+                            format!(
+                                "{} has no episode {number} in a season {season}. Read the season with \
+                                 get_season first.",
+                                details.info.title
+                            )
+                        })?;
+                    Some(ProposedEpisode {
+                        season,
+                        number,
+                        name: known.name,
+                    })
+                }
+                _ => {
+                    return Err(
+                        "season and episode go together, and for a series only: give both, or neither."
+                            .into(),
+                    );
+                }
+            });
+        }
+        Ok(episodes)
     }
 
     /// The titles that are neither in the library nor at the indexers, as the model
@@ -1336,15 +1487,18 @@ impl ToolBox {
         proposed: &[ProposedTitle],
         details: Vec<TitleDetails>,
         states: Vec<LibraryState>,
+        episodes: Vec<Option<ProposedEpisode>>,
     ) -> Result<(), String> {
         let items = details
             .into_iter()
             .zip(states)
             .zip(proposed)
-            .map(|((details, library), proposed)| NewProposal {
+            .zip(episodes)
+            .map(|(((details, library), proposed), episode)| NewProposal {
                 details,
                 reason: proposed.reason.trim().to_owned(),
                 library,
+                episode,
             })
             .collect();
         let recorded = self

@@ -1,17 +1,18 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { type ComponentRef, type ReactNode, useRef, useState } from 'react';
+import { type ComponentRef, Fragment, type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useManualRefresh, usePreorderSeason, useSettings, useTitle } from '@/api/hooks';
 import { Icon } from '@/components/icons';
-import { AboveKeyboard, Button, ButtonRow, Failure, LoadError, Loading } from '@/components/ui';
+import { AboveKeyboard, Button, ButtonRow, Divider, Failure, LoadError, Loading, Row, Section } from '@/components/ui';
 import { MyRating } from '@/features/fiches/my-rating';
 import { useMyPlatform } from '@/features/streaming/on-platform';
 import { WhereToWatch } from '@/features/streaming/where-to-watch';
 import { AddSheet } from '@/features/titles/add-sheet';
 import { CastStrip } from '@/features/titles/cast-strip';
+import { seasonHeld } from '@/features/titles/episodes';
 import { Facts } from '@/features/titles/facts';
 import { Gallery } from '@/features/titles/gallery';
 import { LibraryBadge, LibraryCard } from '@/features/titles/library-state';
@@ -78,6 +79,7 @@ export default function TitleScreen() {
   const { t } = useTranslation();
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const params = useLocalSearchParams<{ mediaType: string; tmdbId: string }>();
   const mediaType: MediaType = params.mediaType === 'tv' ? 'tv' : 'movie';
   const tmdbId = Number(params.tmdbId);
@@ -114,6 +116,8 @@ export default function TitleScreen() {
   const status = data.library.status;
   // A server one version behind does not send them.
   const indexers = data.indexers ?? [];
+  // A server one version behind does not send them.
+  const seasons = data.seasonList ?? [];
   const trailer = data.trailer;
   const playTrailer = () => {
     if (trailer) openWebPage(trailer.url);
@@ -232,6 +236,36 @@ export default function TitleScreen() {
               retrying={title.isRefetching}
               comingSeason={data.nextSeason?.monitored ? data.nextSeason.number : null}
             />
+          ) : null}
+
+          {seasons.length > 0 ? (
+            <View style={styles.section}>
+              <Heading>{t('episodes.seasons')}</Heading>
+              <Section rows>
+                {seasons.map((season, index) => {
+                  // Without Sonarr there is no library: the seasons are only read.
+                  const held = addable ? seasonHeld(season) : 'none';
+                  return (
+                    <Fragment key={season.number}>
+                      {index > 0 ? <Divider /> : null}
+                      <Row
+                        label={t('episodes.season', { season: season.number })}
+                        detail={t('episodes.count', { count: season.episodes })}
+                        value={
+                          held === 'complete'
+                            ? t('episodes.complete')
+                            : held === 'partial'
+                              ? t('episodes.partial', { available: season.available, count: season.episodes })
+                              : undefined
+                        }
+                        status={held === 'complete' ? 'success' : undefined}
+                        onPress={() => router.push({ pathname: '/season', params: { tmdbId, season: season.number } })}
+                      />
+                    </Fragment>
+                  );
+                })}
+              </Section>
+            </View>
           ) : null}
 
           <WhereToWatch mediaType={mediaType} tmdbId={tmdbId} heading={(text) => <Heading>{text}</Heading>} />

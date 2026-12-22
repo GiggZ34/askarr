@@ -816,6 +816,7 @@ async fn the_tools_server_wants_a_local_caller_and_a_turn_in_progress() {
         [
             "search_titles",
             "get_title",
+            "get_season",
             "check_library",
             "get_taste_profile",
             "get_watch_history",

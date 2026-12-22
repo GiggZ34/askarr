@@ -136,12 +136,30 @@ pub struct LibrarySeries {
     pub seasons: Vec<SeriesSeason>,
 }
 
+/// One episode of a series, as Sonarr knows it.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeriesEpisode {
+    pub id: i32,
+    #[serde(default)]
+    pub episode_number: i32,
+    /// The day it aired, such as `2014-01-03`. Sonarr numbers episodes as TVDB does.
+    pub air_date: Option<String>,
+    #[serde(default)]
+    pub has_file: bool,
+    /// Sonarr takes it when a release comes.
+    #[serde(default)]
+    pub monitored: bool,
+}
+
 /// One download in progress. `size` and `sizeleft` are bytes.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueueRecord {
     pub movie_id: Option<i32>,
     pub series_id: Option<i32>,
+    /// Sonarr: the episode the download is for. A season pack is listed once per episode.
+    pub episode_id: Option<i32>,
     #[serde(default)]
     pub size: f64,
     #[serde(default)]
@@ -222,6 +240,12 @@ pub struct CommandBody {
 }
 
 impl Command {
+    /// Sonarr is reading a series it was given, or about to: what it monitors of it is
+    /// only settled once this ends.
+    pub fn is_running_refresh(&self) -> bool {
+        self.name == "RefreshSeries" && matches!(self.status.as_str(), "queued" | "started")
+    }
+
     /// A search for a download that is waiting its turn or running.
     pub fn is_running_search(&self) -> bool {
         self.name.contains("Search") && matches!(self.status.as_str(), "queued" | "started")
@@ -630,6 +654,17 @@ impl ArrClient {
         Ok(())
     }
 
+    /// Takes a series out of Sonarr, without touching its files.
+    pub async fn remove_series(&self, series_id: i32) -> Result<(), ConnectorError> {
+        self.write(
+            Method::DELETE,
+            &format!("/series/{series_id}?deleteFiles=false"),
+            None,
+        )
+        .await?;
+        Ok(())
+    }
+
     /// Monitors one season of a series, so that Sonarr takes its episodes as they air.
     /// False when Sonarr does not know that season yet.
     pub async fn monitor_season(&self, series_id: i32, season: i32) -> Result<bool, ConnectorError> {
@@ -648,6 +683,34 @@ impl ArrClient {
         self.write(Method::PUT, &format!("/series/{series_id}"), Some(&series))
             .await?;
         Ok(true)
+    }
+
+    /// The episodes of one season of a series Sonarr holds. Empty while Sonarr is still
+    /// reading the series it was just given.
+    pub async fn episodes(&self, series_id: i32, season: i32) -> Result<Vec<SeriesEpisode>, ConnectorError> {
+        self.get(&format!("/episode?seriesId={series_id}&seasonNumber={season}"))
+            .await
+    }
+
+    /// Monitors episodes, so that Sonarr takes them when a release comes.
+    pub async fn monitor_episodes(&self, episode_ids: &[i32]) -> Result<(), ConnectorError> {
+        let body = json!({ "episodeIds": episode_ids, "monitored": true });
+        self.write(Method::PUT, "/episode/monitor", Some(&body)).await?;
+        Ok(())
+    }
+
+    /// Asks Sonarr to look for these episodes at the indexers now.
+    pub async fn search_episodes(&self, episode_ids: &[i32]) -> Result<(), ConnectorError> {
+        let body = json!({ "name": "EpisodeSearch", "episodeIds": episode_ids });
+        self.write(Method::POST, "/command", Some(&body)).await?;
+        Ok(())
+    }
+
+    /// Asks Sonarr to look for a whole season at the indexers now.
+    pub async fn search_season(&self, series_id: i32, season: i32) -> Result<(), ConnectorError> {
+        let body = json!({ "name": "SeasonSearch", "seriesId": series_id, "seasonNumber": season });
+        self.write(Method::POST, "/command", Some(&body)).await?;
+        Ok(())
     }
 
     /// Every series of the Sonarr library.

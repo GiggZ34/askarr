@@ -174,6 +174,8 @@ pub fn router(state: AppState) -> Router {
             get(titles::list_additions).post(titles::add_title),
         )
         .route("/library/seasons", post(titles::preorder_season))
+        .route("/library/episodes", post(titles::take_episodes))
+        .route("/titles/tv/{tmdb_id}/seasons/{season}", get(titles::season))
         .route(
             "/conversations",
             get(conversations::list_conversations).post(conversations::create_conversation),

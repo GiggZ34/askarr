@@ -457,6 +457,11 @@ pub mod proposal {
         pub status: String,
         /// The profile it was made for.
         pub profile_id: String,
+        /// One episode of a series, when the proposal names one: its season, its number
+        /// and its name.
+        pub season: Option<i32>,
+        pub episode: Option<i32>,
+        pub episode_name: Option<String>,
         pub expires_at: DateTime,
         pub created_at: DateTime,
     }

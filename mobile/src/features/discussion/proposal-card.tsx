@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -36,7 +37,10 @@ export function ProposalCard({
 }) {
   const { t } = useTranslation();
   const colors = useColors();
+  const router = useRouter();
   const { title } = proposal;
+  // The one episode the person described: the card leads to it rather than to an addition.
+  const episode = proposal.episode ?? null;
   const platform = useMyPlatform(title.mediaType, title.tmdbId);
   const rating = title.tmdbRating == null ? null : formatRating(title.tmdbRating, currentLanguage());
   return (
@@ -48,6 +52,13 @@ export function ProposalCard({
             {title.title}
           </Text>
           <Text style={[styles.meta, { color: colors.muted }]}>{titleMeta(t, title)}</Text>
+          {episode ? (
+            <Text style={[styles.episode, { color: colors.accentText }]}>
+              {[t('episodes.episodeOf', { season: episode.season, episode: episode.number }), episode.name]
+                .filter((part) => !!part)
+                .join(' · ')}
+            </Text>
+          ) : null}
           {title.upcoming ? <UpcomingLine upcoming={title.upcoming} /> : null}
           {platform ? <OnPlatformLine on={platform.on} home={platform.home} /> : null}
           <View style={styles.footer}>
@@ -59,7 +70,22 @@ export function ProposalCard({
                 <Text style={[styles.ratingText, { color: colors.text }]}>{rating}</Text>
               </View>
             )}
-            <ProposalAction proposal={proposal} onAdd={onAdd} onSubscription={platform !== undefined} />
+            {episode ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() =>
+                  router.push({
+                    pathname: '/episode',
+                    params: { tmdbId: title.tmdbId, season: episode.season, episode: episode.number },
+                  })
+                }
+                style={({ pressed }) => [styles.add, { backgroundColor: colors.accent }, pressed && styles.pressed]}
+              >
+                <Text style={[styles.addText, { color: colors.onAccent }]}>{t('episodes.see')}</Text>
+              </Pressable>
+            ) : (
+              <ProposalAction proposal={proposal} onAdd={onAdd} onSubscription={platform !== undefined} />
+            )}
           </View>
         </View>
       </View>
@@ -124,6 +150,7 @@ const styles = StyleSheet.create({
   headText: { flex: 1, gap: 3 },
   title: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 21 },
   meta: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18 },
+  episode: { fontFamily: fonts.semibold, fontSize: 13, lineHeight: 18 },
   footer: {
     marginTop: 'auto',
     minHeight: 44,

@@ -63,6 +63,7 @@ pub(super) fn router(fake: TmdbFake) -> Router {
         .route("/3/movie/upcoming", get(upcoming))
         .route("/3/movie/{id}", get(movie))
         .route("/3/tv/{id}", get(series))
+        .route("/3/tv/{id}/season/{season}", get(season))
         .route("/3/{media_type}/{id}/{relation}", get(related))
         .route("/3/genre/{media_type}/list", get(genres))
         .route("/3/find/{external_id}", get(find))
@@ -332,6 +333,20 @@ async fn movie(State(fake): State<TmdbFake>, headers: HeaderMap, Path(id): Path<
 
 async fn series(State(fake): State<TmdbFake>, headers: HeaderMap, Path(id): Path<String>) -> Response {
     details(&fake, &headers, MediaType::Tv, &id)
+}
+
+async fn season(
+    State(fake): State<TmdbFake>,
+    headers: HeaderMap,
+    Path((id, season)): Path<(i32, i32)>,
+) -> Response {
+    if let Some(refusal) = fake.refusal(&headers) {
+        return refusal;
+    }
+    match titles::find(MediaType::Tv, id).and_then(|title| title.season(season)) {
+        Some(season) => Json(season).into_response(),
+        None => not_found(),
+    }
 }
 
 async fn genres(

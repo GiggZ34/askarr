@@ -16,6 +16,8 @@ const SLOW_TIMEOUT_MS = 120_000;
 const SLOW_CALLS: [method: string, path: RegExp][] = [
   ['POST', /\/api\/v1\/proposals\/[^/]+\/confirm$/],
   ['POST', /\/api\/v1\/library\/additions$/],
+  // Sonarr reads a series it is given for an episode before the episode can be asked for.
+  ['POST', /\/api\/v1\/library\/episodes$/],
   ['GET', /\/api\/v1\/titles\/[^/]+\/[^/]+\/sources$/],
 ];
 

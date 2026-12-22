@@ -198,6 +198,9 @@ pub struct Details {
     pub release_dates: ReleaseDates,
     /// Series: the next episode to air, when one is announced.
     pub next_episode_to_air: Option<NextEpisode>,
+    /// Series: their seasons, the specials under the number 0.
+    #[serde(default)]
+    pub seasons: Vec<SeasonBrief>,
     /// Series: the channels or platforms that broadcast them.
     #[serde(default)]
     pub networks: Vec<Network>,
@@ -269,6 +272,33 @@ pub struct NextEpisode {
     pub air_date: Option<String>,
     pub season_number: i32,
     pub episode_number: i32,
+}
+
+/// A season as the detail of a series lists it.
+#[derive(Debug, Deserialize)]
+pub struct SeasonBrief {
+    pub season_number: i32,
+    #[serde(default)]
+    pub episode_count: i32,
+    pub air_date: Option<String>,
+}
+
+/// One season of a series, with its episodes.
+#[derive(Debug, Deserialize)]
+pub struct Season {
+    #[serde(default)]
+    pub episodes: Vec<Episode>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Episode {
+    pub episode_number: i32,
+    pub name: Option<String>,
+    pub overview: Option<String>,
+    pub air_date: Option<String>,
+    /// Minutes.
+    pub runtime: Option<i32>,
+    pub still_path: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -487,6 +517,12 @@ impl TmdbClient {
     pub async fn reviews(&self, media_type: MediaType, id: i32) -> Result<Reviews, ConnectorError> {
         let path = format!("/{}/{id}/reviews", media_type.as_str());
         self.read(&path, &[("page", "1")]).await
+    }
+
+    /// One season of a series, with the name and the overview of each episode.
+    pub async fn season(&self, id: i32, season: i32, language: &str) -> Result<Season, ConnectorError> {
+        let path = format!("/tv/{id}/season/{season}");
+        self.read(&path, &[("language", language)]).await
     }
 
     /// Lists films or series by criteria, without text.

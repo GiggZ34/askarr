@@ -41,6 +41,8 @@ export function isProvider(value: string): value is ProviderId {
 
 /** How often a list is read again while one of its titles is waiting for or receiving its files. */
 const MOVING_REFRESH_MS = 20_000;
+/** How often a season with an episode asked for, and no download yet, is read again. */
+const REQUESTED_REFRESH_MS = 30_000;
 /** How often a conversation shared with other people is read again while it is shown. */
 const SHARED_REFRESH_MS = 8000;
 /** How often a conversation is read again while an answer is written without this phone listening. */
@@ -90,6 +92,7 @@ const keys = {
   shelves: ['titles', 'shelf'] as const,
   shelf: (shelf: string, type: string | undefined) => ['titles', 'shelf', shelf, type ?? 'all'] as const,
   title: (mediaType: Schemas['MediaType'], tmdbId: number) => ['titles', 'detail', mediaType, tmdbId] as const,
+  season: (tmdbId: number, season: number) => ['titles', 'season', tmdbId, season] as const,
   additions: ['additions'] as const,
   fiches: ['fiches'] as const,
   fiche: (id: string) => ['fiches', 'one', id] as const,
@@ -434,6 +437,36 @@ export function usePreorderSeason() {
     mutationFn: ({ tmdbId, season }: { tmdbId: number; season: number }) =>
       call((api) => api.POST('/api/v1/library/seasons', { body: { tmdbId, season } })),
     onSuccess: (_, { tmdbId }) => queryClient.invalidateQueries({ queryKey: keys.title('tv', tmdbId) }),
+  });
+}
+
+/** The episodes of one season of a series, each with what Sonarr holds of it. */
+export function useSeason(tmdbId: number, season: number) {
+  const call = useApiCall();
+  return useQuery({
+    queryKey: keys.season(tmdbId, season),
+    queryFn: () =>
+      call((api) => api.GET('/api/v1/titles/tv/{tmdbId}/seasons/{season}', { params: { path: { tmdbId, season } } })),
+    // A download moves by the minute; an episode asked for may start one at any time.
+    refetchInterval: (current) => {
+      const episodes = current.state.data?.episodes ?? [];
+      if (episodes.some((episode) => episode.status === 'downloading')) return MOVING_REFRESH_MS;
+      return episodes.some((episode) => episode.status === 'requested') ? REQUESTED_REFRESH_MS : false;
+    },
+  });
+}
+
+/** Asks Sonarr for one episode of a series, or for a whole season without `episode`. */
+export function useTakeEpisodes() {
+  const call = useApiCall();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Schemas['EpisodesRequest']) => call((api) => api.POST('/api/v1/library/episodes', { body })),
+    // A refusal changes what is shown too: an episode refused as already there has a state to read again.
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.titles });
+      void queryClient.invalidateQueries({ queryKey: keys.additions });
+    },
   });
 }
 

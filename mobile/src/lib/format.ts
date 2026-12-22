@@ -14,6 +14,13 @@ export function formatDay(day: string, language: string): string {
   return new Date(year, month - 1, date).toLocaleDateString(language, { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
+/** The same day in short: `18 nov. 1995`. */
+export function formatShortDay(day: string, language: string): string {
+  const [year, month, date] = day.split('-').map(Number);
+  if (!year || !month || !date) return day;
+  return new Date(year, month - 1, date).toLocaleDateString(language, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 /** A length in minutes as hours and minutes. Minutes take two digits after an hour count. */
 export function runtimeParts(totalMinutes: number): { hours: number; minutes: string } {
   const hours = Math.floor(totalMinutes / 60);
