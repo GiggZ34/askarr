@@ -12,7 +12,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use serde_json::{Value, json};
 use thiserror::Error;
@@ -23,7 +23,7 @@ use crate::{
     catalog::{Catalog, TitleInfo},
     connectors::{
         ConnectorError, Service,
-        arr::{ArrAddError, ArrClient, ArrKind, Grab, LibraryMovie, LibrarySeries, QueueRecord},
+        arr::{ArrAddError, ArrClient, ArrKind, Command, Grab, LibraryMovie, LibrarySeries, QueueRecord},
         qbittorrent::{QbittorrentClient, Torrent},
         tmdb::MediaType,
     },
@@ -45,7 +45,7 @@ const UNKNOWN_ETA: i64 = 8_640_000;
 const FAILURE_TTL: Duration = Duration::from_secs(10);
 /// Sonarr reads the episodes of a series it was just given in the background: they are
 /// asked for this many times, this far apart.
-const NEW_SERIES_TRIES: u32 = 15;
+const NEW_SERIES_TRIES: u32 = 30;
 const NEW_SERIES_WAIT: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -310,6 +310,9 @@ pub struct EpisodeRequest {
     pub season: i32,
     /// None: every episode of the season.
     pub episode: Option<i32>,
+    /// The day TMDB says that episode aired, when it knows. Sonarr numbers episodes as
+    /// TVDB does: the day tells whether the number names the same episode there.
+    pub air_date: Option<NaiveDate>,
 }
 
 /// One episode of a season, as Sonarr holds it.
@@ -351,6 +354,10 @@ pub enum AddError {
     /// Sonarr knows the season, not this episode of it.
     #[error("Sonarr does not know this episode")]
     EpisodeUnknown,
+    /// Sonarr numbers the episodes of this series otherwise: the one with this number
+    /// aired on another day there.
+    #[error("Sonarr numbers the episodes of this series otherwise")]
+    EpisodeNumberedOtherwise,
     #[error(transparent)]
     Connector(#[from] ConnectorError),
     #[error(transparent)]
@@ -364,6 +371,73 @@ enum ReadError {
     Connector(#[from] ConnectorError),
     #[error(transparent)]
     Settings(#[from] SettingsError),
+}
+
+/// Monitors what a request names in a series Sonarr holds, and starts the search. The
+/// episodes are read up to `tries` times: Sonarr reads those of a series it was just
+/// given in the background, and only then settles what it monitors of it.
+async fn ask_episodes(
+    client: &ArrClient,
+    series_id: i32,
+    request: &EpisodeRequest,
+    tries: u32,
+) -> Result<(), AddError> {
+    let mut episodes = Vec::new();
+    for attempt in 0..tries {
+        if attempt > 0 {
+            tokio::time::sleep(NEW_SERIES_WAIT).await;
+        }
+        // Written before the reading ends, what is monitored would be undone by it.
+        let reading = tries > 1
+            && client
+                .commands()
+                .await
+                .is_ok_and(|commands| commands.iter().any(Command::is_running_refresh));
+        episodes = client.episodes(series_id, request.season).await?;
+        if !episodes.is_empty() && !reading {
+            break;
+        }
+    }
+    if episodes.is_empty() {
+        return Err(AddError::SeasonUnknown);
+    }
+    match request.episode {
+        Some(number) => {
+            let episode = episodes
+                .iter()
+                .find(|episode| episode.episode_number == number)
+                .ok_or(AddError::EpisodeUnknown)?;
+            let aired = episode
+                .air_date
+                .as_deref()
+                .and_then(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").ok());
+            // A day apart is the same episode aired in another time zone.
+            if let (Some(wanted), Some(aired)) = (request.air_date, aired)
+                && (wanted - aired).num_days().abs() > 1
+            {
+                return Err(AddError::EpisodeNumberedOtherwise);
+            }
+            if episode.has_file {
+                return Err(AddError::AlreadyInLibrary);
+            }
+            client.monitor_episodes(&[episode.id]).await?;
+            client.search_episodes(&[episode.id]).await?;
+        }
+        None => {
+            if episodes.iter().all(|episode| episode.has_file) {
+                return Err(AddError::AlreadyInLibrary);
+            }
+            if !client.monitor_season(series_id, request.season).await? {
+                return Err(AddError::SeasonUnknown);
+            }
+            // Also the episodes one by one: a season already monitored may hold
+            // episodes that are not. Those to come are taken as they air.
+            let ids: Vec<i32> = episodes.iter().map(|episode| episode.id).collect();
+            client.monitor_episodes(&ids).await?;
+            client.search_season(series_id, request.season).await?;
+        }
+    }
+    Ok(())
 }
 
 /// What Sonarr monitors of a series it is given.
@@ -964,7 +1038,7 @@ impl Library {
                 .series_of(request.title.tmdb_id, request.title.tvdb_id)
                 .map(|series| (series.id, series.monitored))
         });
-        let (series_id, tries) = match held {
+        let series_id = match held {
             // Paused by the owner in Sonarr: not for a tap in the app to undo.
             Some((_, false)) => return Err(AddError::SeriesPaused),
             Some((id, true)) => {
@@ -976,7 +1050,7 @@ impl Library {
                 }
                 .ok_or_else(|| missing("Sonarr root folder"))?;
                 check_free_space(&client, ArrKind::Sonarr, &folder, settings.min_free_space_gb).await?;
-                (id, 1)
+                id
             }
             None => {
                 let added = self
@@ -989,49 +1063,19 @@ impl Library {
                         Monitor::Nothing,
                     )
                     .await?;
-                // Sonarr reads the episodes of a new series in the background.
-                (added.service_id, NEW_SERIES_TRIES)
+                let series_id = added.service_id;
+                // Given for this alone: when it cannot be asked for, the series is taken
+                // back, rather than left in Sonarr with nothing to take.
+                let asked = ask_episodes(&client, series_id, &request, NEW_SERIES_TRIES).await;
+                if asked.is_err()
+                    && let Err(error) = client.remove_series(series_id).await
+                {
+                    tracing::warn!(%error, series_id, "could not take back a series given for an episode");
+                }
+                return asked.map(|()| series_id);
             }
         };
-        let mut episodes = Vec::new();
-        for attempt in 0..tries {
-            if attempt > 0 {
-                tokio::time::sleep(NEW_SERIES_WAIT).await;
-            }
-            episodes = client.episodes(series_id, request.season).await?;
-            if !episodes.is_empty() {
-                break;
-            }
-        }
-        if episodes.is_empty() {
-            return Err(AddError::SeasonUnknown);
-        }
-        match request.episode {
-            Some(number) => {
-                let episode = episodes
-                    .iter()
-                    .find(|episode| episode.episode_number == number)
-                    .ok_or(AddError::EpisodeUnknown)?;
-                if episode.has_file {
-                    return Err(AddError::AlreadyInLibrary);
-                }
-                client.monitor_episodes(&[episode.id]).await?;
-                client.search_episodes(&[episode.id]).await?;
-            }
-            None => {
-                if episodes.iter().all(|episode| episode.has_file) {
-                    return Err(AddError::AlreadyInLibrary);
-                }
-                if !client.monitor_season(series_id, request.season).await? {
-                    return Err(AddError::SeasonUnknown);
-                }
-                // Also the episodes one by one: a season already monitored may hold
-                // episodes that are not. Those to come are taken as they air.
-                let ids: Vec<i32> = episodes.iter().map(|episode| episode.id).collect();
-                client.monitor_episodes(&ids).await?;
-                client.search_season(series_id, request.season).await?;
-            }
-        }
+        ask_episodes(&client, series_id, &request, 1).await?;
         Ok(series_id)
     }
 

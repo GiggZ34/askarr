@@ -636,6 +636,7 @@ export const fr = {
     unnamed: 'Épisode {{episode}}',
     noOverview: 'Pas de résumé pour cet épisode.',
     none: 'Aucun épisode connu pour cette saison.',
+    unknown: "Sonarr ne répond pas : l'état des épisodes n'est pas connu.",
     see: "Voir l'épisode",
     status: {
       available: 'Disponible',
@@ -833,6 +834,7 @@ export const fr = {
     https_required:
       'Une adresse publique doit passer par HTTPS : en HTTP, le jeton de ce téléphone circulerait en clair. Le réseau local et un VPN restent en HTTP.',
     episode_not_known: 'Sonarr ne connaît pas cet épisode.',
+    episode_numbered_otherwise: "Sonarr numérote les épisodes de cette série autrement. Demandez la saison entière.",
     season_not_known: "Sonarr ne connaît pas encore cette saison. Réessayez plus tard.",
     season_not_upcoming: "Seule une saison à venir peut être précommandée.",
     series_not_monitored: 'Cette série est en pause dans Sonarr.',

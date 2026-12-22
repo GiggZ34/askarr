@@ -6548,6 +6548,7 @@
           "title",
           "number",
           "monitored",
+          "libraryKnown",
           "episodes"
         ],
         "properties": {
@@ -6556,6 +6557,10 @@
             "items": {
               "$ref": "#/components/schemas/Episode"
             }
+          },
+          "libraryKnown": {
+            "type": "boolean",
+            "description": "False when Sonarr could not be read: the state of the episodes is not known,\nand they are all given as `absent`."
           },
           "monitored": {
             "type": "boolean",

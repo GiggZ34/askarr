@@ -41,6 +41,8 @@ export function isProvider(value: string): value is ProviderId {
 
 /** How often a list is read again while one of its titles is waiting for or receiving its files. */
 const MOVING_REFRESH_MS = 20_000;
+/** How often a season with an episode asked for, and no download yet, is read again. */
+const REQUESTED_REFRESH_MS = 30_000;
 /** How often a conversation shared with other people is read again while it is shown. */
 const SHARED_REFRESH_MS = 8000;
 /** How often a conversation is read again while an answer is written without this phone listening. */
@@ -445,9 +447,12 @@ export function useSeason(tmdbId: number, season: number) {
     queryKey: keys.season(tmdbId, season),
     queryFn: () =>
       call((api) => api.GET('/api/v1/titles/tv/{tmdbId}/seasons/{season}', { params: { path: { tmdbId, season } } })),
-    // A download moves by the minute.
-    refetchInterval: (current) =>
-      current.state.data?.episodes.some((episode) => episode.status === 'downloading') ? MOVING_REFRESH_MS : false,
+    // A download moves by the minute; an episode asked for may start one at any time.
+    refetchInterval: (current) => {
+      const episodes = current.state.data?.episodes ?? [];
+      if (episodes.some((episode) => episode.status === 'downloading')) return MOVING_REFRESH_MS;
+      return episodes.some((episode) => episode.status === 'requested') ? REQUESTED_REFRESH_MS : false;
+    },
   });
 }
 

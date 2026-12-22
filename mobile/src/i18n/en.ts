@@ -638,6 +638,7 @@ export const en: Translations = {
     unnamed: 'Episode {{episode}}',
     noOverview: 'No overview for this episode.',
     none: 'No episode known for this season.',
+    unknown: 'Sonarr does not answer: the state of the episodes is not known.',
     see: 'See the episode',
     status: {
       available: 'Available',
@@ -835,6 +836,7 @@ export const en: Translations = {
     https_required:
       'A public address needs HTTPS: in plain HTTP, the token of this phone would travel in the clear. The local network and a VPN stay in HTTP.',
     episode_not_known: 'Sonarr does not know this episode.',
+    episode_numbered_otherwise: 'Sonarr numbers the episodes of this series otherwise. Ask for the whole season.',
     season_not_known: 'Sonarr does not know this season yet. Try again later.',
     season_not_upcoming: 'Only a season still to come can be pre-ordered.',
     series_not_monitored: 'This series is paused in Sonarr.',

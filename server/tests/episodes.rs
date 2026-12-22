@@ -321,3 +321,121 @@ async fn the_agent_reads_a_season_and_proposes_one_episode() {
         json!({ "season": 1, "number": 2, "name": "Chapitre 2" })
     );
 }
+
+#[tokio::test]
+async fn a_series_given_for_an_episode_is_taken_back_when_it_cannot_be_asked_for() {
+    let (app, owner) = ready().await;
+    let sonarr = &app.fakes.sonarr;
+    // Sonarr numbers the episodes otherwise: the third aired on another day there.
+    sonarr.number_new_series_otherwise();
+    let refused = ask(
+        &app,
+        &owner,
+        json!({ "tmdbId": ABSENT, "season": 2, "episode": 3 }),
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.text);
+    assert_eq!(refused.body["error"]["code"], "episode_numbered_otherwise");
+    // The series was given, then taken back: nothing is left in Sonarr.
+    assert_eq!(sonarr.posted().len(), 1);
+    assert!(!sonarr.holds(ABSENT));
+    assert!(sonarr.commands_asked().is_empty());
+    let detail = app.get(&format!("/api/v1/titles/tv/{ABSENT}"), &owner).await;
+    assert_eq!(detail.body["library"]["status"], "absent", "{}", detail.text);
+
+    // A whole season is asked for by its number alone, and goes through.
+    let season = ask(&app, &owner, json!({ "tmdbId": ABSENT, "season": 2 })).await;
+    assert_eq!(season.status, StatusCode::NO_CONTENT, "{}", season.text);
+    assert!(sonarr.holds(ABSENT));
+}
+
+#[tokio::test]
+async fn a_season_says_when_sonarr_could_not_be_read() {
+    let (app, owner) = ready().await;
+    let path = format!("/api/v1/titles/tv/{HELD}/seasons/1");
+    let read = app.get(&path, &owner).await;
+    assert_eq!(read.body["libraryKnown"], true, "{}", read.text);
+    // Not held: nothing there, and that is known.
+    let absent = app
+        .get(&format!("/api/v1/titles/tv/{ABSENT}/seasons/1"), &owner)
+        .await;
+    assert_eq!(absent.body["libraryKnown"], true, "{}", absent.text);
+
+    // Sonarr no longer accepts the key.
+    app.patch("/api/v1/settings/sonarr", &owner, json!({ "apiKey": "wrong" }))
+        .await;
+    app.state.library.forget().await;
+    let unread = app.get(&path, &owner).await;
+    assert_eq!(unread.status, StatusCode::OK, "{}", unread.text);
+    assert_eq!(unread.body["libraryKnown"], false, "{}", unread.text);
+}
+
+#[tokio::test]
+async fn confirming_a_proposal_that_names_an_episode_asks_for_that_episode() {
+    let (app, owner) = ready().await;
+    app.state.agent.register(Arc::new(FakeBackend::playing(
+        app.state.tools.clone(),
+        Scenario {
+            steps: vec![Step::EchoMessage],
+        },
+    )));
+    let created = app.post("/api/v1/conversations", &owner, json!({})).await;
+    let talk = created.body["id"].as_str().expect("id").to_owned();
+    let said = app
+        .post(
+            &format!("/api/v1/conversations/{talk}/messages"),
+            &owner,
+            json!({ "text": "Un épisode" }),
+        )
+        .await;
+    assert_eq!(said.status, StatusCode::OK, "{}", said.text);
+    let found = app.get(&format!("/api/v1/conversations/{talk}"), &owner).await;
+    let last = found.body["messages"]
+        .as_array()
+        .and_then(|all| all.last())
+        .and_then(|message| message["id"].as_str())
+        .expect("message")
+        .to_owned();
+    let token = app.state.tools.open_turn(Turn {
+        conversation_id: talk.clone(),
+        profile_id: OWNER_PROFILE_ID.into(),
+        message_id: last,
+        language: Language::Fr,
+        interview: false,
+        people: Vec::new(),
+        events: Box::new(|_| {}),
+    });
+    let tools = app.state.tools.clone();
+    let read = tools
+        .call(&token, GET_SEASON, json!({ "tmdb_id": ABSENT, "season": 2 }))
+        .await
+        .expect("turn");
+    assert!(read.ok, "{}", read.text);
+    let proposed = tools
+        .call(
+            &token,
+            PROPOSE_TITLES,
+            json!({ "proposals": [{ "media_type": "tv", "tmdb_id": ABSENT, "reason": "Celui-là.", "season": 2, "episode": 3 }] }),
+        )
+        .await
+        .expect("turn");
+    assert!(proposed.ok, "{}", proposed.text);
+    app.state.tools.close_turn(&token);
+
+    let found = app.get(&format!("/api/v1/conversations/{talk}"), &owner).await;
+    let id = found.body["messages"]
+        .as_array()
+        .and_then(|all| all.last())
+        .and_then(|message| message["proposals"][0]["id"].as_str())
+        .expect("proposal")
+        .to_owned();
+    // An app one version behind shows "Add" on the card: the episode alone is asked for.
+    let confirmed = app
+        .post(&format!("/api/v1/proposals/{id}/confirm"), &owner, json!({}))
+        .await;
+    assert_eq!(confirmed.status, StatusCode::OK, "{}", confirmed.text);
+    assert_eq!(confirmed.body["proposal"]["status"], "added");
+    let sonarr = &app.fakes.sonarr;
+    assert_eq!(sonarr.episodes_taken(ABSENT), vec![(2, 3)]);
+    assert_eq!(sonarr.seasons_monitored(ABSENT), Vec::<i32>::new());
+}

@@ -143,6 +143,8 @@ pub struct SeriesEpisode {
     pub id: i32,
     #[serde(default)]
     pub episode_number: i32,
+    /// The day it aired, such as `2014-01-03`. Sonarr numbers episodes as TVDB does.
+    pub air_date: Option<String>,
     #[serde(default)]
     pub has_file: bool,
     /// Sonarr takes it when a release comes.
@@ -238,6 +240,12 @@ pub struct CommandBody {
 }
 
 impl Command {
+    /// Sonarr is reading a series it was given, or about to: what it monitors of it is
+    /// only settled once this ends.
+    pub fn is_running_refresh(&self) -> bool {
+        self.name == "RefreshSeries" && matches!(self.status.as_str(), "queued" | "started")
+    }
+
     /// A search for a download that is waiting its turn or running.
     pub fn is_running_search(&self) -> bool {
         self.name.contains("Search") && matches!(self.status.as_str(), "queued" | "started")
@@ -643,6 +651,17 @@ impl ArrClient {
     pub async fn remove_movie(&self, movie_id: i32) -> Result<(), ConnectorError> {
         self.write(Method::DELETE, &format!("/movie/{movie_id}"), None)
             .await?;
+        Ok(())
+    }
+
+    /// Takes a series out of Sonarr, without touching its files.
+    pub async fn remove_series(&self, series_id: i32) -> Result<(), ConnectorError> {
+        self.write(
+            Method::DELETE,
+            &format!("/series/{series_id}?deleteFiles=false"),
+            None,
+        )
+        .await?;
         Ok(())
     }
 

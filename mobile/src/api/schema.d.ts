@@ -2029,6 +2029,11 @@ export interface components {
         Season: {
             episodes: components["schemas"]["Episode"][];
             /**
+             * @description False when Sonarr could not be read: the state of the episodes is not known,
+             *     and they are all given as `absent`.
+             */
+            libraryKnown: boolean;
+            /**
              * @description Sonarr takes the episodes of this season as they come: the whole season was
              *     asked for.
              */

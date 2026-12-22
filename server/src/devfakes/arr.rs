@@ -14,7 +14,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{delete, get, put},
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::{Value, json};
 
 use super::{
@@ -68,6 +68,9 @@ struct Item {
     monitored_seasons: Vec<i32>,
     /// Series: the episodes asked for one by one, as (season, episode).
     taken: Vec<(i32, i32)>,
+    /// Series: how many days after TMDB's each episode aired, as when Sonarr numbers
+    /// the episodes otherwise.
+    air_days_late: i64,
     /// The service is asking the indexers for it.
     searching: bool,
     /// Series: the episode of the first season the search is at.
@@ -154,6 +157,12 @@ impl Item {
                     "seriesId": self.id,
                     "seasonNumber": season,
                     "episodeNumber": episode,
+                    // As the fake TMDB dates them, or some days later when told so.
+                    "airDate": (NaiveDate::from_ymd_opt(self.title.year + season - 1, 1, u32::try_from(episode.clamp(1, 28)).unwrap_or(1))
+                        .unwrap_or_default()
+                        + chrono::Duration::days(self.air_days_late))
+                    .format("%Y-%m-%d")
+                    .to_string(),
                     "hasFile": (season - 1) * each + episode <= self.files(),
                     "monitored": self.monitored_seasons.contains(&season)
                         || self.taken.contains(&(season, episode)),
@@ -253,6 +262,9 @@ struct ArrState {
     posted: Vec<Value>,
     /// Bodies of the commands asked for, as received.
     commands: Vec<Value>,
+    /// Sonarr: every series given from now on numbers its episodes otherwise, each
+    /// one aired this many days after TMDB's.
+    new_series_air_days_late: i64,
     /// Quality profiles, each with the score it gives to the custom formats.
     profiles: Vec<Value>,
     /// Radarr: custom formats, as received.
@@ -307,6 +319,7 @@ impl ArrState {
             },
             monitored_seasons: vec![1],
             taken: Vec::new(),
+            air_days_late: 0,
             searching: false,
             searching_at: 3,
             queued_as: ("downloading".into(), "downloading".into(), "ok".into()),
@@ -348,6 +361,7 @@ impl ArrFake {
             items: Vec::new(),
             posted: Vec::new(),
             commands: Vec::new(),
+            new_series_air_days_late: 0,
             profiles: [
                 (1, "Any"),
                 (2, "SD"),
@@ -526,6 +540,11 @@ impl ArrFake {
         self.state().posted.clone()
     }
 
+    /// Sonarr: from now on a series given numbers its episodes otherwise.
+    pub fn number_new_series_otherwise(&self) {
+        self.state().new_series_air_days_late = 30;
+    }
+
     /// Bodies of the commands asked for so far, oldest first.
     pub fn commands_asked(&self) -> Vec<Value> {
         self.state().commands.clone()
@@ -603,7 +622,10 @@ pub(super) fn router(fake: ArrFake) -> Router {
         MediaType::Tv => router
             .route("/api/v3/series", get(list).post(add))
             .route("/api/v3/series/lookup", get(lookup_series))
-            .route("/api/v3/series/{id}", get(one_series).put(replace_series))
+            .route(
+                "/api/v3/series/{id}",
+                get(one_series).put(replace_series).delete(remove_movie),
+            )
             .route("/api/v3/episode", get(episodes))
             .route("/api/v3/episode/monitor", put(monitor_episodes))
             .route("/api/v3/qualitydefinition", get(definitions))
@@ -1294,6 +1316,10 @@ async fn add(State(fake): State<ArrFake>, headers: HeaderMap, Json(mut body): Js
     // Told not to search, the service downloads nothing by itself.
     let simulated = state.simulate_downloads && body["addOptions"]["searchForMovie"] != false;
     let id = state.insert(title, Stage::Wanted, simulated, &series_type);
+    let late = state.new_series_air_days_late;
+    if let Some(item) = state.items.iter_mut().find(|item| item.id == id) {
+        item.air_days_late = late;
+    }
     // Given with nothing to monitor: no season, no episode, no download.
     if body["addOptions"]["monitor"] == "none"
         && let Some(item) = state.items.iter_mut().find(|item| item.id == id)

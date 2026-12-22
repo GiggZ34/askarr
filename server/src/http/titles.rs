@@ -104,6 +104,9 @@ pub struct Season {
     /// Sonarr takes the episodes of this season as they come: the whole season was
     /// asked for.
     pub monitored: bool,
+    /// False when Sonarr could not be read: the state of the episodes is not known,
+    /// and they are all given as `absent`.
+    pub library_known: bool,
     pub episodes: Vec<Episode>,
 }
 
@@ -131,11 +134,11 @@ pub async fn season(
     }
     let details = state.catalog.details(MediaType::Tv, tmdb_id).await?;
     let episodes = state.catalog.season(tmdb_id, number).await?;
-    let held = state
-        .library
-        .season_held(reference(&details), number)
-        .await
-        .unwrap_or_default();
+    let held = state.library.season_held(reference(&details), number).await;
+    // Nothing held of a series Sonarr does not have is known; nothing read is not.
+    let library_known =
+        held.is_some() || state.library.state(reference(&details)).await.status == LibraryStatus::Absent;
+    let held = held.unwrap_or_default();
     let monitored = state
         .library
         .season_monitored(tmdb_id, details.tvdb_id, number)
@@ -146,6 +149,7 @@ pub async fn season(
         title: details.info.title,
         number,
         monitored,
+        library_known,
         episodes: episodes
             .into_iter()
             .map(|episode| {

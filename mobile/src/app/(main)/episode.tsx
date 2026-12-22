@@ -2,8 +2,8 @@ import { Stack, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
-import { useSeason, useSettings, useTakeEpisodes } from '@/api/hooks';
-import { Button, ButtonRow, Failure, LoadError, Loading, Paragraph, Screen, Section } from '@/components/ui';
+import { useManualRefresh, useSeason, useSettings, useTakeEpisodes } from '@/api/hooks';
+import { Button, ButtonRow, Failure, LoadError, Loading, Notice, Paragraph, Screen, Section } from '@/components/ui';
 import { EpisodeState } from '@/features/titles/episode-state';
 import { canTake, episodeMeta, episodeName } from '@/features/titles/episodes';
 import { canAdd } from '@/features/watchlist/kept';
@@ -22,6 +22,7 @@ export default function EpisodeScreen() {
   const season = useSeason(tmdbId, number);
   const settings = useSettings();
   const take = useTakeEpisodes();
+  const { refreshing, refresh } = useManualRefresh(season.refetch);
 
   if (season.isPending) return <Loading />;
   if (season.isError) return <LoadError error={season.error} onRetry={() => void season.refetch()} />;
@@ -37,12 +38,16 @@ export default function EpisodeScreen() {
     );
   }
 
+  // A server one version behind does not say: it is taken as known.
+  const known = season.data.libraryKnown ?? true;
   const name = episodeName(t, episode);
   const meta = [season.data.title, episodeMeta(t, episode, currentLanguage())].filter((part) => part !== '').join(' · ');
   return (
     <Screen
+      refreshing={refreshing}
+      onRefresh={refresh}
       footer={
-        canAdd(settings.data, 'tv') && canTake(episode) ? (
+        known && canAdd(settings.data, 'tv') && canTake(episode) ? (
           <ButtonRow>
             <Button
               icon="arrowDown"
@@ -72,9 +77,13 @@ export default function EpisodeScreen() {
       <Text style={[styles.overview, { color: episode.overview ? colors.text : colors.muted }]}>
         {episode.overview ?? t('episodes.noOverview')}
       </Text>
-      <Section>
-        <EpisodeState episode={episode} />
-      </Section>
+      {known ? (
+        <Section>
+          <EpisodeState episode={episode} />
+        </Section>
+      ) : (
+        <Notice tone="warning">{t('episodes.unknown')}</Notice>
+      )}
       {take.isError ? <Failure error={take.error} onRetry={() => take.reset()} /> : null}
     </Screen>
   );

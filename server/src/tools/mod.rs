@@ -374,7 +374,8 @@ pub fn definitions() -> Vec<ToolDefinition> {
             name: GET_SEASON,
             description: "The episodes of one season of a series: for each its `episode` number, `name`, \
                 `overview`, `air_date` and where it is in the library (`available`, `downloading`, \
-                `requested`, `absent`, or `upcoming` when it has not aired). Use it to find the episode \
+                `requested`, `absent`, `upcoming` when it has not aired, or `unknown` when the service does \
+                not answer). Use it to find the episode \
                 a person describes: think of the series and the season it may be, then read that season \
                 to check.",
             input_schema: schema::<SeasonKey>(),
@@ -1013,11 +1014,16 @@ impl ToolBox {
             tvdb_id: details.tvdb_id,
             ..reference(&details.info)
         };
-        let held = self
-            .library
-            .season_held(reference, key.season)
-            .await
-            .unwrap_or_default();
+        let held = self.library.season_held(reference, key.season).await;
+        // Nothing held of a series Sonarr does not have is known; nothing read is not.
+        let known = held.is_some()
+            || self
+                .library
+                .states(&[reference])
+                .await
+                .first()
+                .is_some_and(|state| state.status == LibraryStatus::Absent);
+        let held = held.unwrap_or_default();
         // The series may be proposed from here, with one of these episodes.
         self.remember_seen(turn, &[reference]).await?;
 
@@ -1034,7 +1040,7 @@ impl ToolBox {
                     "name": episode.name,
                     "overview": episode.overview.as_deref().map(|text| shorten(text, EPISODE_OVERVIEW_CHARS)),
                     "air_date": episode.air_date,
-                    "library": EpisodeStatus::of(held, aired).as_str(),
+                    "library": if known { EpisodeStatus::of(held, aired).as_str() } else { "unknown" },
                 })
             })
             .collect();
@@ -1404,12 +1410,14 @@ impl ToolBox {
             episodes.push(match (proposed.season, proposed.episode) {
                 (None, None) => None,
                 (Some(season), Some(number)) if proposed.media_type == MediaType::Tv => {
-                    let known = self
-                        .catalog
-                        .season(proposed.tmdb_id, season)
-                        .await
-                        .ok()
-                        .and_then(|episodes| episodes.into_iter().find(|episode| episode.number == number))
+                    let listed = match self.catalog.season(proposed.tmdb_id, season).await {
+                        Ok(episodes) => episodes,
+                        Err(CatalogError::NotFound) => Vec::new(),
+                        Err(error) => return Err(catalog_failure(error)),
+                    };
+                    let known = listed
+                        .into_iter()
+                        .find(|episode| episode.number == number)
                         .ok_or_else(|| {
                             format!(
                                 "{} has no episode {number} in a season {season}. Read the season with \

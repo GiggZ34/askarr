@@ -29,14 +29,18 @@ export default function SeasonScreen() {
 
   const data = season.data;
   // Without Sonarr there is no library: the episodes are read, not asked for.
-  const addable = canAdd(settings.data, 'tv');
+  // A server one version behind does not say: it is taken as known.
+  const known = data.libraryKnown ?? true;
+  const addable = canAdd(settings.data, 'tv') && known;
   const missing = data.episodes.some((episode) => episode.status !== 'available');
   const taking = take.isPending ? take.variables : undefined;
 
   return (
     <Screen refreshing={refreshing} onRefresh={refresh}>
       <Stack.Screen options={{ title: t('episodes.seasonOf', { title: data.title, season: number }) }} />
-      {addable && missing && !data.monitored ? (
+      {known ? null : <Notice tone="warning">{t('episodes.unknown')}</Notice>}
+      {/* Also for a season asked for that holds an episode nothing was asked of. */}
+      {addable && (data.monitored ? data.episodes.some(canTake) : missing) ? (
         <ButtonRow>
           <Button
             title={t('episodes.takeSeason')}
@@ -57,6 +61,7 @@ export default function SeasonScreen() {
               {index > 0 ? <Divider /> : null}
               <EpisodeRow
                 episode={episode}
+                known={known}
                 onOpen={() =>
                   router.push({ pathname: '/episode', params: { tmdbId, season: number, episode: episode.number } })
                 }
@@ -77,11 +82,14 @@ export default function SeasonScreen() {
 
 function EpisodeRow({
   episode,
+  known,
   onOpen,
   onTake,
   taking,
 }: {
   episode: Episode;
+  /** False when Sonarr could not be read: no state is shown. */
+  known: boolean;
   onOpen: () => void;
   /** Absent: the episode is there, on its way, to come, or cannot be asked for now. */
   onTake?: () => void;
@@ -111,7 +119,7 @@ function EpisodeRow({
         >
           <Icon name="arrowDown" color={colors.accentText} size={20} strokeWidth={2.2} />
         </Pressable>
-      ) : episode.status === 'absent' ? null : (
+      ) : !known || episode.status === 'absent' ? null : (
         <EpisodeState episode={episode} />
       )}
     </Pressable>

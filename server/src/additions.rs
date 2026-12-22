@@ -254,6 +254,26 @@ impl AddFlow<'_> {
             self.proposals.settle(proposal_id, proposals::PROPOSED).await?;
             return Err(AdditionError::UnreadableTitle);
         };
+        // A proposal that names one episode asks for that episode, not for the series.
+        if let (Some(season), Some(episode)) = (row.season, row.episode) {
+            return match self
+                .take_episodes(proof, profile_id, title.tmdb_id, season, Some(episode))
+                .await
+            {
+                Ok(entry) => {
+                    self.proposals.settle(proposal_id, proposals::ADDED).await?;
+                    Ok(Added {
+                        service: Service::Sonarr,
+                        service_id: entry.service_id.unwrap_or_default(),
+                    })
+                }
+                // It stays open: the episode can be asked for again.
+                Err(error) => {
+                    self.proposals.settle(proposal_id, proposals::PROPOSED).await?;
+                    Err(error)
+                }
+            };
+        }
         let request = AddRequest {
             title: TitleRef {
                 media_type,
@@ -392,16 +412,18 @@ impl AddFlow<'_> {
         if !details.season_list.iter().any(|known| known.number == season) {
             return Err(AddError::SeasonUnknown.into());
         }
-        if let Some(number) = episode
-            && !self
-                .catalog
-                .season(tmdb_id, season)
-                .await?
-                .iter()
-                .any(|known| known.number == number)
-        {
-            return Err(AddError::EpisodeUnknown.into());
-        }
+        let air_date = match episode {
+            Some(number) => {
+                self.catalog
+                    .season(tmdb_id, season)
+                    .await?
+                    .iter()
+                    .find(|known| known.number == number)
+                    .ok_or(AddError::EpisodeUnknown)?
+                    .air_date
+            }
+            None => None,
+        };
         let request = EpisodeRequest {
             title: TitleRef {
                 media_type: MediaType::Tv,
@@ -411,6 +433,7 @@ impl AddFlow<'_> {
             is_anime: details.info.is_anime,
             season,
             episode,
+            air_date,
         };
         match self.library.take_episodes(proof, request).await {
             Ok(series_id) => {
