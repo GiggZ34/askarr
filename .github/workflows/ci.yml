@@ -126,4 +126,10 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       # Known vulnerabilities of what ships in the app; development tools are left out.
+      # Three advisories are passed over in mobile/package.json (`pnpm.auditConfig`), until
+      # Expo and react-native-svg take the fixed versions, which are ESM-only majors:
+      # - GHSA-rwwr-mcmf-whxp (plist, through Expo): read at build time only, on the
+      #   project's own files.
+      # - GHSA-42h4-gpjh-8xhf and GHSA-67qx-9g9r-35qr (domutils, through react-native-svg):
+      #   reached only by SvgXml and SvgCss, which the app does not use.
       - run: pnpm audit --prod --audit-level high
