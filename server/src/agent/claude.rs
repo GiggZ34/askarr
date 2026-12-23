@@ -117,14 +117,16 @@ fn expected_tools() -> Vec<String> {
 }
 
 /// Whether the model sees Askarr's tools and no other. The search in reviews is there
-/// or not, as the server's option says. In a review interview it must see none at all.
+/// or not, as the server's option says. In a review interview it must not see the one that
+/// proposes titles.
 fn are_askarrs(tools: &[String], interview: bool) -> bool {
-    if interview {
-        return tools.is_empty();
-    }
     let optional = format!("mcp__{}__{}", mcp::SERVER_NAME, tools::SEARCH_REVIEWS);
+    let closed = format!("mcp__{}__{}", mcp::SERVER_NAME, tools::CLOSED_IN_INTERVIEW);
     let always: Vec<&String> = tools.iter().filter(|tool| **tool != optional).collect();
-    always.into_iter().eq(expected_tools().iter())
+    let expected = expected_tools();
+    always
+        .into_iter()
+        .eq(expected.iter().filter(|tool| !interview || **tool != closed))
 }
 
 /// What Askarr reads in the program's output. Everything else is ignored, including the
@@ -647,8 +649,14 @@ mod tests {
     }
 
     #[test]
-    fn a_review_interview_has_no_tools_at_all() {
-        assert!(are_askarrs(&[], true));
+    fn a_review_interview_reads_and_proposes_nothing() {
+        let reading: Vec<String> = expected_tools()
+            .into_iter()
+            .filter(|tool| tool != "mcp__askarr__propose_titles")
+            .collect();
+        assert!(are_askarrs(&reading, true));
+        assert!(!are_askarrs(&reading, false));
+        assert!(!are_askarrs(&[], true));
         assert!(!are_askarrs(&expected_tools(), true));
         assert!(!are_askarrs(&["Bash".to_owned()], true));
         // A conversation to find something to watch needs its tools.

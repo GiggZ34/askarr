@@ -187,7 +187,7 @@ impl FakeBackend {
 }
 
 fn development_steps(language: Language, review: Option<ReviewStep>) -> Vec<Step> {
-    // A review interview: one question, then a review, without any tool.
+    // A review interview: one question, then a review.
     if let Some(step) = review {
         let text = match (step, language) {
             (ReviewStep::Question, Language::Fr) => {

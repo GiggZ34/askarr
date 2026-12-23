@@ -216,7 +216,7 @@ async fn the_agent_is_told_what_each_person_stated() {
         "{told}"
     );
 
-    // A review interview is about one title: no note of tastes there.
+    // A review interview is told the taste the person stated too.
     let interview = app
         .call(
             Method::POST,
@@ -229,7 +229,7 @@ async fn the_agent_is_told_what_each_person_stated() {
     let id = interview.body["id"].as_str().expect("id");
     let question = say(&app, &owner, id, "J'ai bien aimé", &[]).await;
     assert!(
-        !answer(&question).contains("stated of their taste"),
+        answer(&question).contains("stated of their taste"),
         "{}",
         question.text
     );

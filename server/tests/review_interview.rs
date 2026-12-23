@@ -92,7 +92,7 @@ async fn messages(app: &TestApp, token: &str, conversation: &str) -> Vec<Value> 
 }
 
 #[tokio::test]
-async fn an_interview_asks_three_questions_then_writes_the_review() {
+async fn an_interview_asks_five_questions_about_the_title_then_writes_the_review() {
     let (app, token) = ready(vec![Step::EchoMessage]).await;
     let rated = app
         .call(
@@ -105,39 +105,74 @@ async fn an_interview_asks_three_questions_then_writes_the_review() {
     assert_eq!(rated.status, StatusCode::OK, "{}", rated.text);
     let conversation = interview(&app, &token).await;
 
-    for answer in ["I loved it.", "The mood.", "Slow, and better for it."] {
+    for answer in [
+        "I loved it.",
+        "The mood.",
+        "Slow, and better for it.",
+        "Neo, mostly.",
+        "The ending felt rushed.",
+    ] {
         let turn = say(&app, &token, &conversation, answer).await;
         assert_eq!(started(&turn)["reviewDraft"], false);
     }
     let asked = messages(&app, &token, &conversation).await;
-    assert_eq!(asked.len(), 6);
+    assert_eq!(asked.len(), 10);
     let question = asked[1]["text"].as_str().expect("text");
     assert!(
         question.contains("[Review interview about the film \""),
         "{question}"
     );
     assert!(question.contains("The person rated it 8/10."), "{question}");
+    // The title is known: its synopsis and who plays whom travel with every turn.
+    assert!(
+        question.contains("Synopsis: Un programmeur découvre"),
+        "{question}"
+    );
+    assert!(question.contains("Keanu Reeves (Neo)"), "{question}");
     assert!(question.contains("[Ask one question.]"), "{question}");
     assert!(question.ends_with("I loved it."), "{question}");
     assert_eq!(asked[1]["reviewDraft"], false);
 
-    // Three questions were asked: the fourth answer gets the review.
+    // Five questions were asked: the sixth answer gets the review.
     let turn = say(&app, &token, &conversation, "Everyone should see it.").await;
     assert_eq!(started(&turn)["reviewDraft"], true);
     // And what comes after changes the review: no more questions.
     let turn = say(&app, &token, &conversation, "Say that the ending is great.").await;
     assert_eq!(started(&turn)["reviewDraft"], true);
     let all = messages(&app, &token, &conversation).await;
-    assert_eq!(all.len(), 10);
-    assert_eq!(all[7]["reviewDraft"], true);
+    assert_eq!(all.len(), 14);
+    assert_eq!(all[11]["reviewDraft"], true);
     assert!(
-        all[7]["text"]
+        all[11]["text"]
             .as_str()
             .is_some_and(|text| text.contains("[Write the review.]")),
         "{}",
-        all[7]
+        all[11]
     );
-    assert_eq!(all[9]["reviewDraft"], true);
+    assert_eq!(all[13]["reviewDraft"], true);
+}
+
+#[tokio::test]
+async fn what_the_model_says_instead_of_the_review_is_a_message() {
+    let (app, token) = ready(vec![Step::Text("[note] Which actress do you mean?".into())]).await;
+    let conversation = interview(&app, &token).await;
+    let path = format!("/api/v1/conversations/{conversation}/review-draft");
+    let turn = app.call(Method::POST, &path, Some(&token), None).await;
+    assert_eq!(turn.status, StatusCode::OK, "{}", turn.text);
+    // Announced as the review, then again as a message once its first words are read.
+    let announced: Vec<bool> = turn
+        .text
+        .split("\n\n")
+        .filter(|block| block.contains("event: message.started"))
+        .filter_map(|block| block.lines().find_map(|line| line.strip_prefix("data: ")))
+        .map(|data| serde_json::from_str::<Value>(data).expect("event data")["reviewDraft"] == true)
+        .collect();
+    assert_eq!(announced, [true, false], "{}", turn.text);
+    assert!(!turn.text.contains("[note]"), "{}", turn.text);
+    let all = messages(&app, &token, &conversation).await;
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0]["reviewDraft"], false);
+    assert_eq!(all[0]["text"], "Which actress do you mean?");
 }
 
 #[tokio::test]
@@ -191,22 +226,29 @@ async fn the_review_can_be_asked_for_before_the_questions_end() {
 }
 
 #[tokio::test]
-async fn an_interview_has_no_tools_and_is_not_in_the_history() {
+async fn an_interview_reads_but_proposes_nothing_and_is_not_in_the_history() {
     let search = Step::Tool {
         name: tools::SEARCH_TITLES.to_owned(),
         input: json!({ "mode": "search", "query": "matrix" }),
     };
-    let (app, token) = ready(vec![search, Step::Text("And then?".into())]).await;
+    let taste = Step::Tool {
+        name: tools::PROPOSE_TITLES.to_owned(),
+        input: json!({ "titles": [{ "media_type": "movie", "tmdb_id": 603, "reason": "A classic." }] }),
+    };
+    let (app, token) = ready(vec![search, taste, Step::Text("And then?".into())]).await;
     let conversation = interview(&app, &token).await;
     let turn = say(&app, &token, &conversation, "A classic.").await;
     assert_eq!(turn.status, StatusCode::OK, "{}", turn.text);
-    // The tool the provider tried was refused: nothing ran, nothing is recorded.
-    assert!(!turn.text.contains("tool.started"), "{}", turn.text);
+    // Another title can be looked up, for a comparison the person makes. The tool that
+    // proposes titles was refused: it did not run, and it is not recorded.
     let all = messages(&app, &token, &conversation).await;
     assert_eq!(all[1]["text"], "And then?");
-    assert_eq!(app.tool_calls(&all[1]["id"]).await, Vec::<Value>::new());
+    let calls = app.tool_calls(&all[1]["id"]).await;
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert!(calls[0].to_string().contains(tools::SEARCH_TITLES), "{calls:?}");
+    assert!(!turn.text.contains("event: proposals"), "{}", turn.text);
 
-    // An agent program that lists the tools of such a turn finds none.
+    // An agent program that lists the tools of such a turn finds all but that one.
     let turn = app.state.tools.open_turn(Turn {
         conversation_id: conversation.clone(),
         profile_id: askarr::profiles::OWNER_PROFILE_ID.into(),
@@ -234,7 +276,15 @@ async fn an_interview_has_no_tools_and_is_not_in_the_history() {
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = response.into_body().collect().await.expect("body").to_bytes();
     let listed: Value = serde_json::from_slice(&bytes).expect("json");
-    assert_eq!(listed["result"]["tools"], json!([]));
+    let names: Vec<&str> = listed["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert!(names.contains(&tools::GET_TASTE_PROFILE), "{names:?}");
+    assert!(names.contains(&tools::GET_WATCH_HISTORY), "{names:?}");
+    assert!(!names.contains(&tools::PROPOSE_TITLES), "{names:?}");
     app.state.tools.close_turn(&turn);
 
     let history = app.get("/api/v1/conversations", &token).await;

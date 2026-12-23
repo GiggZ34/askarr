@@ -419,7 +419,7 @@ impl OpenRouterBackend {
                 "messages": messages,
                 "stream": true,
             });
-            // A review interview has no tools, and an empty list is refused by some models.
+            // An empty list is refused by some models.
             if !tools.is_empty() {
                 body["tools"] = json!(tools);
             }

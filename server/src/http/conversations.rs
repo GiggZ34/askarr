@@ -251,7 +251,7 @@ pub async fn send_message(
 
 #[utoipa::path(
     post, path = "/api/v1/titles/{mediaType}/{tmdbId}/review-interview", tag = "conversations",
-    description = "Starts a review interview about a title: a conversation in which the agent asks up to three short questions about what the person thought of it, then writes the review, which the person saves with `PUT /titles/{mediaType}/{tmdbId}/fiche`. Messages are sent as in any conversation. It is not listed in the history and is deleted a day after its last message. The body is optional.",
+    description = "Starts a review interview about a title: a conversation in which the agent asks up to five short questions about what the person thought of it, knowing its synopsis and its cast, then writes the review, which the person saves with `PUT /titles/{mediaType}/{tmdbId}/fiche`. Messages are sent as in any conversation. It is not listed in the history and is deleted a day after its last message. The body is optional.",
     params(
         ("mediaType" = String, Path, description = "`movie` or `tv`"),
         ("tmdbId" = i32, Path, description = "TMDB id"),

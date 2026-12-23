@@ -41,6 +41,9 @@ use crate::{
     taste,
 };
 
+/// The tool a review interview is not offered: its screen shows a review, not titles
+/// to add. Every tool that reads is open to it.
+pub const CLOSED_IN_INTERVIEW: &str = PROPOSE_TITLES;
 pub const SEARCH_TITLES: &str = "search_titles";
 pub const GET_TITLE: &str = "get_title";
 pub const GET_SEASON: &str = "get_season";
@@ -104,7 +107,7 @@ pub struct Turn {
     pub message_id: String,
     /// Language of the few words shown by the app.
     pub language: Language,
-    /// A review interview: the model is offered no tool there.
+    /// A review interview: the model is offered every tool but [`CLOSED_IN_INTERVIEW`].
     pub interview: bool,
     /// A conversation for several people: all of them, the one who opened it first,
     /// under the names the model calls them by. Empty for one person. The tools then
@@ -576,6 +579,11 @@ impl ToolBox {
         self.letterboxd.get()
     }
 
+    /// What TMDB knows of the titles.
+    pub fn catalog(&self) -> &Catalog {
+        &self.catalog
+    }
+
     /// The streaming subscriptions of the profiles.
     pub fn streaming(&self) -> &Streaming {
         &self.streaming
@@ -611,11 +619,15 @@ impl ToolBox {
         tools
     }
 
-    /// The tools offered to the turn a token names: none in a review interview, and
+    /// The tools offered to the turn a token names: all but one in a review interview, and
     /// no search in reviews in a conversation for several people.
     pub fn offered(&self, token: &str) -> Vec<ToolDefinition> {
         match self.turns().get(token) {
-            Some(turn) if turn.interview => Vec::new(),
+            Some(turn) if turn.interview => self
+                .declared()
+                .into_iter()
+                .filter(|tool| tool.name != CLOSED_IN_INTERVIEW)
+                .collect(),
             Some(turn) if !turn.people.is_empty() => definitions(),
             _ => self.declared(),
         }
@@ -726,10 +738,10 @@ impl ToolBox {
     /// marked as an error, with a message the model can act on: the turn goes on.
     pub async fn call(&self, token: &str, name: &str, input: Value) -> Result<ToolOutput, UnknownTurn> {
         let turn = self.turns().get(token).cloned().ok_or(UnknownTurn)?;
-        if turn.interview {
+        if turn.interview && name == CLOSED_IN_INTERVIEW {
             return Ok(ToolOutput {
                 ok: false,
-                text: "No tool is available in a review interview.".into(),
+                text: "This tool is not available in a review interview.".into(),
             });
         }
         let call_id = store::new_id();

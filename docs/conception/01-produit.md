@@ -134,7 +134,7 @@ sans fournisseur de modèle.
 - L'agent peut demander une note ou un avis quand cela l'aiderait ; il ne les enregistre
   pas lui-même.
 - **Avis avec l'agent.** Sous le champ de l'avis, « Approfondir avec l'agent » ouvre un
-  court échange. L'agent part de ce qui est déjà écrit, pose trois questions au plus,
+  court échange. L'agent part de ce qui est déjà écrit, pose cinq questions au plus, sur le titre lui-même,
   puis propose un avis rédigé avec les mots de la personne. Elle l'enregistre, le
   modifie, ou demande un changement ; « Passer à l'avis » abrège les questions. Rien
   n'est enregistré sans son appui et la note reste choisie à la main. L'échange n'est
