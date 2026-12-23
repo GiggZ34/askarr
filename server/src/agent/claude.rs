@@ -117,10 +117,16 @@ fn expected_tools() -> Vec<String> {
 }
 
 /// Whether the model sees Askarr's tools and no other. The search in reviews is there
-/// or not, as the server's option says. In a review interview it must see none at all.
+/// or not, as the server's option says. In a review interview it must see only those of
+/// [`tools::INTERVIEW_TOOLS`].
 fn are_askarrs(tools: &[String], interview: bool) -> bool {
     if interview {
-        return tools.is_empty();
+        let mut expected: Vec<String> = tools::INTERVIEW_TOOLS
+            .iter()
+            .map(|name| format!("mcp__{}__{name}", mcp::SERVER_NAME))
+            .collect();
+        expected.sort();
+        return tools == expected;
     }
     let optional = format!("mcp__{}__{}", mcp::SERVER_NAME, tools::SEARCH_REVIEWS);
     let always: Vec<&String> = tools.iter().filter(|tool| **tool != optional).collect();
@@ -647,8 +653,13 @@ mod tests {
     }
 
     #[test]
-    fn a_review_interview_has_no_tools_at_all() {
-        assert!(are_askarrs(&[], true));
+    fn a_review_interview_reads_titles_and_nothing_else() {
+        let reading = [
+            "mcp__askarr__get_title".to_owned(),
+            "mcp__askarr__search_titles".to_owned(),
+        ];
+        assert!(are_askarrs(&reading, true));
+        assert!(!are_askarrs(&[], true));
         assert!(!are_askarrs(&expected_tools(), true));
         assert!(!are_askarrs(&["Bash".to_owned()], true));
         // A conversation to find something to watch needs its tools.

@@ -226,22 +226,29 @@ async fn the_review_can_be_asked_for_before_the_questions_end() {
 }
 
 #[tokio::test]
-async fn an_interview_has_no_tools_and_is_not_in_the_history() {
+async fn an_interview_reads_titles_only_and_is_not_in_the_history() {
     let search = Step::Tool {
         name: tools::SEARCH_TITLES.to_owned(),
         input: json!({ "mode": "search", "query": "matrix" }),
     };
-    let (app, token) = ready(vec![search, Step::Text("And then?".into())]).await;
+    let taste = Step::Tool {
+        name: tools::GET_TASTE_PROFILE.to_owned(),
+        input: json!({}),
+    };
+    let (app, token) = ready(vec![search, taste, Step::Text("And then?".into())]).await;
     let conversation = interview(&app, &token).await;
     let turn = say(&app, &token, &conversation, "A classic.").await;
     assert_eq!(turn.status, StatusCode::OK, "{}", turn.text);
-    // The tool the provider tried was refused: nothing ran, nothing is recorded.
-    assert!(!turn.text.contains("tool.started"), "{}", turn.text);
+    // Another title can be looked up, for a comparison the person makes. The tool about
+    // their taste was refused: it did not run, and it is not recorded.
     let all = messages(&app, &token, &conversation).await;
     assert_eq!(all[1]["text"], "And then?");
-    assert_eq!(app.tool_calls(&all[1]["id"]).await, Vec::<Value>::new());
+    let calls = app.tool_calls(&all[1]["id"]).await;
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert!(calls[0].to_string().contains(tools::SEARCH_TITLES), "{calls:?}");
+    assert!(!turn.text.contains(tools::GET_TASTE_PROFILE), "{}", turn.text);
 
-    // An agent program that lists the tools of such a turn finds none.
+    // An agent program that lists the tools of such a turn finds those two.
     let turn = app.state.tools.open_turn(Turn {
         conversation_id: conversation.clone(),
         profile_id: askarr::profiles::OWNER_PROFILE_ID.into(),
@@ -269,7 +276,13 @@ async fn an_interview_has_no_tools_and_is_not_in_the_history() {
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = response.into_body().collect().await.expect("body").to_bytes();
     let listed: Value = serde_json::from_slice(&bytes).expect("json");
-    assert_eq!(listed["result"]["tools"], json!([]));
+    let names: Vec<&str> = listed["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert_eq!(names, tools::INTERVIEW_TOOLS);
     app.state.tools.close_turn(&turn);
 
     let history = app.get("/api/v1/conversations", &token).await;

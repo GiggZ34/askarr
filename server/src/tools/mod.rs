@@ -41,6 +41,9 @@ use crate::{
     taste,
 };
 
+/// The tools of a review interview: reading TMDB, for the titles the person compares
+/// theirs to. Nothing about their library or their taste, and nothing to propose.
+pub const INTERVIEW_TOOLS: [&str; 2] = [SEARCH_TITLES, GET_TITLE];
 pub const SEARCH_TITLES: &str = "search_titles";
 pub const GET_TITLE: &str = "get_title";
 pub const GET_SEASON: &str = "get_season";
@@ -104,7 +107,7 @@ pub struct Turn {
     pub message_id: String,
     /// Language of the few words shown by the app.
     pub language: Language,
-    /// A review interview: the model is offered no tool there.
+    /// A review interview: the model is offered [`INTERVIEW_TOOLS`] only.
     pub interview: bool,
     /// A conversation for several people: all of them, the one who opened it first,
     /// under the names the model calls them by. Empty for one person. The tools then
@@ -616,11 +619,14 @@ impl ToolBox {
         tools
     }
 
-    /// The tools offered to the turn a token names: none in a review interview, and
+    /// The tools offered to the turn a token names: two in a review interview, and
     /// no search in reviews in a conversation for several people.
     pub fn offered(&self, token: &str) -> Vec<ToolDefinition> {
         match self.turns().get(token) {
-            Some(turn) if turn.interview => Vec::new(),
+            Some(turn) if turn.interview => definitions()
+                .into_iter()
+                .filter(|tool| INTERVIEW_TOOLS.contains(&tool.name))
+                .collect(),
             Some(turn) if !turn.people.is_empty() => definitions(),
             _ => self.declared(),
         }
@@ -731,10 +737,10 @@ impl ToolBox {
     /// marked as an error, with a message the model can act on: the turn goes on.
     pub async fn call(&self, token: &str, name: &str, input: Value) -> Result<ToolOutput, UnknownTurn> {
         let turn = self.turns().get(token).cloned().ok_or(UnknownTurn)?;
-        if turn.interview {
+        if turn.interview && !INTERVIEW_TOOLS.contains(&name) {
             return Ok(ToolOutput {
                 ok: false,
-                text: "No tool is available in a review interview.".into(),
+                text: "This tool is not available in a review interview.".into(),
             });
         }
         let call_id = store::new_id();

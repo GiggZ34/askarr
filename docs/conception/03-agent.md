@@ -423,6 +423,9 @@ Un avis plus riche aide l'agent à mieux proposer. L'entretien d'avis aide la pe
   synopsis, sa réalisation, ses rôles et ses thèmes, lus sur TMDB, pour que les
   questions portent sur ce titre-là et creusent ce qui a plu et déplu. La personne
   peut demander l'avis plus tôt. Après un avis, tout message le fait réécrire.
+- **Outils.** Deux seulement, en lecture sur TMDB : `search_titles` et `get_title`,
+  pour retrouver un autre titre auquel la personne compare le sien. Rien sur sa
+  bibliothèque ni ses goûts, et aucune proposition.
 - **Autre chose que l'avis.** Quand il ne peut pas rédiger ce qui est demandé, le
   modèle commence sa réponse par `[note]`. Le serveur retire cette marque et présente
   la réponse comme un message, jamais comme un avis à enregistrer.
@@ -430,12 +433,13 @@ Un avis plus riche aide l'agent à mieux proposer. L'entretien d'avis aide la pe
   au modèle, à chaque tour, « pose une question » ou « rédige l'avis ». L'application
   sait ainsi sans ambiguïté si une réponse est une question ou l'avis.
 - **Consignes.** Un second texte fixe, `REVIEW_PROMPT`, en anglais. Des notes entre
-  crochets voyagent avec chaque message : le titre, son type, son année, ses genres, la
-  note donnée par la personne, et ce qu'il faut faire à ce tour. L'avis est écrit à la
+  crochets voyagent avec chaque message : le titre, son type, son année, ses genres, sa
+  fiche TMDB, la note donnée par la personne, et ce qu'il faut faire à ce tour. L'avis est écrit à la
   première personne, avec ce que la personne a dit et rien d'autre, en deux à cinq
   phrases, sans note. **[Proposé]** : à régler sur un vrai modèle.
-- **Aucun outil.** La liste des outils est vide pour un tel tour et tout appel est
-  refusé : le modèle ne cherche rien et ne propose rien.
+- **Les autres outils sont fermés.** Ils ne sont pas dans la liste d'un tel tour et
+  leur appel est refusé : le modèle ne lit ni la bibliothèque ni les goûts, et ne
+  propose rien.
 - **Rien n'est enregistré par le modèle.** L'avis rédigé est un texte montré à la
   personne. Elle l'enregistre dans sa fiche, le modifie d'abord, ou le laisse.
 - **Fournisseur.** Les mêmes règles que pour une discussion : un membre n'utilise qu'un
