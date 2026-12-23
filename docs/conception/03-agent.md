@@ -423,9 +423,11 @@ Un avis plus riche aide l'agent à mieux proposer. L'entretien d'avis aide la pe
   synopsis, sa réalisation, ses rôles et ses thèmes, lus sur TMDB, pour que les
   questions portent sur ce titre-là et creusent ce qui a plu et déplu. La personne
   peut demander l'avis plus tôt. Après un avis, tout message le fait réécrire.
-- **Outils.** Deux seulement, en lecture sur TMDB : `search_titles` et `get_title`,
-  pour retrouver un autre titre auquel la personne compare le sien. Rien sur sa
-  bibliothèque ni ses goûts, et aucune proposition.
+- **Outils.** Tous ceux qui lisent : les titres et les épisodes sur TMDB, la
+  bibliothèque, le profil de goûts, l'historique, les avis déjà écrits. Le modèle s'en
+  sert pour un autre titre auquel la personne compare le sien et pour situer cet avis
+  parmi les autres. Ce que la personne a déclaré de ses goûts voyage aussi avec
+  chaque message. But : un avis court et précis, qui améliore les propositions.
 - **Autre chose que l'avis.** Quand il ne peut pas rédiger ce qui est demandé, le
   modèle commence sa réponse par `[note]`. Le serveur retire cette marque et présente
   la réponse comme un message, jamais comme un avis à enregistrer.
@@ -437,9 +439,8 @@ Un avis plus riche aide l'agent à mieux proposer. L'entretien d'avis aide la pe
   fiche TMDB, la note donnée par la personne, et ce qu'il faut faire à ce tour. L'avis est écrit à la
   première personne, avec ce que la personne a dit et rien d'autre, en deux à cinq
   phrases, sans note. **[Proposé]** : à régler sur un vrai modèle.
-- **Les autres outils sont fermés.** Ils ne sont pas dans la liste d'un tel tour et
-  leur appel est refusé : le modèle ne lit ni la bibliothèque ni les goûts, et ne
-  propose rien.
+- **Aucune proposition.** `propose_titles` n'est pas dans la liste d'un tel tour et
+  son appel est refusé : l'écran montre un avis, pas des titres à ajouter.
 - **Rien n'est enregistré par le modèle.** L'avis rédigé est un texte montré à la
   personne. Elle l'enregistre dans sa fiche, le modifie d'abord, ou le laisse.
 - **Fournisseur.** Les mêmes règles que pour une discussion : un membre n'utilise qu'un

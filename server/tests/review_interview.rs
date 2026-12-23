@@ -226,29 +226,29 @@ async fn the_review_can_be_asked_for_before_the_questions_end() {
 }
 
 #[tokio::test]
-async fn an_interview_reads_titles_only_and_is_not_in_the_history() {
+async fn an_interview_reads_but_proposes_nothing_and_is_not_in_the_history() {
     let search = Step::Tool {
         name: tools::SEARCH_TITLES.to_owned(),
         input: json!({ "mode": "search", "query": "matrix" }),
     };
     let taste = Step::Tool {
-        name: tools::GET_TASTE_PROFILE.to_owned(),
-        input: json!({}),
+        name: tools::PROPOSE_TITLES.to_owned(),
+        input: json!({ "titles": [{ "media_type": "movie", "tmdb_id": 603, "reason": "A classic." }] }),
     };
     let (app, token) = ready(vec![search, taste, Step::Text("And then?".into())]).await;
     let conversation = interview(&app, &token).await;
     let turn = say(&app, &token, &conversation, "A classic.").await;
     assert_eq!(turn.status, StatusCode::OK, "{}", turn.text);
-    // Another title can be looked up, for a comparison the person makes. The tool about
-    // their taste was refused: it did not run, and it is not recorded.
+    // Another title can be looked up, for a comparison the person makes. The tool that
+    // proposes titles was refused: it did not run, and it is not recorded.
     let all = messages(&app, &token, &conversation).await;
     assert_eq!(all[1]["text"], "And then?");
     let calls = app.tool_calls(&all[1]["id"]).await;
     assert_eq!(calls.len(), 1, "{calls:?}");
     assert!(calls[0].to_string().contains(tools::SEARCH_TITLES), "{calls:?}");
-    assert!(!turn.text.contains(tools::GET_TASTE_PROFILE), "{}", turn.text);
+    assert!(!turn.text.contains("event: proposals"), "{}", turn.text);
 
-    // An agent program that lists the tools of such a turn finds those two.
+    // An agent program that lists the tools of such a turn finds all but that one.
     let turn = app.state.tools.open_turn(Turn {
         conversation_id: conversation.clone(),
         profile_id: askarr::profiles::OWNER_PROFILE_ID.into(),
@@ -282,7 +282,9 @@ async fn an_interview_reads_titles_only_and_is_not_in_the_history() {
         .iter()
         .filter_map(|tool| tool["name"].as_str())
         .collect();
-    assert_eq!(names, tools::INTERVIEW_TOOLS);
+    assert!(names.contains(&tools::GET_TASTE_PROFILE), "{names:?}");
+    assert!(names.contains(&tools::GET_WATCH_HISTORY), "{names:?}");
+    assert!(!names.contains(&tools::PROPOSE_TITLES), "{names:?}");
     app.state.tools.close_turn(&turn);
 
     let history = app.get("/api/v1/conversations", &token).await;
