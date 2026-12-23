@@ -4,9 +4,11 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { useManualRefresh, useSeason, useSettings, useTakeEpisodes } from '@/api/hooks';
 import { Button, ButtonRow, Failure, LoadError, Loading, Notice, Paragraph, Screen, Section } from '@/components/ui';
+import { OnPlatformLine, useMyPlatform } from '@/features/streaming/on-platform';
 import { EpisodeState } from '@/features/titles/episode-state';
 import { canTake, episodeMeta, episodeName } from '@/features/titles/episodes';
 import { canAdd } from '@/features/watchlist/kept';
+import { WatchButton } from '@/features/watchlist/watch-button';
 import { currentLanguage } from '@/i18n';
 import { fonts, radius, useColors } from '@/theme';
 
@@ -22,6 +24,8 @@ export default function EpisodeScreen() {
   const season = useSeason(tmdbId, number);
   const settings = useSettings();
   const take = useTakeEpisodes();
+  // On one of the person's subscriptions there is nothing to download: watching comes first.
+  const platform = useMyPlatform('tv', tmdbId);
   const { refreshing, refresh } = useManualRefresh(season.refetch);
 
   if (season.isPending) return <Loading />;
@@ -40,6 +44,7 @@ export default function EpisodeScreen() {
 
   // A server one version behind does not say: it is taken as known.
   const known = season.data.libraryKnown ?? true;
+  const takeable = known && canAdd(settings.data, 'tv') && canTake(episode);
   const name = episodeName(t, episode);
   const meta = [season.data.title, episodeMeta(t, episode, currentLanguage())].filter((part) => part !== '').join(' · ');
   return (
@@ -47,15 +52,21 @@ export default function EpisodeScreen() {
       refreshing={refreshing}
       onRefresh={refresh}
       footer={
-        known && canAdd(settings.data, 'tv') && canTake(episode) ? (
-          <ButtonRow>
-            <Button
-              icon="arrowDown"
-              title={t('episodes.takeEpisode')}
-              loading={take.isPending}
-              onPress={() => take.mutate({ tmdbId, season: number, episode: wanted })}
-            />
-          </ButtonRow>
+        platform || takeable ? (
+          <>
+            {platform ? <WatchButton mediaType="tv" tmdbId={tmdbId} title={season.data.title} /> : null}
+            {takeable ? (
+              <ButtonRow>
+                <Button
+                  icon="arrowDown"
+                  title={t('episodes.takeEpisode')}
+                  variant={platform ? 'secondary' : 'primary'}
+                  loading={take.isPending}
+                  onPress={() => take.mutate({ tmdbId, season: number, episode: wanted })}
+                />
+              </ButtonRow>
+            ) : null}
+          </>
         ) : undefined
       }
     >
@@ -73,6 +84,7 @@ export default function EpisodeScreen() {
           {name}
         </Text>
         <Text style={[styles.meta, { color: colors.muted }]}>{meta}</Text>
+        {platform ? <OnPlatformLine on={platform.on} home={platform.home} /> : null}
       </View>
       <Text style={[styles.overview, { color: episode.overview ? colors.text : colors.muted }]}>
         {episode.overview ?? t('episodes.noOverview')}

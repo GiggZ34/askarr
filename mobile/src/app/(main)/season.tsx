@@ -6,9 +6,11 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { useManualRefresh, useSeason, useSettings, useTakeEpisodes } from '@/api/hooks';
 import { Icon } from '@/components/icons';
 import { Button, ButtonRow, Divider, Failure, LoadError, Loading, Notice, Paragraph, Screen, Section } from '@/components/ui';
+import { OnPlatformLine, useMyPlatform } from '@/features/streaming/on-platform';
 import { EpisodeState } from '@/features/titles/episode-state';
 import { type Episode, canTake, episodeMeta, episodeName } from '@/features/titles/episodes';
 import { canAdd } from '@/features/watchlist/kept';
+import { WatchButton } from '@/features/watchlist/watch-button';
 import { currentLanguage } from '@/i18n';
 import { fonts, spacing, useColors } from '@/theme';
 
@@ -22,6 +24,8 @@ export default function SeasonScreen() {
   const season = useSeason(tmdbId, number);
   const settings = useSettings();
   const take = useTakeEpisodes();
+  // On one of the person's subscriptions there is nothing to download: watching comes first.
+  const platform = useMyPlatform('tv', tmdbId);
   const { refreshing, refresh } = useManualRefresh(season.refetch);
 
   if (season.isPending) return <Loading />;
@@ -38,12 +42,19 @@ export default function SeasonScreen() {
   return (
     <Screen refreshing={refreshing} onRefresh={refresh}>
       <Stack.Screen options={{ title: t('episodes.seasonOf', { title: data.title, season: number }) }} />
+      {platform ? (
+        <View style={styles.onPlatform}>
+          <OnPlatformLine on={platform.on} home={platform.home} />
+          <WatchButton mediaType="tv" tmdbId={tmdbId} title={data.title} />
+        </View>
+      ) : null}
       {known ? null : <Notice tone="warning">{t('episodes.unknown')}</Notice>}
       {/* Also for a season asked for that holds an episode nothing was asked of. */}
       {addable && (data.monitored ? data.episodes.some(canTake) : missing) ? (
         <ButtonRow>
           <Button
             title={t('episodes.takeSeason')}
+            variant={platform ? 'secondary' : 'primary'}
             loading={taking !== undefined && taking.episode == null}
             disabled={taking !== undefined}
             onPress={() => take.mutate({ tmdbId, season: number })}
@@ -127,6 +138,7 @@ function EpisodeRow({
 }
 
 const styles = StyleSheet.create({
+  onPlatform: { gap: spacing.m },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.m, minHeight: 62, paddingVertical: 6 },
   number: { width: 24, fontFamily: fonts.mono, fontSize: 14 },
   text: { flex: 1, gap: 2 },
