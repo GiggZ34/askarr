@@ -294,9 +294,12 @@ Un entretien d'avis est une discussion de `kind: "review"`, attachée à un titr
 messages s'y envoient comme ailleurs. Le serveur décide de ce que fait chaque tour, et
 `message.started` le dit avec `reviewDraft` :
 
-- `false` : la réponse est une question. Trois au plus.
-- `true` : la réponse est l'avis rédigé. C'est le cas après trois questions, après
+- `false` : la réponse est une question. Cinq au plus.
+- `true` : la réponse est l'avis rédigé. C'est le cas après cinq questions, après
   `POST …/review-draft`, puis pour tout message suivant, qui fait réécrire l'avis.
+  Quand le modèle a autre chose à dire que l'avis (il lui manque un fait, le message
+  ne porte pas sur l'avis), `message.started` est envoyé une seconde fois avec
+  `reviewDraft` à `false` avant le texte : la réponse est alors un message.
 
 Chaque message de `GET /conversations/{id}` porte aussi `reviewDraft`. L'avis ne
 s'enregistre que par `PUT /titles/{mediaType}/{tmdbId}/fiche`, sur appui de la

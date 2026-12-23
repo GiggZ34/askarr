@@ -418,9 +418,14 @@ Un avis plus riche aide l'agent à mieux proposer. L'entretien d'avis aide la pe
 à dire ce qu'elle a pensé d'un titre qu'elle a vu.
 
 - **Déroulé.** L'application ouvre l'entretien sur un titre et envoie ce que la
-  personne a déjà écrit ou dicté. L'agent pose une question courte à la fois, trois au
-  plus, puis rédige l'avis. La personne peut le demander plus tôt. Après un avis, tout
-  message le fait réécrire.
+  personne a déjà écrit ou dicté. L'agent pose une question courte à la fois, cinq au
+  plus, puis rédige l'avis. Il connaît le titre : le serveur joint à chaque tour son
+  synopsis, sa réalisation, ses rôles et ses thèmes, lus sur TMDB, pour que les
+  questions portent sur ce titre-là et creusent ce qui a plu et déplu. La personne
+  peut demander l'avis plus tôt. Après un avis, tout message le fait réécrire.
+- **Autre chose que l'avis.** Quand il ne peut pas rédiger ce qui est demandé, le
+  modèle commence sa réponse par `[note]`. Le serveur retire cette marque et présente
+  la réponse comme un message, jamais comme un avis à enregistrer.
 - **Qui décide.** Le serveur, pas le modèle : il compte les questions déjà posées et dit
   au modèle, à chaque tour, « pose une question » ou « rédige l'avis ». L'application
   sait ainsi sans ambiguïté si une réponse est une question ou l'avis.

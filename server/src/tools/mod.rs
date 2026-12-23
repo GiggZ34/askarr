@@ -576,6 +576,11 @@ impl ToolBox {
         self.letterboxd.get()
     }
 
+    /// What TMDB knows of the titles.
+    pub fn catalog(&self) -> &Catalog {
+        &self.catalog
+    }
+
     /// The streaming subscriptions of the profiles.
     pub fn streaming(&self) -> &Streaming {
         &self.streaming

@@ -6,7 +6,7 @@ import { streamTurn } from '@/api/turn-stream';
 import { APP_VERSION, usePairedSession, useSession } from '@/session/session';
 
 /** Questions the agent asks before it writes the review unasked. */
-export const MAX_QUESTIONS = 3;
+export const MAX_QUESTIONS = 5;
 
 /** What the person said, or a question of the agent. */
 export type Exchange = { key: string; from: 'person' | 'agent'; text: string };

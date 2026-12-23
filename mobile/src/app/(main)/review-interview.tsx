@@ -29,7 +29,7 @@ const MAX_REVIEW_CHARS = 5000;
 
 /**
  * The review of a title, written with the agent: the person says what they thought, the
- * agent asks up to three questions, then proposes a review to save, edit or adjust.
+ * agent asks up to five questions, then proposes a review to save, edit or adjust.
  */
 export default function ReviewInterviewScreen() {
   const { t } = useTranslation();
