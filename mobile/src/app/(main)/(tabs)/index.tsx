@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,6 +10,7 @@ import { Button, ButtonRow, Failure, Notice } from '@/components/ui';
 import { type BlockShared, LiveBlock, MessageBlock, Refusal } from '@/features/discussion/blocks';
 import { Composer } from '@/features/discussion/composer';
 import { useCurrentConversation } from '@/features/discussion/current';
+import { useStaysAtEnd } from '@/lib/stays-at-end';
 import { DiscussionHeader, Participants } from '@/features/discussion/header';
 import { AcceptToWrite, InvitationBanner, InvitationCard, InvitationLine } from '@/features/discussion/invitation-views';
 import { type InvitationNote, inOrder, invitationNotes, myPendingInvitation } from '@/features/discussion/invitations';
@@ -60,6 +61,12 @@ export default function DiscussionScreen() {
   const household = usePeople();
   const [picking, setPicking] = useState(false);
   const list = useRef<FlatList<Item>>(null);
+  // The scroll view's own end, from its real height: the list's is worked out from the
+  // heights it guesses for its rows, and stops short when a message holds several cards.
+  const end = useStaysAtEnd(() => list.current?.getScrollResponder()?.scrollToEnd({ animated: false }));
+  // Another conversation opens on its last message, wherever the previous one was left.
+  const { follow } = end;
+  useEffect(follow, [id, follow]);
 
   const kept = (conversation.data?.messages ?? []).filter((message) => !live?.ids.includes(message.id));
   const last = kept[kept.length - 1];
@@ -101,6 +108,7 @@ export default function DiscussionScreen() {
     if (message === '' || answering) return;
     setText('');
     Keyboard.dismiss();
+    follow();
     // Only the person who opened the conversation invites.
     const mentions = invited ? [] : mentioned(message, others);
     // A message the server refused goes back in the field, to be sent again.
@@ -180,7 +188,7 @@ export default function DiscussionScreen() {
           contentContainerStyle={styles.messages}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}
+          {...end.handlers}
         />
       )}
 

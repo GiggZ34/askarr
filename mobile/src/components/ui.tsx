@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { type ComponentRef, type ReactNode, type RefObject, useEffect, useRef } from 'react';
+import { type ComponentRef, type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
@@ -62,35 +62,45 @@ export function Screen({
   const scroll = useRef<Page>(null);
   const offset = useRef(0);
   useFocusedFieldInView(scroll, offset);
+  const page = useRef<ComponentRef<typeof View>>(null);
+  const keyboard = useKeyboardOver(page);
   return (
     <AboveKeyboard style={{ backgroundColor: colors.background }}>
-      <ScrollView
-        ref={scroll}
-        style={styles.flex}
-        onScroll={(event) => {
-          offset.current = event.nativeEvent.contentOffset.y;
-        }}
-        scrollEventThrottle={32}
-        contentContainerStyle={[
-          styles.screen,
-          inset && { paddingTop: insets.top + spacing.xl },
-          // Android draws the page under its navigation bar: the end of the page clears it.
-          Platform.OS === 'android' && { paddingBottom: SCREEN_END + insets.bottom },
-        ]}
-        // With `inset` the top margin is set here; letting iOS add its own would double it.
-        contentInsetAdjustmentBehavior={inset ? 'never' : 'automatic'}
-        // iOS: the end of the page can be scrolled above the keyboard.
-        automaticallyAdjustKeyboardInsets
-        keyboardShouldPersistTaps="handled"
-        refreshControl={
-          onRefresh ? (
-            <RefreshControl refreshing={refreshing ?? false} onRefresh={onRefresh} tintColor={colors.muted} />
-          ) : undefined
-        }
-      >
-        {children}
-      </ScrollView>
-      {footer ? <View style={[styles.footerBar, { paddingBottom: insets.bottom + spacing.l }]}>{footer}</View> : null}
+      <View ref={page} style={styles.flex} collapsable={false}>
+        <ScrollView
+          ref={scroll}
+          style={styles.flex}
+          onScroll={(event) => {
+            offset.current = event.nativeEvent.contentOffset.y;
+          }}
+          scrollEventThrottle={32}
+          contentContainerStyle={[
+            styles.screen,
+            inset && { paddingTop: insets.top + spacing.xl },
+            // Android draws the page under its navigation bar: the end of the page clears it.
+            Platform.OS === 'android' && { paddingBottom: SCREEN_END + insets.bottom },
+          ]}
+          // With `inset` the top margin is set here; letting iOS add its own would double it.
+          contentInsetAdjustmentBehavior={inset ? 'never' : 'automatic'}
+          // iOS: the end of the page can be scrolled above the keyboard.
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            onRefresh ? (
+              <RefreshControl refreshing={refreshing ?? false} onRefresh={onRefresh} tintColor={colors.muted} />
+            ) : undefined
+          }
+        >
+          {children}
+        </ScrollView>
+        {footer ? (
+          <View
+            style={[styles.footerBar, { paddingBottom: keyboard > 0 ? keyboard + spacing.m : insets.bottom + spacing.l }]}
+          >
+            {footer}
+          </View>
+        ) : null}
+      </View>
     </AboveKeyboard>
   );
 }
@@ -128,6 +138,33 @@ function useFocusedFieldInView(scroll: RefObject<Page | null>, offset: RefObject
       clearTimeout(timer);
     };
   }, [scroll, offset]);
+}
+
+/**
+ * iOS: how far the keyboard rises over the bottom of `page`, 0 while it is closed. A
+ * scroll view makes room for the keyboard itself; what sits under it, such as the button
+ * of a page, would stay hidden. Android: the page already ends above the keyboard.
+ */
+function useKeyboardOver(page: RefObject<ComponentRef<typeof View> | null>): number {
+  const [over, setOver] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return undefined;
+    const shown = Keyboard.addListener('keyboardWillShow', (event) => {
+      page.current?.measureInWindow((_x, top, _width, height) => {
+        Keyboard.scheduleLayoutAnimation(event);
+        setOver(Math.max(0, top + height - event.endCoordinates.screenY));
+      });
+    });
+    const hidden = Keyboard.addListener('keyboardWillHide', (event) => {
+      Keyboard.scheduleLayoutAnimation(event);
+      setOver(0);
+    });
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, [page]);
+  return over;
 }
 
 /**

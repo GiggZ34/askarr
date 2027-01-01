@@ -3,6 +3,7 @@ import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Pressable,
   ScrollView,
@@ -18,6 +19,7 @@ import { useRefreshServerStatus, useSaveFiche } from '@/api/hooks';
 import { Icon } from '@/components/icons';
 import { Button, ButtonRow, Failure, Notice } from '@/components/ui';
 import { Composer } from '@/features/discussion/composer';
+import { useStaysAtEnd } from '@/lib/stays-at-end';
 import { AssistantText, UserBubble } from '@/features/discussion/messages';
 import { takeOpening } from '@/features/fiches/interview-opening';
 import { MAX_QUESTIONS, useReviewInterview } from '@/features/fiches/use-review-interview';
@@ -68,6 +70,17 @@ export default function ReviewInterviewScreen() {
     setEdited(null);
   }
   const page = useRef<ComponentRef<typeof ScrollView>>(null);
+  const end = useStaysAtEnd(() => page.current?.scrollToEnd({ animated: false }));
+  // The keyboard covers the bottom edge of the screen: its margin is not kept above it.
+  const [keyboardUp, setKeyboardUp] = useState(false);
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardWillShow', () => setKeyboardUp(true));
+    const hidden = Keyboard.addListener('keyboardWillHide', () => setKeyboardUp(false));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
 
   // What the review field already held opens the exchange.
   const opened = useRef(false);
@@ -85,6 +98,7 @@ export default function ReviewInterviewScreen() {
     const text = message.trim();
     if (text === '' || answering) return;
     setMessage('');
+    end.follow();
     // Refused before any answer: the message goes back to the field.
     if (!(await interview.say(text))) setMessage(text);
   };
@@ -131,7 +145,7 @@ export default function ReviewInterviewScreen() {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        onContentSizeChange={() => page.current?.scrollToEnd({ animated: true })}
+        {...end.handlers}
       >
         <View style={[styles.about, { borderBottomColor: colors.divider }]}>
           <Text numberOfLines={2} style={[styles.name, { color: colors.text }]}>
@@ -230,7 +244,7 @@ export default function ReviewInterviewScreen() {
         ) : null}
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.m }]}>
+      <View style={[styles.footer, { paddingBottom: (keyboardUp ? 0 : insets.bottom) + spacing.m }]}>
         {failure ? (
           <Notice tone="error">{noProvider ? t('discussion.noProvider') : errorText(t, failure)}</Notice>
         ) : null}
