@@ -8,9 +8,9 @@ import type { Schemas } from './client';
 export type Service = 'tmdb' | 'radarr' | 'sonarr' | 'jellyfin';
 export type ArrService = 'radarr' | 'sonarr';
 /** A service the server works without: it is offered in the settings, never by the assistant. */
-export type OptionalService = 'prowlarr' | 'qbittorrent';
+export type OptionalService = 'prowlarr' | 'qbittorrent' | 'dispatcharr';
 export type AnyService = Service | OptionalService;
-export const OPTIONAL_SERVICES: readonly OptionalService[] = ['prowlarr', 'qbittorrent'];
+export const OPTIONAL_SERVICES: readonly OptionalService[] = ['prowlarr', 'qbittorrent', 'dispatcharr'];
 export type SettingsSection =
   | 'general'
   | 'tmdb'
@@ -19,6 +19,7 @@ export type SettingsSection =
   | 'jellyfin'
   | 'prowlarr'
   | 'qbittorrent'
+  | 'dispatcharr'
   | 'agent'
   | 'claude'
   | 'openai'

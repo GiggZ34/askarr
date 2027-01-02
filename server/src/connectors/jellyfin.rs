@@ -10,6 +10,9 @@ use super::{ConnectorError, Service, check_status, join, read_json, send_read, s
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct PublicInfo {
+    /// The id of the server, which its pages carry in their address.
+    #[serde(default)]
+    pub id: String,
     pub version: String,
     #[serde(default)]
     pub product_name: String,
@@ -232,6 +235,15 @@ impl JellyfinClient {
                 ("Filters", "IsPlayed"),
                 ("Fields", "ProviderIds"),
             ],
+        )
+        .await
+    }
+
+    /// Every film, watched or not.
+    pub async fn movies(&self, user_id: &str) -> Result<Vec<LibraryItem>, ConnectorError> {
+        self.items(
+            user_id,
+            &[("IncludeItemTypes", "Movie"), ("Fields", "ProviderIds")],
         )
         .await
     }

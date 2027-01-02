@@ -5,7 +5,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import type { Schemas } from '@/api/client';
 import { useSettings } from '@/api/hooks';
 import { Icon, Star } from '@/components/icons';
-import { OnPlatformLine, useMyPlatform } from '@/features/streaming/on-platform';
+import { OnPlatformLine, VodLine, useMyPlatform, useVod } from '@/features/streaming/on-platform';
 import { LibraryBadge } from '@/features/titles/library-state';
 import { titleMeta } from '@/features/titles/media';
 import { Poster } from '@/features/titles/poster';
@@ -14,6 +14,7 @@ import { canAdd } from '@/features/watchlist/kept';
 import { WatchButton } from '@/features/watchlist/watch-button';
 import { currentLanguage } from '@/i18n';
 import { formatRating } from '@/lib/format';
+import { openHomePage } from '@/lib/links';
 import { fonts, radius, spacing, useColors } from '@/theme';
 
 type Proposal = Schemas['Proposal'];
@@ -42,6 +43,7 @@ export function ProposalCard({
   // The one episode the person described: the card leads to it rather than to an addition.
   const episode = proposal.episode ?? null;
   const platform = useMyPlatform(title.mediaType, title.tmdbId);
+  const vod = useVod(title.mediaType, title.tmdbId);
   const rating = title.tmdbRating == null ? null : formatRating(title.tmdbRating, currentLanguage());
   return (
     <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -60,7 +62,7 @@ export function ProposalCard({
             </Text>
           ) : null}
           {title.upcoming ? <UpcomingLine upcoming={title.upcoming} /> : null}
-          {platform ? <OnPlatformLine on={platform.on} home={platform.home} /> : null}
+          {vod ? <VodLine /> : platform ? <OnPlatformLine on={platform.on} home={platform.home} /> : null}
           <View style={styles.footer}>
             {rating === null ? (
               <View />
@@ -84,7 +86,12 @@ export function ProposalCard({
                 <Text style={[styles.addText, { color: colors.onAccent }]}>{t('episodes.see')}</Text>
               </Pressable>
             ) : (
-              <ProposalAction proposal={proposal} onAdd={onAdd} onSubscription={platform !== undefined} />
+              <ProposalAction
+                proposal={proposal}
+                onAdd={onAdd}
+                onSubscription={platform !== undefined || vod !== undefined}
+                watchUrl={vod?.watchUrl ?? undefined}
+              />
             )}
           </View>
         </View>
@@ -107,11 +114,14 @@ function ProposalAction({
   proposal,
   onAdd,
   onSubscription,
+  watchUrl,
 }: {
   proposal: Proposal;
   onAdd?: () => void;
-  /** Included in one of the person's subscriptions: kept to watch rather than added. */
+  /** Included in one of the person's subscriptions, or on demand: kept to watch rather than added. */
   onSubscription: boolean;
+  /** On demand, with a page to watch it on: it opens there. */
+  watchUrl?: string;
 }) {
   const { t } = useTranslation();
   const colors = useColors();
@@ -120,6 +130,18 @@ function ProposalAction({
   // Without Radarr, or Sonarr, there is no library: the title is kept to watch on a platform.
   // On a subscription, there is nothing to download: it is kept to watch. Adding stays on its page.
   const toWatch = onSubscription && title.library.status === 'absent' && status === 'proposed';
+  if (watchUrl && title.library.status === 'absent' && status === 'proposed') {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('streaming.watchTitle', { title: title.title })}
+        onPress={() => openHomePage(watchUrl)}
+        style={({ pressed }) => [styles.add, { backgroundColor: colors.accent }, pressed && styles.pressed]}
+      >
+        <Text style={[styles.addText, { color: colors.onAccent }]}>{t('streaming.watch')}</Text>
+      </Pressable>
+    );
+  }
   if (!canAdd(settings.data, title.mediaType) || toWatch) {
     return <WatchButton mediaType={title.mediaType} tmdbId={title.tmdbId} title={title.title} compact />;
   }

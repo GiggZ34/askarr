@@ -35,6 +35,7 @@ pub mod secret_names {
     pub const JELLYFIN_ACCESS_TOKEN: &str = "jellyfin.access_token";
     pub const PROWLARR_API_KEY: &str = "prowlarr.api_key";
     pub const QBITTORRENT_PASSWORD: &str = "qbittorrent.password";
+    pub const DISPATCHARR_API_KEY: &str = "dispatcharr.api_key";
     pub const CLAUDE_API_KEY: &str = "provider.claude.api_key";
     pub const OPENAI_API_KEY: &str = "provider.openai.api_key";
     pub const OPENROUTER_API_KEY: &str = "provider.openrouter.api_key";
@@ -231,6 +232,12 @@ impl Reached for QbittorrentSettings {
     }
 }
 
+impl Reached for DispatcharrSettings {
+    fn url(&self) -> Option<&str> {
+        self.url.as_deref()
+    }
+}
+
 impl Section for RadarrSettings {
     const KEY: &'static str = "radarr";
     const SECRET: Option<&'static str> = Some(secret_names::RADARR_API_KEY);
@@ -313,6 +320,24 @@ pub struct ProwlarrSettings {
 impl Section for ProwlarrSettings {
     const KEY: &'static str = "prowlarr";
     const SECRET: Option<&'static str> = Some(secret_names::PROWLARR_API_KEY);
+
+    fn check(mut self) -> Result<Self, SettingsError> {
+        self.url = check_url("url", self.url)?;
+        Ok(self)
+    }
+}
+
+/// Dispatcharr, optional: it tells which films and series are offered as video on demand.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct DispatcharrSettings {
+    #[schema(example = "http://media:9191")]
+    pub url: Option<String>,
+}
+
+impl Section for DispatcharrSettings {
+    const KEY: &'static str = "dispatcharr";
+    const SECRET: Option<&'static str> = Some(secret_names::DISPATCHARR_API_KEY);
 
     fn check(mut self) -> Result<Self, SettingsError> {
         self.url = check_url("url", self.url)?;

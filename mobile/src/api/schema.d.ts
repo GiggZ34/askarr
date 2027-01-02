@@ -1043,7 +1043,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Where the profile of the request can watch a title: its subscriptions first, those of other countries included, then the other offers of its country. From JustWatch, through TMDB. */
+        /** @description Where the profile of the request can watch a title: its subscriptions first, those of other countries included, then the other offers of its country. From JustWatch, through TMDB. `vod` is set when the title is offered as video on demand, through Dispatcharr. */
         get: operations["title_watch"];
         put?: never;
         post?: never;
@@ -1151,8 +1151,8 @@ export interface components {
         /** @description Values to test instead of the stored ones. Missing fields fall back to the settings. */
         ConnectionTestRequest: {
             /**
-             * @description TMDB, Radarr, Sonarr or Prowlarr key; the password of qBittorrent. Ignored for
-             *     Jellyfin.
+             * @description TMDB, Radarr, Sonarr, Prowlarr or Dispatcharr key; the password of qBittorrent.
+             *     Ignored for Jellyfin.
              */
             apiKey?: string | null;
             url?: string | null;
@@ -1231,6 +1231,17 @@ export interface components {
         };
         DeviceList: {
             items: components["schemas"]["Device"][];
+        };
+        /** @description Dispatcharr, optional: it tells which films and series are offered as video on demand. */
+        DispatcharrSettings: {
+            /**
+             * @default null
+             * @example http://media:9191
+             */
+            url: string | null;
+        };
+        DispatcharrView: components["schemas"]["DispatcharrSettings"] & {
+            apiKey: components["schemas"]["SecretState"];
         };
         Episode: {
             /** Format: date */
@@ -2137,8 +2148,20 @@ export interface components {
             /** @description `null` when not configured, so not checked. */
             reachable?: boolean | null;
             version?: string | null;
+            /**
+             * Format: int64
+             * @description Films Dispatcharr offers as video on demand.
+             */
+            vodMovies?: number | null;
+            /**
+             * Format: int64
+             * @description Series Dispatcharr offers as video on demand.
+             */
+            vodSeries?: number | null;
         };
         ServicesStatus: {
+            /** @description Optional: not configured on a server without video on demand. */
+            dispatcharr: components["schemas"]["ServiceStatus"];
             jellyfin: components["schemas"]["ServiceStatus"];
             /** @description Optional: not configured on a server that does not check the indexers. */
             prowlarr: components["schemas"]["ServiceStatus"];
@@ -2157,7 +2180,7 @@ export interface components {
         };
         /**
          * @description Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;
-         *     `null` resets a field. For `tmdb`, `radarr`, `sonarr` and `prowlarr`, `apiKey` sets the key
+         *     `null` resets a field. For `tmdb`, `radarr`, `sonarr`, `prowlarr` and `dispatcharr`, `apiKey` sets the key
          *     (for `qbittorrent`, its password) and `null` removes it; the same goes for `claude` and `openai`, whose key serves the
          *     `api_key` mode, and for `openrouter`.
          *     For `jellyfin`, only `syncIntervalHours` can be changed.
@@ -2211,6 +2234,7 @@ export interface components {
         SettingsView: {
             agent: components["schemas"]["AgentSettings"];
             claude: components["schemas"]["ClaudeView"];
+            dispatcharr: components["schemas"]["DispatcharrView"];
             general: components["schemas"]["GeneralSettings"];
             jellyfin: components["schemas"]["JellyfinView"];
             openai: components["schemas"]["OpenAiView"];
@@ -2512,6 +2536,14 @@ export interface components {
              */
             season?: number | null;
         };
+        /** @description A title offered on demand. */
+        VodOffer: {
+            /**
+             * @description The page of the title in Jellyfin, where it is watched. Absent when Jellyfin is
+             *     not connected, does not hold the title, or has no address a phone can open.
+             */
+            watchUrl?: string | null;
+        };
         /** @description Where a person can watch a title. */
         WatchOptions: {
             /** @description Where the person watches from. */
@@ -2523,6 +2555,7 @@ export interface components {
              *     other offers of their country.
              */
             offers: components["schemas"]["Offer"][];
+            vod?: components["schemas"]["VodOffer"] | null;
         };
         /** @enum {string} */
         WatchStatus: "watched" | "in_progress";
@@ -2654,7 +2687,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description `tmdb`, `radarr`, `sonarr`, `jellyfin`, `prowlarr` or `qbittorrent` */
+                /** @description `tmdb`, `radarr`, `sonarr`, `jellyfin`, `prowlarr`, `qbittorrent` or `dispatcharr` */
                 service: string;
             };
             cookie?: never;
@@ -5105,7 +5138,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description `general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `prowlarr`, `qbittorrent`, `agent`, `claude`, `openai` or `openrouter` */
+                /** @description `general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `prowlarr`, `qbittorrent`, `dispatcharr`, `agent`, `claude`, `openai` or `openrouter` */
                 section: string;
             };
             cookie?: never;

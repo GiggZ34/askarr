@@ -1,4 +1,4 @@
-//! Clients for TMDB, Radarr, Sonarr, Jellyfin, Prowlarr, qBittorrent and the embeddings
+//! Clients for TMDB, Radarr, Sonarr, Jellyfin, Prowlarr, qBittorrent, Dispatcharr and the embeddings
 //! providers.
 //!
 //! Connectors hold no business rule. Each one translates the service's answers into
@@ -6,6 +6,7 @@
 //! service (docs/conception/06-connecteurs.md, section 1).
 
 pub mod arr;
+pub mod dispatcharr;
 pub mod embeddings;
 pub mod jellyfin;
 pub mod prowlarr;
@@ -35,16 +36,19 @@ pub enum Service {
     Prowlarr,
     /// Optional: shows what is shared, and where sharing counts.
     Qbittorrent,
+    /// Optional: tells which titles are offered as video on demand.
+    Dispatcharr,
 }
 
 impl Service {
-    pub const ALL: [Service; 6] = [
+    pub const ALL: [Service; 7] = [
         Service::Tmdb,
         Service::Radarr,
         Service::Sonarr,
         Service::Jellyfin,
         Service::Prowlarr,
         Service::Qbittorrent,
+        Service::Dispatcharr,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -55,6 +59,7 @@ impl Service {
             Service::Jellyfin => "jellyfin",
             Service::Prowlarr => "prowlarr",
             Service::Qbittorrent => "qbittorrent",
+            Service::Dispatcharr => "dispatcharr",
         }
     }
 
@@ -70,6 +75,7 @@ impl Service {
             Service::Jellyfin => "Jellyfin",
             Service::Prowlarr => "Prowlarr",
             Service::Qbittorrent => "qBittorrent",
+            Service::Dispatcharr => "Dispatcharr",
         }
     }
 }

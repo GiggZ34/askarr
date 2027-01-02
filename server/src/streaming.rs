@@ -133,6 +133,8 @@ pub struct WatchOptions {
     /// The person's subscriptions first, those of other countries included, then the
     /// other offers of their country.
     pub offers: Vec<Offer>,
+    /// Set when the title is offered as video on demand, through Dispatcharr.
+    pub vod: Option<crate::vod::VodOffer>,
 }
 
 #[derive(Debug, Error)]
@@ -255,6 +257,7 @@ fn watch_options(
         country: country.to_owned(),
         link: home.and_then(|home| home.link.clone()),
         offers: mine,
+        vod: None,
     }
 }
 

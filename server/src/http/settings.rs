@@ -14,9 +14,9 @@ use crate::{
     connectors::{Service, arr::ArrKind},
     error::{ApiError, ApiResult, ErrorBody},
     settings::{
-        AgentSettings, ClaudeSettings, GeneralSettings, JellyfinSettings, OpenAiSettings, OpenRouterSettings,
-        ProwlarrSettings, QbittorrentSettings, RadarrSettings, Section, SettingsStore, SonarrSettings,
-        TmdbSettings, secret_names,
+        AgentSettings, ClaudeSettings, DispatcharrSettings, GeneralSettings, JellyfinSettings,
+        OpenAiSettings, OpenRouterSettings, ProwlarrSettings, QbittorrentSettings, RadarrSettings, Section,
+        SettingsStore, SonarrSettings, TmdbSettings, secret_names,
     },
 };
 
@@ -56,6 +56,14 @@ pub struct SonarrView {
 pub struct ProwlarrView {
     #[serde(flatten)]
     pub settings: ProwlarrSettings,
+    pub api_key: SecretState,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DispatcharrView {
+    #[serde(flatten)]
+    pub settings: DispatcharrSettings,
     pub api_key: SecretState,
 }
 
@@ -115,6 +123,7 @@ pub struct SettingsView {
     pub jellyfin: JellyfinView,
     pub prowlarr: ProwlarrView,
     pub qbittorrent: QbittorrentView,
+    pub dispatcharr: DispatcharrView,
     pub agent: AgentSettings,
     pub claude: ClaudeView,
     pub openai: OpenAiView,
@@ -122,7 +131,7 @@ pub struct SettingsView {
 }
 
 /// Body of `PATCH /settings/{section}`: a JSON merge patch. Only the fields sent change;
-/// `null` resets a field. For `tmdb`, `radarr`, `sonarr` and `prowlarr`, `apiKey` sets the key
+/// `null` resets a field. For `tmdb`, `radarr`, `sonarr`, `prowlarr` and `dispatcharr`, `apiKey` sets the key
 /// (for `qbittorrent`, its password) and `null` removes it; the same goes for `claude` and `openai`, whose key serves the
 /// `api_key` mode, and for `openrouter`.
 /// For `jellyfin`, only `syncIntervalHours` can be changed.
@@ -201,6 +210,10 @@ async fn view(settings: &SettingsStore) -> ApiResult<SettingsView> {
             settings: settings.load().await?,
             api_key: is_set(secret_names::QBITTORRENT_PASSWORD).await?,
         },
+        dispatcharr: DispatcharrView {
+            settings: settings.load().await?,
+            api_key: is_set(secret_names::DISPATCHARR_API_KEY).await?,
+        },
         agent: settings.load().await?,
         claude: ClaudeView {
             settings: settings.load().await?,
@@ -245,6 +258,7 @@ fn for_member(mut view: SettingsView) -> SettingsView {
     view.sonarr.settings.anime_root_folder_path = None;
     hide(&mut view.prowlarr.settings.url);
     hide(&mut view.qbittorrent.settings.url);
+    hide(&mut view.dispatcharr.settings.url);
     view.qbittorrent.settings.username = None;
     hide(&mut view.jellyfin.settings.url);
     view.jellyfin.settings.user_id = None;
@@ -271,7 +285,7 @@ pub async fn get_settings(
 
 #[utoipa::path(
     patch, path = "/api/v1/settings/{section}", tag = "settings",
-    params(("section" = String, Path, description = "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `prowlarr`, `qbittorrent`, `agent`, `claude`, `openai` or `openrouter`")),
+    params(("section" = String, Path, description = "`general`, `tmdb`, `radarr`, `sonarr`, `jellyfin`, `prowlarr`, `qbittorrent`, `dispatcharr`, `agent`, `claude`, `openai` or `openrouter`")),
     request_body = SettingsPatch,
     responses(
         (status = 200, body = SettingsView, description = "All settings after the change"),
@@ -296,6 +310,7 @@ pub async fn patch_section(
         "jellyfin" => apply::<JellyfinSettings>(settings, patch).await?,
         "prowlarr" => apply::<ProwlarrSettings>(settings, patch).await?,
         "qbittorrent" => apply::<QbittorrentSettings>(settings, patch).await?,
+        "dispatcharr" => apply::<DispatcharrSettings>(settings, patch).await?,
         "agent" => apply::<AgentSettings>(settings, patch).await?,
         "claude" => apply::<ClaudeSettings>(settings, patch).await?,
         "openai" => apply::<OpenAiSettings>(settings, patch).await?,
@@ -303,6 +318,9 @@ pub async fn patch_section(
         _ => return Err(ApiError::not_found("Settings section")),
     }
     tracing::info!(section, device_id = %device.id, "settings changed");
+    if section == "dispatcharr" {
+        state.vod.settings_changed();
+    }
     state.invalidate_status().await;
     Ok(Json(view(settings).await?))
 }
@@ -378,7 +396,7 @@ fn parse_arr(raw: &str) -> ApiResult<ArrKind> {
 #[utoipa::path(
     post, path = "/api/v1/connections/{service}/test", tag = "settings",
     description = "Tests a service with the values sent, or the stored ones. A failing service gives `ok: false`, not an error status.",
-    params(("service" = String, Path, description = "`tmdb`, `radarr`, `sonarr`, `jellyfin`, `prowlarr` or `qbittorrent`")),
+    params(("service" = String, Path, description = "`tmdb`, `radarr`, `sonarr`, `jellyfin`, `prowlarr`, `qbittorrent` or `dispatcharr`")),
     request_body(content = Option<ConnectionTestRequest>, description = "Optional values to test instead of the stored ones"),
     responses((status = 200, body = ConnectionTest), (status = 400, body = ErrorBody), (status = 404, body = ErrorBody))
 )]

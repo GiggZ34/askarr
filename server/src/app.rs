@@ -71,6 +71,8 @@ pub struct AppInner {
     pub letterboxd: crate::letterboxd::Letterboxd,
     pub preferences: PreferencesStore,
     pub streaming: Streaming,
+    /// The titles offered as video on demand, through Dispatcharr.
+    pub vod: crate::vod::Vod,
     pub watchlist: Watchlist,
     pub jellyfin_import: Arc<JellyfinImport>,
     /// The search in reviews, when the option is enabled on the server.
@@ -190,6 +192,14 @@ impl AppState {
         let letterboxd =
             crate::letterboxd::Letterboxd::new(db.clone(), connectors::http_client()?, letterboxd_base_url);
         tools.set_letterboxd(letterboxd.clone());
+        let vod = crate::vod::Vod::new(
+            connections.clone(),
+            settings.clone(),
+            import_http.clone(),
+            server_id.clone(),
+            config.public_url.clone(),
+        );
+        tools.set_vod(vod.clone());
         let profiles = Profiles::new(db.clone());
         // Jellyfin linked before profiles existed: the owner's profile takes that name.
         match settings.load::<JellyfinSettings>().await {
@@ -218,6 +228,7 @@ impl AppState {
             preferences: PreferencesStore::new(db.clone()),
             watchlist: Watchlist::new(db.clone(), catalog.clone(), streaming.clone()),
             streaming,
+            vod,
             fiches,
             reviews,
             proposals,
@@ -304,6 +315,7 @@ pub async fn serve(state: AppState, listener: TcpListener) -> std::io::Result<()
     tokio::spawn(purge_daily(state.catalog.clone(), state.agent.clone()));
     tokio::spawn(import_watch_history(state.jellyfin_import.clone()));
     tokio::spawn(state.letterboxd.clone().run());
+    tokio::spawn(state.vod.clone().run());
     if let Some(reviews) = state.reviews.clone() {
         // Computes what is missing at start-up, then follows the reviews as they change.
         tokio::spawn(async move { reviews.run().await });

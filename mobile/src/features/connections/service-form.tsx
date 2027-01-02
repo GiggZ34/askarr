@@ -1,6 +1,7 @@
 import type { AnyService } from '@/api/hooks';
 
 import { ArrForm } from './arr-form';
+import { DispatcharrForm } from './dispatcharr-form';
 import { JellyfinForm } from './jellyfin-form';
 import { ProwlarrForm } from './prowlarr-form';
 import { QbittorrentForm } from './qbittorrent-form';
@@ -20,5 +21,7 @@ export function ServiceForm({ service }: { service: AnyService }) {
       return <ProwlarrForm />;
     case 'qbittorrent':
       return <QbittorrentForm />;
+    case 'dispatcharr':
+      return <DispatcharrForm />;
   }
 }
