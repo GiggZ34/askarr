@@ -85,7 +85,7 @@ pub async fn platforms(
 
 #[utoipa::path(
     get, path = "/api/v1/titles/{mediaType}/{tmdbId}/watch", tag = "titles",
-    description = "Where the profile of the request can watch a title: its subscriptions first, those of other countries included, then the other offers of its country. From JustWatch, through TMDB.",
+    description = "Where the profile of the request can watch a title: its subscriptions first, those of other countries included, then the other offers of its country. From JustWatch, through TMDB. `vod` is set when the title is offered as video on demand, through Dispatcharr.",
     params(
         ("mediaType" = String, Path, description = "`movie` or `tv`"),
         ("tmdbId" = i32, Path, description = "TMDB id"),
@@ -102,7 +102,7 @@ pub async fn title_watch(
     CurrentProfile(profile): CurrentProfile,
     TitlePath { media_type, tmdb_id }: TitlePath,
 ) -> ApiResult<Json<WatchOptions>> {
-    Ok(Json(
-        state.streaming.options(&profile.id, media_type, tmdb_id).await?,
-    ))
+    let mut options = state.streaming.options(&profile.id, media_type, tmdb_id).await?;
+    options.vod = state.vod.offer(media_type, tmdb_id).await;
+    Ok(Json(options))
 }

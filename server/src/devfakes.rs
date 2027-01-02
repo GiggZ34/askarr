@@ -1,4 +1,4 @@
-//! Fake TMDB, Radarr, Sonarr, Jellyfin, Prowlarr, qBittorrent and OpenRouter for the development
+//! Fake TMDB, Radarr, Sonarr, Jellyfin, Prowlarr, qBittorrent, Dispatcharr and OpenRouter for the development
 //! server and the tests.
 //!
 //! They answer like the real services did on the test installation (versions and shapes
@@ -7,6 +7,7 @@
 //! library in memory, so that an addition changes what the next read returns.
 
 mod arr;
+pub mod dispatcharr;
 mod jellyfin;
 pub mod letterboxd;
 pub mod openrouter;
@@ -31,8 +32,8 @@ pub use self::{
     tmdb::TmdbFake,
 };
 use crate::settings::{
-    ProwlarrSettings, QbittorrentSettings, RadarrSettings, SettingsError, SettingsStore, SonarrSettings,
-    secret_names,
+    DispatcharrSettings, ProwlarrSettings, QbittorrentSettings, RadarrSettings, SettingsError, SettingsStore,
+    SonarrSettings, secret_names,
 };
 
 pub const TMDB_TOKEN: &str = "dev-tmdb-token";
@@ -70,6 +71,8 @@ pub struct FakeServices {
     pub jellyfin_url: String,
     pub prowlarr_url: String,
     pub qbittorrent_url: String,
+    /// Not in the settings until [`connect_dispatcharr`] is called.
+    pub dispatcharr_url: String,
     /// Stands for `https://openrouter.ai/api/v1`.
     pub openrouter_url: String,
     /// Stands for `https://letterboxd.com`.
@@ -143,6 +146,7 @@ async fn start_fakes(simulate_downloads: bool) -> std::io::Result<FakeServices> 
         jellyfin_url: spawn(jellyfin::router(jellyfin.clone())).await?,
         prowlarr_url: spawn(prowlarr::router(prowlarr.clone())).await?,
         qbittorrent_url: spawn(qbittorrent::router(vec![radarr.clone(), sonarr.clone()])).await?,
+        dispatcharr_url: spawn(dispatcharr::router()).await?,
         openrouter_url: spawn(openrouter::router(openrouter.clone())).await?,
         letterboxd_base_url: spawn(letterboxd::router()).await?,
         tmdb,
@@ -197,6 +201,21 @@ pub async fn configure(settings: &SettingsStore, fakes: &FakeServices) -> Result
         .set_secret(secret_names::QBITTORRENT_PASSWORD, qbittorrent::PASSWORD)
         .await?;
     Ok(())
+}
+
+/// Points the settings at the fake Dispatcharr: a film and a series are then offered
+/// as video on demand. Left out of [`configure`], so that a server has none by default.
+pub async fn connect_dispatcharr(
+    settings: &SettingsStore,
+    fakes: &FakeServices,
+) -> Result<(), SettingsError> {
+    let dispatcharr = DispatcharrSettings {
+        url: Some(fakes.dispatcharr_url.clone()),
+    };
+    settings.save(&dispatcharr).await?;
+    settings
+        .set_secret(secret_names::DISPATCHARR_API_KEY, dispatcharr::KEY)
+        .await
 }
 
 async fn spawn(router: Router) -> std::io::Result<String> {

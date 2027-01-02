@@ -387,6 +387,32 @@ mot de passe est gardé chiffré comme une clé.
 - **Adresse.** qBittorrent refuse (`401`) une demande dont le port n'est pas celui où il
   écoute : l'adresse donnée doit être la sienne, sans changement de port en chemin.
 
+## 6 quater. Dispatcharr (facultatif)
+
+En-tête `X-API-Key`. Sert à savoir quels films et quelles séries sont offerts en vidéo à
+la demande (VOD). Askarr lit ce que Dispatcharr tient déjà ; il n'y écrit rien et ne lit
+aucun flux.
+
+| Besoin | Appel | État |
+|---|---|---|
+| Test de connexion | `GET /api/core/version/` → `version` (sans clé), puis une page des films, qui vérifie la clé | **[Doc]** lu dans le code de Dispatcharr ; essayé contre le faux service seulement |
+| Films en VOD | `GET /api/vod/movies/?page=1&page_size=100` → `count`, `next`, `results[]` (`name`, `year`, `tmdb_id`) | **[Doc]** |
+| Séries en VOD | `GET /api/vod/series/?page=1&page_size=100` | **[Doc]** |
+
+- **Lecture entière.** Dispatcharr ne sait pas chercher un titre par son identifiant
+  TMDB. Askarr lit les deux listes en entier, en arrière-plan : au démarrage, toutes les
+  six heures, et quand le réglage change. Il ne garde en mémoire que les identifiants.
+- **Sans identifiant, ignoré.** Un titre que la liste donne sans `tmdb_id` n'est pas
+  reconnu. Le compte montré dans les réglages, lui, est celui de Dispatcharr.
+- **Regarder.** Askarr ne lit rien lui-même. Dispatcharr dépose ses VOD dans Jellyfin
+  comme une bibliothèque : quand Jellyfin est connecté et tient le titre, `vod.watchUrl`
+  est l'adresse de sa page dans Jellyfin. Si l'adresse réglée de Jellyfin ne désigne que
+  la machine (`localhost`), l'hôte de `ASKARR_PUBLIC_URL` la remplace ; sans lui, pas de
+  lien. Jellyfin 12.4 ignore le filtre par identifiant : Askarr liste ses films et ses
+  séries et les garde dix minutes.
+- **Agent.** Les titres rendus par les outils portent `vod: true`. Le modèle propose
+  d'abord ce qui se regarde tout de suite, et le dit.
+
 ## 7. Vecteurs (si RAG)
 
 | Fournisseur | Appel | Dimension |

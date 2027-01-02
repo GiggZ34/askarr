@@ -8,7 +8,7 @@ import { useManualRefresh, usePreorderSeason, useSettings, useTitle } from '@/ap
 import { Icon } from '@/components/icons';
 import { AboveKeyboard, Button, ButtonRow, Divider, Failure, LoadError, Loading, Row, Section } from '@/components/ui';
 import { MyRating } from '@/features/fiches/my-rating';
-import { useMyPlatform } from '@/features/streaming/on-platform';
+import { useMyPlatform, useVod } from '@/features/streaming/on-platform';
 import { WhereToWatch } from '@/features/streaming/where-to-watch';
 import { AddSheet } from '@/features/titles/add-sheet';
 import { CastStrip } from '@/features/titles/cast-strip';
@@ -24,7 +24,7 @@ import { UpcomingLine } from '@/features/titles/upcoming-line';
 import { canAdd } from '@/features/watchlist/kept';
 import { WatchButton } from '@/features/watchlist/watch-button';
 import { currentLanguage } from '@/i18n';
-import { openWebPage } from '@/lib/links';
+import { openHomePage, openWebPage } from '@/lib/links';
 import { fonts, spacing, useColors } from '@/theme';
 
 /** Room the back button takes under the status bar. */
@@ -86,6 +86,7 @@ export default function TitleScreen() {
   const title = useTitle(mediaType, tmdbId);
   const settings = useSettings();
   const onSubscription = useMyPlatform(mediaType, tmdbId) !== undefined;
+  const vod = useVod(mediaType, tmdbId);
   const preorderSeason = usePreorderSeason();
   const { refreshing, refresh } = useManualRefresh(title.refetch);
   const [confirming, setConfirming] = useState(false);
@@ -126,8 +127,9 @@ export default function TitleScreen() {
   const chips = titleChips(t, data);
   // Without Radarr, or Sonarr, there is no library: the title is kept to watch instead.
   const addable = canAdd(settings.data, mediaType);
-  // On a subscription, nothing to download: keeping it to watch comes first, adding after.
-  const toWatchFirst = addable && status === 'absent' && !data.upcoming && onSubscription;
+  // On a subscription or on demand, nothing to download: keeping it to watch comes first, adding after.
+  const toWatchFirst = addable && status === 'absent' && !data.upcoming && (onSubscription || vod !== undefined);
+  const watchUrl = vod?.watchUrl;
   const watched = watchedText(t, data.fiche, language);
 
   return (
@@ -178,6 +180,11 @@ export default function TitleScreen() {
           {data.upcoming ? <UpcomingLine upcoming={data.upcoming} large /> : null}
 
           <View style={styles.actions}>
+            {watchUrl ? (
+              <ButtonRow>
+                <Button icon="play" title={t('streaming.watchVod')} onPress={() => openHomePage(watchUrl)} />
+              </ButtonRow>
+            ) : null}
             {addable && !toWatchFirst ? null : <WatchButton mediaType={mediaType} tmdbId={tmdbId} title={data.title} />}
             {addable && data.nextSeason && !data.nextSeason.monitored ? (
               <ButtonRow>

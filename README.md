@@ -195,6 +195,9 @@ npx expo run:android    # needs the Android SDK
 - **Nothing to download, nothing added** (optional). Connect Prowlarr in Settings →
   Connections: Askarr then shows how many releases your indexers have for a title, leaves
   out of its lists the titles they do not have, and refuses to add one unless you insist.
+- **Video on demand** (optional). Connect Dispatcharr in Settings → Connections: Askarr
+  then knows which films and series you can watch right away, proposes those first, and
+  opens them in Jellyfin.
 - **What you share** (optional). Connect qBittorrent in Settings → Connections: the
   Library then opens a Sharing page with what your server has sent, and the files where
   its sharing counts most (few people have them, some wait for them).
@@ -229,7 +232,7 @@ Askarr sends nothing to its authors. There is no telemetry.
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 Askarr is an independent project, not affiliated with Anthropic, OpenAI, OpenRouter,
-TMDB, Letterboxd, Radarr, Sonarr, Prowlarr, qBittorrent or Jellyfin.
+TMDB, Letterboxd, Radarr, Sonarr, Prowlarr, qBittorrent, Dispatcharr or Jellyfin.
 
 ## License
 

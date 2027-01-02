@@ -122,6 +122,9 @@ How to work:
 - Leave out titles the person has already watched, unless they ask to watch one again.
 - A title that is already available or downloading may be proposed; it will be shown
   as such.
+- A title that carries `vod` is offered as video on demand: the person can watch it
+  right away, with nothing to add or download. Prefer such titles, and those already
+  available, when they fit the request as well as the others, and say so in the reason.
 - A title still to come carries `upcoming`: proposing it lets the person pre-order it.
   It is added now and downloaded once it is out. For a request about what comes out
   soon, search with the `upcoming` mode, and say in the reason why it fits the person.

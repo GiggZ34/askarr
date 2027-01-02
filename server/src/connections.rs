@@ -11,14 +11,15 @@ use crate::{
     connectors::{
         ConnectorError, Service,
         arr::{ArrClient, ArrKind, QualityProfile},
+        dispatcharr::DispatcharrClient,
         jellyfin::{self, JellyfinClient},
         prowlarr::ProwlarrClient,
         qbittorrent::QbittorrentClient,
-        tmdb::TmdbClient,
+        tmdb::{MediaType, TmdbClient},
     },
     settings::{
-        BYTES_PER_GB, Endpoint, JellyfinSettings, ProwlarrSettings, QbittorrentSettings, RadarrSettings,
-        SettingsError, SettingsStore, SonarrSettings, secret_names,
+        BYTES_PER_GB, DispatcharrSettings, Endpoint, JellyfinSettings, ProwlarrSettings, QbittorrentSettings,
+        RadarrSettings, SettingsError, SettingsStore, SonarrSettings, secret_names,
     },
 };
 
@@ -47,8 +48,8 @@ pub struct MemberSignIn {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ConnectionTestRequest {
     pub url: Option<String>,
-    /// TMDB, Radarr, Sonarr or Prowlarr key; the password of qBittorrent. Ignored for
-    /// Jellyfin.
+    /// TMDB, Radarr, Sonarr, Prowlarr or Dispatcharr key; the password of qBittorrent.
+    /// Ignored for Jellyfin.
     pub api_key: Option<String>,
     /// qBittorrent only: the user name.
     pub username: Option<String>,
@@ -121,6 +122,10 @@ pub struct ServiceStatus {
     pub checked_at: Option<DateTime<Utc>>,
     /// Last Jellyfin import.
     pub last_sync_at: Option<DateTime<Utc>>,
+    /// Films Dispatcharr offers as video on demand.
+    pub vod_movies: Option<u64>,
+    /// Series Dispatcharr offers as video on demand.
+    pub vod_series: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
@@ -133,6 +138,8 @@ pub struct ServicesStatus {
     pub prowlarr: ServiceStatus,
     /// Optional: not configured on a server that does not show what it shares.
     pub qbittorrent: ServiceStatus,
+    /// Optional: not configured on a server without video on demand.
+    pub dispatcharr: ServiceStatus,
 }
 
 /// Address, key and root folder of Radarr or Sonarr, as stored.
@@ -192,6 +199,7 @@ impl Connections {
             Service::Jellyfin => self.test_jellyfin(url).await,
             Service::Prowlarr => self.test_prowlarr(url, api_key).await,
             Service::Qbittorrent => self.test_qbittorrent(url, username, api_key).await,
+            Service::Dispatcharr => self.test_dispatcharr(url, api_key).await,
         }
     }
 
@@ -251,6 +259,41 @@ impl Connections {
             Ok(status) => ConnectionTest::ok(Some(status.version), "Prowlarr answered."),
             Err(e) => ConnectionTest::from_error(&e),
         })
+    }
+
+    async fn test_dispatcharr(
+        &self,
+        url: Option<String>,
+        api_key: Option<String>,
+    ) -> Result<ConnectionTest, ConnectionError> {
+        let stored_url = self.settings.load::<DispatcharrSettings>().await?.url;
+        let stored_key = self.settings.secret(secret_names::DISPATCHARR_API_KEY).await?;
+        let (url, key) = target(url, api_key, stored_url, stored_key);
+        let Some(url) = url else {
+            return Ok(missing("Dispatcharr address"));
+        };
+        let Some(key) = key else {
+            return Ok(missing("Dispatcharr API key"));
+        };
+        let client = DispatcharrClient::new(self.http.clone(), &url, &key);
+        // The version answers without a key: a list is read too, which checks it.
+        let answer = match client.version().await {
+            Ok(version) => client.count(MediaType::Movie).await.map(|_| version),
+            Err(e) => Err(e),
+        };
+        Ok(match answer {
+            Ok(version) => ConnectionTest::ok(Some(version.version), "Dispatcharr answered."),
+            Err(e) => ConnectionTest::from_error(&e),
+        })
+    }
+
+    /// A client for the stored Dispatcharr, when its address and its key are set.
+    pub async fn dispatcharr(&self) -> Result<Option<DispatcharrClient>, ConnectionError> {
+        Ok(self
+            .settings
+            .endpoint::<DispatcharrSettings>()
+            .await?
+            .map(|Endpoint { url, secret: key, .. }| DispatcharrClient::new(self.http.clone(), &url, &key)))
     }
 
     async fn test_qbittorrent(
@@ -451,13 +494,14 @@ impl Connections {
 
     /// Checks every service concurrently. Never fails: problems become `error` codes.
     pub async fn statuses(&self) -> ServicesStatus {
-        let (tmdb, radarr, sonarr, jellyfin, prowlarr, qbittorrent) = tokio::join!(
+        let (tmdb, radarr, sonarr, jellyfin, prowlarr, qbittorrent, dispatcharr) = tokio::join!(
             self.tmdb_status(),
             self.arr_status(ArrKind::Radarr),
             self.arr_status(ArrKind::Sonarr),
             self.jellyfin_status(),
             self.prowlarr_status(),
             self.qbittorrent_status(),
+            self.dispatcharr_status(),
         );
         ServicesStatus {
             tmdb: settle(tmdb),
@@ -466,7 +510,28 @@ impl Connections {
             jellyfin: settle(jellyfin),
             prowlarr: settle(prowlarr),
             qbittorrent: settle(qbittorrent),
+            dispatcharr: settle(dispatcharr),
         }
+    }
+
+    async fn dispatcharr_status(&self) -> Result<ServiceStatus, ConnectionError> {
+        let Some(client) = self.dispatcharr().await? else {
+            return Ok(ServiceStatus::default());
+        };
+        let version = match client.version().await {
+            Ok(version) => version.version,
+            Err(e) => return Ok(checked(Err(e), None)),
+        };
+        // The count of films checks the key; the series are a nice-to-have.
+        let movies = match client.count(MediaType::Movie).await {
+            Ok(count) => count,
+            Err(e) => return Ok(checked(Err(e), None)),
+        };
+        Ok(ServiceStatus {
+            vod_movies: Some(movies),
+            vod_series: client.count(MediaType::Tv).await.ok(),
+            ..checked(Ok(Some(version)), None)
+        })
     }
 
     async fn qbittorrent_status(&self) -> Result<ServiceStatus, ConnectionError> {
@@ -613,6 +678,8 @@ fn checked(result: Result<Option<String>, ConnectorError>, free_space_gb: Option
             error: None,
             checked_at: now,
             last_sync_at: None,
+            vod_movies: None,
+            vod_series: None,
         },
         Err(e) => ServiceStatus {
             configured: true,

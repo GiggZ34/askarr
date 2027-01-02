@@ -27,6 +27,7 @@ function status(...answering: string[]): Services {
     // Optional: the assistant never goes through it.
     prowlarr: { configured: false, reachable: null },
     qbittorrent: { configured: false, reachable: null },
+    dispatcharr: { configured: false, reachable: null },
   };
 }
 

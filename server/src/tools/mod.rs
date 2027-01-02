@@ -166,6 +166,8 @@ pub struct ToolBox {
     /// Set when the server can ask the indexers what they have.
     sources: OnceLock<Sources>,
     letterboxd: OnceLock<crate::letterboxd::Letterboxd>,
+    /// Set when the server can tell which titles are offered as video on demand.
+    vod: OnceLock<crate::vod::Vod>,
     turns: Mutex<HashMap<String, Arc<Turn>>>,
 }
 
@@ -570,6 +572,7 @@ impl ToolBox {
             reviews: OnceLock::new(),
             sources: OnceLock::new(),
             letterboxd: OnceLock::new(),
+            vod: OnceLock::new(),
             turns: Mutex::new(HashMap::new()),
         }
     }
@@ -597,6 +600,11 @@ impl ToolBox {
     /// Lets the details of a film carry what the Letterboxd accounts followed wrote of it.
     pub fn set_letterboxd(&self, letterboxd: crate::letterboxd::Letterboxd) {
         let _ = self.letterboxd.set(letterboxd);
+    }
+
+    /// Lets the titles say when they are offered as video on demand.
+    pub fn set_vod(&self, vod: crate::vod::Vod) {
+        let _ = self.vod.set(vod);
     }
 
     /// Gives the model the search in reviews, for as long as its index works.
@@ -647,10 +655,14 @@ impl ToolBox {
             .collect();
         let readers: Vec<&str> = turn.readers().into_iter().map(|(id, _)| id).collect();
         let mut streamed = self.streaming.included(&readers, &keys).await.map_err(internal)?;
+        let on_demand = self.vod.get().map(|vod| vod.among(&keys)).unwrap_or_default();
         let mut on_platforms = |item: &mut Value, info: &TitleInfo| {
             if let Some(found) = streamed.remove(&(info.media_type, info.tmdb_id)) {
                 let names: Vec<String> = found.iter().map(|on| on.label()).collect();
                 item["streaming"] = json!(names);
+            }
+            if on_demand.contains(&(info.media_type, info.tmdb_id)) {
+                item["vod"] = json!(true);
             }
         };
         if turn.people.is_empty() {

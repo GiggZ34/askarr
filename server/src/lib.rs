@@ -31,4 +31,5 @@ pub mod streaming;
 pub mod taste;
 pub mod text;
 pub mod tools;
+pub mod vod;
 pub mod watchlist;

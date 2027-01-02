@@ -209,6 +209,9 @@ async fn serve(dev: bool, real_provider: bool, agent_user: AgentUser) -> Result<
         devfakes::configure(&state.settings, fakes)
             .await
             .map_err(|e| e.to_string())?;
+        devfakes::connect_dispatcharr(&state.settings, fakes)
+            .await
+            .map_err(|e| e.to_string())?;
         if !real_provider {
             // The fake provider answers without a model: it searches for the message and
             // proposes what it finds.
