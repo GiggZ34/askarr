@@ -1,6 +1,7 @@
 {
   "name": "askarr-mobile",
   "version": "0.7.0",
+  "packageManager": "pnpm@10.15.0",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
@@ -12,12 +13,12 @@
     "api:types": "pnpm --package=typescript@5 --package=openapi-typescript@7.13.0 dlx openapi-typescript ../api/openapi.json -o src/api/schema.d.ts"
   },
   "dependencies": {
-    "@expo-google-fonts/bricolage-grotesque": "^0.4.1",
+    "@expo-google-fonts/bricolage-grotesque": "^0.4.2",
     "@expo-google-fonts/instrument-sans": "^0.4.2",
     "@expo-google-fonts/jetbrains-mono": "^0.4.1",
-    "@noble/ed25519": "3.2.0",
-    "@noble/hashes": "2.5.0",
-    "@tanstack/react-query": "^5.108.4",
+    "@noble/ed25519": "3.3.0",
+    "@noble/hashes": "2.5.1",
+    "@tanstack/react-query": "^5.109.0",
     "expo": "~58.1.1",
     "expo-build-properties": "~58.0.12",
     "expo-clipboard": "~58.0.4",
@@ -30,10 +31,10 @@
     "expo-speech-recognition": "^58.1.2",
     "expo-status-bar": "~58.0.5",
     "expo-system-ui": "~58.0.7",
-    "i18next": "^27.2.10",
+    "i18next": "^27.2.17",
     "openapi-fetch": "^0.17.0",
     "react": "19.3.0",
-    "react-i18next": "^18.0.3",
+    "react-i18next": "^18.0.5",
     "react-native": "0.88.1",
     "react-native-qrcode-svg": "^6.3.57",
     "react-native-safe-area-context": "~5.11.1",
@@ -41,13 +42,13 @@
     "react-native-svg": "15.16.0"
   },
   "devDependencies": {
-    "@testing-library/react-native": "^14.1.1",
+    "@testing-library/react-native": "^14.2.0",
     "@types/jest": "^30.0.0",
     "@types/react": "~19.3.0",
     "jest": "^30.5.2",
     "jest-expo": "^58.0.16",
     "openapi-typescript": "^7.13.0",
-    "typescript": "~7.0.2"
+    "typescript": "~7.1.2"
   },
   "jest": {
     "preset": "jest-expo",
